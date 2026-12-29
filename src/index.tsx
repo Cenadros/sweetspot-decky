@@ -535,10 +535,10 @@ function Content() {
   // proposal discarded, switching games and back) never brings back what was there before
   const loads = useRef(perGame()).current;
   const [unsteady, setUnsteady] = useState<string | null>(null); // it can't be told which game it is
-  const reload = (id: number, fresh = false, attempt = tries.now()) =>
+  const reload = (id: number, fresh = false, attempt = tries.now(), goals = tries.telling(id)) =>
     loadGame(loads, { game: (a, f) => steady(() => getGame(a, f), () => pause(1000)), details: getAppDetails, tools: listCustomTools, saved: hasLaunchOriginal },
       currentAppId, id, fresh, // fresh ("Check again"): no look reused
-      ({ g, d, tools, saved }) => applyGame(id, fresh, g, d, tools, saved, attempt))
+      ({ g, d, tools, saved }) => applyGame(id, fresh, g, d, tools, saved, attempt, goals))
       // (whoever asked goes on: what was on screen stays; with nothing on it, it's said instead of waiting for ever)
       .catch(orUnsteady((why) => currentAppId() === id && setUnsteady(why || t("common.error"))));
   const reloadRef = useRef(reload);
@@ -546,7 +546,7 @@ function Content() {
   const [cameBack, setCameBack] = useState(0); // loaded again because something was another game's: the rest is read again too
   const strayed = useRef(strays((a) => reloadRef.current(a), (a, whose) => currentAppId() === a && shownWhose.current === whose,
     () => setCameBack((n) => n + 1))).current;
-  const applyGame = (id: number, fresh: boolean, g: GameInfo, d: Awaited<ReturnType<typeof getAppDetails>>, tools: string[], saved: boolean, attempt: number) => {
+  const applyGame = (id: number, fresh: boolean, g: GameInfo, d: Awaited<ReturnType<typeof getAppDetails>>, tools: string[], saved: boolean, attempt: number, goals: number) => {
     const other = another(shownWhose.current, g.whose); // the same id, and another game since
     if (other) {
       forgetGame();
@@ -559,7 +559,8 @@ function Content() {
     shownWhose.current = g.whose;
     if (other || tries.is(attempt)) setEv(g.eval ?? null); // (looked at before the last pick: that one's own answer is on its way)
     panelSent.current = ""; // the backend looks again with the panel's next observation
-    if (!userPicked || fresh || other) {
+    // (userPicked is the one there was when the load began: a pick since then is told by tries, and no load from before it moves the selector, asked anew or not)
+    if (other || ((!userPicked || fresh) && tries.mayTell(id, goals))) {
       // The game's priority (remembered; the first time from the situation). An old "Performance" is Battery now.
       const gk = (GOALS.includes(g.goal as PresetKey) ? g.goal : g.goal === "rendimiento" ? "bateria" : "equilibrado") as PresetKey;
       setPresetIdx(PRESETS.indexOf(gk));
@@ -779,6 +780,7 @@ function Content() {
     setPresetIdx(PRESETS.indexOf(k));
     const o = ordersOn(order, info.whose);
     await tries.pick({
+      game: appid,
       save: () => o<boolean>("set_game_goal")(appid, k),
       refused: () => o.refused() !== null,
       here: () => currentAppId() === appid && shownWhose.current === info.whose,
@@ -788,6 +790,8 @@ function Content() {
         setUserPicked(was.picked);
         return reload(appid, true);
       },
+      back: () => currentAppId() === appid && shownWhose.current === undefined,
+      look: () => reload(appid, true),
     });
     // Graphics or limits accepted for the previous priority are only written if the player goes back to it before then
     // (the backend checks it when it writes them); Optimize accepts this one's

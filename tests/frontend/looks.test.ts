@@ -174,7 +174,7 @@ await test("the data that come are of another game: only with some on screen, an
   eq([another(undefined, "A"), another("A", "A"), another("A", "B"), another("A", undefined), another("", "")], [false, false, true, true, false]);
   const src = readFileSync(new URL("../../src/index.tsx", import.meta.url), "utf8");
   const apply = src.slice(src.indexOf("const applyGame = "), src.indexOf("const infoRef = "));
-  eq(/const other = another\(shownWhose\.current, g\.whose\);[^]*if \(other\) \{\s*forgetGame\(\);\s*dropFpsDraft\(\);\s*forgetOutcome\(id\);\s*\}[^]*setInfo\(g\);[^]*if \(!userPicked \|\| fresh \|\| other\)/.test(apply), true, "what was chosen, shown or half saved was the other one's, before its data are put");
+  eq(/const other = another\(shownWhose\.current, g\.whose\);[^]*if \(other\) \{\s*forgetGame\(\);\s*dropFpsDraft\(\);\s*forgetOutcome\(id\);\s*\}[^]*setInfo\(g\);[^]*if \(other \|\| \(\(!userPicked \|\| fresh\) && tries\.mayTell\(id, goals\)\)\) \{/.test(apply), true, "what was chosen, shown or half saved was the other one's, before its data are put");
   eq((src.match(/forgetGame\(\);/g) || []).length, 2, "the same as with another id");
   const forget = src.slice(src.indexOf("const forgetGame = "), src.indexOf("const reloadPdc = "));
   for (const x of ["setNUnknown(0)", "setTdpDraft(null)", "setUserPicked(false)", "setPdc(null)", "setPdcLoaded(null)", "setPdcPending(null)", "setMeasured(null)", "setBattery(null)", "setSes(null)", "setCrashes(null)"]) eq(forget.includes(x), true, x);
@@ -292,7 +292,7 @@ await test("the panel reads nothing of a game's any other way", () => {
   eq(/if \(!info && unsteady !== null\) \{[^]*?\{unsteady\}[^]*?reload\(appid, true\)[^]*?m3\.retry[^]*?if \(!info \|\| !details\)/.test(all), true, "nor does it wait for ever: it's said, with a way to try again");
   for (const x of ["<Editor", "<MeasureTab", "<OptimalExtras"]) for (const at of all.split(new RegExp(`${x}(?=\\s)`)).slice(1)) eq(/onStray=\{strayed\.met\}[^]*?(cameBack=\{cameBack\}|rev=\{rev\})/.test(at.slice(0, 500)), true, x);
   eq((all.match(/, cameBack\]\)/g) || []).length, 3, "read again once it's loaded again");
-  eq(/const reload = [^]*?applyGame\(id, fresh, g, d, tools, saved, attempt\)\)[^]{0,300}?\.catch\(orUnsteady\(/.test(all), true, "every load, whoever asks for it");
+  eq(/const reload = [^]*?applyGame\(id, fresh, g, d, tools, saved, attempt, goals\)\)[^]{0,300}?\.catch\(orUnsteady\(/.test(all), true, "every load, whoever asks for it");
   eq(/strayed\.came\(id\);\s*setDynamic\(g\.i18n\);\s*setInfo\(g\);/.test(all), true, "whichever load brings them");
   eq(/const data = d\?\.appid === appid && d\.whose === whose \? d\.d : null;/.test(all), true, "nor another's trial");
 });

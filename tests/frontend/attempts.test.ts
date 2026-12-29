@@ -1,5 +1,5 @@
 // Picking a priority and waiting for its answer, as the panel does it (src/attempts.ts), with a clock of the test's own: nothing here waits for real.
-// doPickGoal, doFpsTarget, doLowerNow and doFpsCap are src/index.tsx's, compiled on the spot as it's written there; the looks, the loads and the summary are the panel's own modules.
+// reload, applyGame, doPickGoal, doFpsTarget, doLowerNow and doFpsCap are src/index.tsx's, compiled on the spot as it's written there; the looks, the loads and the summary are the panel's own modules.
 // Made-up games. Run: node --experimental-strip-types tests/frontend/attempts.test.ts (CI: frontend job).
 import { readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -8,7 +8,7 @@ import { firstScreen, ofThis } from "../../src/firstscreen.ts";
 import { applyFpsCap } from "../../src/fpscap.ts";
 import { loadGame, perGame } from "../../src/loads.ts";
 import { lowerTo } from "../../src/lower.ts";
-import { looks } from "../../src/looks.ts";
+import { another, looks } from "../../src/looks.ts";
 import * as O from "../../src/optimize.ts";
 import { ordersOn } from "../../src/orders.ts";
 
@@ -28,6 +28,7 @@ function piece(from: string, to: string) {
 }
 const compiled = (code: string): string => ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
 const PICK = compiled(piece("  const doPickGoal = async", "  // \"Lower to N FPS\" from a card"));
+const LOAD = compiled(piece("  const reload = (id: number", "  const reloadRef = useRef(") + piece("  const applyGame = ", "  const infoRef = useRef("));
 const LOWER = compiled(piece("  const doFpsCap = async", "  // Optimize: graphics (now") + piece("  const doLowerNow = ", "  // After a restore the FPS limit"));
 const REAL = JSON.parse(readFileSync(new URL("./fixtures/first_screen.json", import.meta.url), "utf8")).meets;
 
@@ -56,7 +57,7 @@ function panel() {
   const s = { steam: 1, appid: 1, whose: "A", idx: 1, picked: false, ev: null as any, sent: -1, target: 60, draft: undefined as number | null | undefined, busy: false, waiting: false, unloaded: false };
   Object.assign(globalThis, { setTimeout: clock.set, clearTimeout: clock.clear }); // (the modules' own waits go by it too)
   const answer = (appid: number, goal: string, target = 60) => { const e = structuredClone(REAL); return { ...e, goal, whose: appid === 1 ? "A" : "B", perf: { ...e.perf, target } }; };
-  let again = false, drawing = false;
+  let again = false, drawing = false, together = false;
   const tries = attempts(() => { again = true; if (!drawing) draw(); }, clock);
   const once = O.once(), did: string[] = [];
   const send = looks(), loads = perGame();
@@ -65,7 +66,10 @@ function panel() {
   const stale = () => !!s.ev && (s.draft !== undefined || unloaded() || !ofThis(s.ev, s.whose, PRESETS[s.idx], s.target)); // (evStale: with no answer at all there's no summary)
   const screen = () => firstScreen({ ev: unloaded() ? null : s.ev, whose: s.whose, goal: PRESETS[s.idx], fps: s.target, saving: s.draft !== undefined, live: null, button: null, only: "", lower: null, copies: false, running: false, working: s.busy || once.busy(s.appid),
     late: stale() && tries.late(onView()), dec: String }).why.at(-1)!.key;
+  /** Several changes at once, as React does them: drawn when all are in */
+  const batch = (f: () => void) => { together = true; try { f(); } finally { together = false; } draw(); };
   function draw() { // what Content does after each change: src/index.tsx, "unanswered" and "panelToSend"
+    if (together) return;
     drawing = true;
     do {
       again = false;
@@ -79,23 +83,34 @@ function panel() {
       }
     } while (again);
     drawing = false;
+    view = render();
   }
-  const reload = (appid: number, fresh = false, n = tries.now()) => loadGame<any, any, any>(loads, {
-    game: () => new Promise((ok, no) => gets.push({ of: String(appid), ok, no: () => no(new Error("made up")) })), details: async () => null, tools: async () => [], saved: async () => false }, () => s.steam, appid, fresh, ({ g }) => {
-      if (tries.is(n)) s.ev = g.eval;
-      if (g.target) s.target = g.target;
-      s.unloaded = false;
-      if (!s.picked || fresh) s.idx = PRESETS.indexOf(g.goal);
-      draw();
-    });
   const order = (_a: number, _w: string | null, _n: string, args: unknown[]) => new Promise<any>((ok, no) => saves.push({ of: String(args[0]), ok: (out) => ok({ done: true, out }), no: () => no(new Error("made up")) }));
   const fps = { timer: { current: undefined }, seq: { current: 0 }, hold: { current: 0 }, kept: { current: 0 } };
-  const setInfo = (f: (i: any) => any) => { const i = f({ whose: s.whose, fps_target: s.target, unloaded: s.unloaded }); s.target = i.fps_target ?? 60; s.unloaded = !!i.unloaded; draw(); }; // (60: the priority's own)
-  const acts = () => new Function("tries", "presetIdx", "userPicked", "setUserPicked", "setPresetIdx", "PRESETS", "ordersOn", "order", "info", "appid", "currentAppId", "shownWhose", "sayRefused", "toaster", "t", "reload", "setFpsDraft", "fpsTimer", "fpsSeq", "fpsHold", "fpsKept", "setInfo", "setTimeout", "clearTimeout", `${PICK}; return { doPickGoal, doFpsTarget };`)(
-      tries, s.idx, s.picked, (x: boolean) => { s.picked = x; }, (i: number) => { s.idx = i; }, PRESETS, ordersOn, order, { whose: s.whose }, s.appid, () => s.steam, { get current() { return s.whose; } },
-      () => toasts.push("refused"), { toast: () => toasts.push("error") }, (k: string) => k, reload, (x: any) => { s.draft = x; draw(); }, fps.timer, fps.seq, fps.hold, fps.kept, setInfo, clock.set, clock.clear);
+  const setInfo = (x: any) => { // (60: the priority's own target)
+    const i = typeof x === "function" ? x({ whose: s.whose, fps_target: s.target, unloaded: s.unloaded }) : x;
+    if (i.fps_target !== undefined) s.target = i.fps_target ?? 60;
+    s.unloaded = !!i.unloaded;
+    draw();
+  };
+  const dropFpsDraft = () => { clock.clear(fps.timer.current as any); fps.seq.current++; s.draft = undefined; };
+  const nothing = () => {};
+  // What each drawing leaves in the handlers and in the loads they begin: what they read of the state (userPicked, presetIdx, info, appid) is that drawing's for ever
+  const names = { tries, PRESETS, GOALS: PRESETS, ordersOn, order, another, loads, reloadPdc: nothing, forgetOutcome: nothing, setDynamic: nothing, setDetails: nothing, setCustomTools: nothing, setLaunchSaved: nothing,
+    strayed: { came: nothing }, panelSent: { current: "" }, dropFpsDraft, setInfo, t: (k: string) => k, setTimeout: clock.set, clearTimeout: clock.clear, fpsTimer: fps.timer, fpsSeq: fps.seq, fpsHold: fps.hold, fpsKept: fps.kept,
+    currentAppId: () => s.steam, shownWhose: { get current() { return s.whose; }, set current(w: string) { s.whose = w; } },
+    setUserPicked: (x: boolean) => { s.picked = x; }, setPresetIdx: (i: number) => { s.idx = i; }, setEv: (e: any) => { s.ev = e; }, setFpsDraft: (x: any) => { s.draft = x; draw(); },
+    forgetGame: () => { s.picked = false; tries.game(); }, sayRefused: () => toasts.push("refused"), toaster: { toast: () => toasts.push("error") },
+    loadGame: (l: any, f: any, c: any, i: number, fresh: boolean, apply: (x: any) => void) => loadGame(l, f, c, i, fresh, (x) => batch(() => apply(x))),
+    steady: (f: () => unknown) => f(), pause: nothing, orUnsteady: () => (e: unknown) => { throw e; }, setUnsteady: nothing,
+    getGame: (a: number) => new Promise((ok, no) => gets.push({ of: String(a), ok: (g) => ok({ whose: a === 1 ? "A" : "B", fps_target: g.target, ...g }), no: () => no(new Error("made up")) })),
+    getAppDetails: async () => null, listCustomTools: async () => [], hasLaunchOriginal: async () => false };
+  const content = new Function(...Object.keys(names), "presetIdx", "userPicked", "info", "appid", `${LOAD}${PICK}; return { reload, doPickGoal, doFpsTarget };`);
+  const render = () => content(...Object.values(names), s.idx, s.picked, { whose: s.whose }, s.appid) as { reload: (id: number, fresh?: boolean) => Promise<unknown>; doPickGoal: (k: string) => Promise<void>; doFpsTarget: (n: number) => void };
+  let view = render();
+  const reload = (a: number, fresh = false) => view.reload(a, fresh);
   const pick = async (goal: string) => {
-    const done = acts().doPickGoal(goal);
+    const done = view.doPickGoal(goal);
     draw();
     await settle();
     return done as Promise<void>;
@@ -122,25 +137,29 @@ function panel() {
     for (let i = 0; i < 400 && s.busy; i++) await pass(100);
     if (s.busy) throw new Error("it never ended");
   };
+  const comes = async (a: number, waiting = false) => {
+    s.steam = a;
+    Object.assign(s, { appid: a, whose: undefined, picked: false, idx: 1, ev: null, target: 60, draft: undefined, waiting, unloaded: false });
+    fps.seq.current++;
+    clock.clear(fps.timer.current as any);
+    tries.game();
+    void reload(a, true);
+    draw();
+    await settle();
+  };
   return {
     /** Optimize can be pressed */
     ready: () => !s.busy && !once.busy(s.appid) && s.draft === undefined && !unloaded(),
+    goal: () => PRESETS[s.idx],
     shown: () => (s.draft !== undefined ? s.draft : s.target),
     lower, applied, did, time: () => now,
     /** The second game as Content comes to it: nothing of it is there till its data are loaded. waiting: it's closed and has graphics to be applied, so it isn't asked about */
-    comes: async (waiting = false) => {
-      s.steam = 2;
-      Object.assign(s, { appid: 2, whose: "B", picked: false, idx: 1, ev: null, target: 60, draft: undefined, waiting, unloaded: false });
-      fps.seq.current++;
-      clock.clear(fps.timer.current as any);
-      tries.game();
-      void reload(2, true);
-      draw();
-      await settle();
-    },
+    comes: (waiting = false) => comes(2, waiting),
+    /** And back to the first one */
+    back: () => comes(1),
     s, saves, asked, gets, toasts, told, kept, tries, pass, answer, screen, timers, reload,
     /** The slider moves */
-    slide: (n: number) => { acts().doFpsTarget(n); draw(); return settle(); },
+    slide: (n: number) => { view.doFpsTarget(n); draw(); return settle(); },
     pick: (g: string) => { void pick(g); return settle(); },
     save: async (i: number, x: unknown) => { saves[i].ok(x); await settle(); },
     say: async (i: number, e: any) => { asked[i].ok(e); await settle(); },
@@ -245,6 +264,143 @@ await test("what was being loaded before the pick doesn't take its answer away",
     await p.load(i, 1, "equilibrado");
     eq([p.screen(), p.s.ev.goal], [HOLDS, back]);
   }
+});
+
+await test("a load begun before the pick was kept, asked anew or not, never takes the selector back, whenever it answers", async () => {
+  for (const fresh of [false, true]) for (const saving of [false, true]) for (const first of [false, true]) {
+    const p = panel(), how = JSON.stringify({ fresh, saving, first });
+    await p.start();
+    if (!saving) void p.reload(1, fresh);
+    await p.pick("calidad");
+    if (saving) void p.reload(1, fresh); // ("Check again", while it's being kept)
+    await settle();
+    if (first) await p.load(0, 1, "equilibrado");
+    eq(p.goal(), "calidad", how);
+    await p.save(0, true);
+    if (!first) await p.load(0, 1, "equilibrado");
+    eq([p.goal(), p.saves.length], ["calidad", 1], how);
+    await p.say(p.asked.length - 1, p.answer(1, "calidad"));
+    eq([p.goal(), p.screen()], ["calidad", HOLDS], how);
+    void p.reload(1, true); // and one asked anew since is believed
+    await settle(), await p.load(1, 1, "bateria");
+    eq([p.goal(), p.screen()], ["bateria", HOLDS], how);
+  }
+});
+
+await test("the first pick after the panel or the game is loaded, with that load still on its way or in", async () => {
+  for (const game of [1, 2]) for (const again of [false, true]) {
+    const p = panel(), how = JSON.stringify({ game, again });
+    if (game === 1) void p.reload(1, true), await settle(); // (the panel, just opened: no attempt yet)
+    else await p.start(), await p.comes();
+    await p.load(0, game, "bateria");
+    eq([p.goal(), p.screen()], ["bateria", HOLDS], `${how}: the game's own, as nothing's been picked`);
+    void p.reload(game, again);
+    await p.pick("calidad"), await p.save(0, true);
+    await p.load(1, game, "bateria");
+    eq([p.goal(), p.screen()], ["calidad", WAITING], how);
+    await p.say(p.asked.length - 1, p.answer(game, "calidad"));
+    eq([p.goal(), p.screen()], ["calidad", HOLDS], how);
+  }
+});
+
+await test("a pick that can't be kept goes back, and what was being loaded before it doesn't matter", async () => {
+  for (const fresh of [false, true]) for (const first of [false, true]) {
+    const p = panel(), how = JSON.stringify({ fresh, first });
+    await p.start();
+    void p.reload(1, fresh);
+    await p.pick("calidad");
+    if (first) await p.load(0, 1, "equilibrado");
+    await p.save(0, false);
+    eq([p.goal(), p.s.picked, p.toasts, p.gets.length], ["equilibrado", false, ["error"], 2], how);
+    if (!first) await p.load(0, 1, "calidad");
+    eq(p.goal(), "equilibrado", how);
+    await p.load(1, 1, "bateria"); // the game's own, by the load that goes with it
+    eq([p.goal(), p.screen()], ["bateria", HOLDS], how);
+  }
+});
+
+await test("a pick says nothing of another game's priority: neither the one you go to, nor another with the same id", async () => {
+  const p = panel();
+  await p.start();
+  await p.pick("calidad"), await p.comes();
+  await p.load(0, 2, "bateria");
+  eq(p.goal(), "bateria", "with the other's still being kept");
+  await p.save(0, true);
+  eq([p.goal(), p.s.picked], ["bateria", false], "and once it is");
+  const q = panel();
+  await q.start();
+  void q.reload(1);
+  await q.pick("calidad"), await q.save(0, true);
+  q.gets[0].ok({ whose: "C", goal: "bateria", target: 60, eval: { ...q.answer(1, "bateria"), whose: "C" } }), await settle();
+  eq([q.goal(), q.s.whose, q.s.picked, q.screen()], ["bateria", "C", false, HOLDS]);
+});
+
+await test("told to be kept once its time was over: the game's asked which it has, as the one before may have been loaded meanwhile, or another kept since", async () => {
+  const p = panel();
+  await p.start();
+  await p.pick("calidad"), await p.pass(LATE_MS);
+  void p.reload(1, true);
+  await settle(), await p.load(0, 1, "equilibrado");
+  eq([p.goal(), p.screen()], ["equilibrado", HOLDS], "all that's known by then");
+  await p.save(0, true);
+  eq([p.goal(), p.gets.length], ["equilibrado", 2], "not taken for granted");
+  await p.load(1, 1, "calidad");
+  eq([p.goal(), p.screen(), p.saves.length, p.toasts], ["calidad", HOLDS, 1, []]);
+  const o = panel(); // Optimize saved the one on screen meanwhile
+  await o.start();
+  await o.pick("calidad"), await o.pass(LATE_MS);
+  void o.reload(1, true);
+  await settle(), await o.load(0, 1, "equilibrado"), await o.save(0, true), await o.load(1, 1, "equilibrado");
+  eq([o.goal(), o.screen()], ["equilibrado", HOLDS]);
+  const n = panel(); // two picks: the first one, told late, says nothing
+  await n.start();
+  await n.pick("calidad"), await n.pass(LATE_MS), await n.pick("bateria"), await n.save(0, true);
+  eq([n.goal(), n.gets.length], ["bateria", 0]);
+  await n.save(1, true);
+  eq([n.goal(), n.gets.length], ["bateria", 0], "nor is it asked for when it's told in time");
+  const q = panel();
+  await q.start();
+  await q.pick("calidad"), await q.pass(LATE_MS);
+  void q.reload(1, true);
+  await settle(), await q.load(0, 1, "equilibrado");
+  await q.other(), await q.save(0, true);
+  eq([q.goal(), q.gets.length], ["equilibrado", 1], "nothing's asked nor moved once Steam is on another game");
+});
+
+await test("to another game and back before the pick is told to be kept: it's asked again, and never the other game's", async () => {
+  for (const kept of [true, false]) {
+    const p = panel();
+    await p.start();
+    await p.pick("calidad"), await p.comes(), await p.load(0, 2, "bateria"), await p.back();
+    await p.load(1, 1, "equilibrado");
+    eq([p.goal(), p.screen()], ["equilibrado", HOLDS]);
+    await p.save(0, kept);
+    eq(p.gets.length, kept ? 3 : 2, "if it wasn't kept, what's been loaded stands");
+    if (kept) await p.load(2, 1, "calidad");
+    eq([p.goal(), p.screen()], [kept ? "calidad" : "equilibrado", HOLDS]);
+  }
+  const q = panel(); // told with the first one's data still on their way, read before it was kept
+  await q.start();
+  await q.pick("calidad"), await q.comes(), await q.load(0, 2, "bateria"), await q.back(), await q.save(0, true);
+  await q.load(1, 1, "equilibrado"), await q.load(2, 1, "calidad");
+  eq([q.goal(), q.screen(), q.gets.length], ["calidad", HOLDS, 3]);
+  const o = panel(); // and with another pick in the other game, that isn't of this one
+  await o.start();
+  await o.pick("calidad"), await o.comes(), await o.load(0, 2, "equilibrado"), await o.pick("bateria"), await o.back();
+  await o.load(1, 1, "equilibrado"), await o.save(1, true);
+  eq([o.goal(), o.gets.length], ["equilibrado", 2], "the other's says nothing here");
+  await o.save(0, true), await o.load(2, 1, "calidad");
+  eq([o.goal(), o.screen()], ["calidad", HOLDS]);
+});
+
+await test("whose priority a load may tell goes by game, and by what's being kept there", async () => {
+  const clock = { set: () => 0, clear: () => {} }, a = attempts(() => {}, clock);
+  const never = { save: () => new Promise<boolean>(() => {}), refused: () => false, here: () => true, say: () => {}, undo: async () => {}, back: () => false, look: async () => {} };
+  const [one, two] = [a.telling(1), a.telling(2)];
+  void a.pick({ ...never, game: 1 });
+  eq([a.mayTell(1, one), a.mayTell(1, a.telling(1)), a.mayTell(2, two), a.mayTell(2, a.telling(2))], [false, false, true, true]);
+  a.game(); // another one, and back to it, with that save still on its way
+  eq([a.mayTell(1, one), a.mayTell(1, a.telling(1))], [false, true], "the game's own is told: there's none on screen to be kept");
 });
 
 await test("one that's never told whether it was kept is asked about anyway once its time is over", async () => {

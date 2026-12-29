@@ -121,7 +121,7 @@ await test("one reload per event; unrelated events reload nothing; a busy game r
 await test("the panel uses this path, and the research card does not reload on events", () => {
   const index = readFileSync(new URL("../../src/index.tsx", import.meta.url), "utf8");
   const ui = readFileSync(new URL("../../src/researchui.tsx", import.meta.url), "utf8");
-  ok(/const reload = \(id: number, fresh = false, attempt = tries\.now\(\)\) =>\s*loadGame\(loads,/.test(index), "Content.reload is loadGame");
+  ok(/const reload = \(id: number, fresh = false, attempt = tries\.now\(\), goals = tries\.telling\(id\)\) =>\s*loadGame\(loads,/.test(index), "Content.reload is loadGame");
   ok(/useRef\(perGame\(\)\)/.test(index), "one loader for the panel's life");
   eq((index.match(/researchListeners\.add\(f\)/g) || []).length, 1, "one research listener in Content");
   ok(!/useResearchChanges\(\(a\)[^)]*reload/.test(ui) && /useResearchChanges\(\(\) => \{\}, \[appid\]\)/.test(ui),

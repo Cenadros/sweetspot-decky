@@ -9,17 +9,22 @@ export type Clock = { set: (f: () => void, ms: number) => unknown; clear: (h: an
 const REAL: Clock = { set: (f, ms) => setTimeout(f, ms), clear: (h) => clearTimeout(h) };
 
 export type Pick = {
+  game: number;
   save: () => Promise<boolean>; // whether it was kept
   refused: () => boolean; // it wasn't even asked: it's another game's view
   here: () => boolean; // its game is still the one on screen
   say: () => void; // that it wasn't kept
   undo: () => Promise<unknown>; // back to the one there was
+  back: () => boolean; // or it's the one that's coming to it: its data aren't in yet
+  look: () => Promise<unknown>; // they're asked for anew
 };
 
 /** One for each panel. redraw: what's told by late() or saving() may have changed. */
 export function attempts(redraw: () => void, clock: Clock = REAL) {
   let n = 0, picks = 0, last = 0, ids = 0;
   const held = new Map<number, unknown>(); // what's being saved, each with its own time
+  const picked = new Map<number, number>(); // {game: how many times its priority was picked}
+  let keeping: number | null = null; // the game whose last pick is being kept
   let waits: string | null = null, late: string | null = null, h: unknown = null;
   const its = (key: string) => `${n}|${key}`;
   const drop = () => {
@@ -58,6 +63,7 @@ export function attempts(redraw: () => void, clock: Clock = REAL) {
     /** Another game: a pick still being saved was the previous one's */
     game: () => {
       picks++;
+      keeping = null;
       free();
       begin();
     },
@@ -82,14 +88,28 @@ export function attempts(redraw: () => void, clock: Clock = REAL) {
       if (told) redraw();
     },
     late: (key: string) => late === its(key),
+    /** For a load of that game that begins now: whether it may say its priority, once it's in (mayTell). The backend tells the one it had: not if
+     * another is being kept, nor if one is picked since */
+    telling: (game: number): number => (keeping === game ? -1 : picked.get(game) ?? 0),
+    mayTell: (game: number, k: number): boolean => k === (picked.get(game) ?? 0),
     /** One that can't be kept is undone in its own game, and only if nothing was picked since */
     pick: async (p: Pick): Promise<void> => {
-      const mine = ++picks, before = last, id = (last = hold());
+      const mine = ++picks, before = last, id = (last = hold(() => { if (picks === mine) keeping = null; }));
+      keeping = p.game;
+      const turn = (picked.get(p.game) ?? 0) + 1;
+      picked.set(p.game, turn);
       release(before); // (only the last pick is waited for)
       begin();
       const kept = (await p.save().catch(() => false)) && !p.refused();
       if (!kept) p.say();
+      // Told once its time was over, or after going to another game and back: what's on screen may be from before it, and another may have been kept since. It's asked
+      const late = !held.has(id);
+      if (kept && late && picked.get(p.game) === turn && (p.here() || p.back())) {
+        if (picks === mine) begin();
+        return void (await p.look());
+      }
       if (picks !== mine) return;
+      keeping = null;
       begin(); // (what was loaded while it was being kept may be of the one before)
       const undone = !kept && p.here() ? p.undo() : null;
       release(id); // (once it's back to the one there was: nothing's asked of the other)
