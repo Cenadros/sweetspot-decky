@@ -84,7 +84,8 @@ Power Control with a fixed limit and with Auto-TDP, with limits of SweetSpot's, 
 `tests/frontend/fixtures/same_proposal.json` (made again with `SWEETSPOT_FIXTURES=1`); `tests/frontend/same_proposal.test.ts` reads it with the
 panel's own code. The panel still works out by itself whether the power limit and the FPS limit are to be written (Power Control's, from a look
 fresher than the backend's), and both are checked there against what the backend offers. The Automatic FPS are only the backend's. Not compared
-there: the state the panel falls back on when the backend doesn't answer, the refresh rate it announces, and a target kept above the screen's rate.
+there: the state the panel works out by itself (what it falls back on when the backend
+doesn't answer, and what some of its cards go by), the refresh rate it announces, and a target kept above the screen's rate.
 
 ### Block 04: physical validation (pending)
 

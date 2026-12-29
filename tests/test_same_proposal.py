@@ -83,7 +83,8 @@ class Console:
         rows = [{"appid": "1000000", "tdp": {**self.game, "follows_global": False}}] if self.game and not alike else []
         return {"list_game_profiles": rows, "get_tdp_state": {
             "supported": True, "appid": "1000000" if self.running else None, "global_watts": self.everybodys, "global_auto_config": {"enabled": self.by == "auto"},
-            "limits": {"min": 7, "max": 25}, "manual_max_ac": 30, "tdp_control_enabled": True, "has_game_profile": bool(self.game), "follows_global": not self.game}}
+            "limits": {"min": 7, "max": 25}, "manual_max_ac": 30, "tdp_control_enabled": True, "has_game_profile": self.running and bool(self.game),
+            "follows_global": not (self.running and self.game)}}
 
     def saw(self) -> dict | None:
         """What the panel tells the backend it saw there. The frontend's test works it out with the panel's code: it has to be this."""
