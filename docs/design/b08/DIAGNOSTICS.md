@@ -40,7 +40,8 @@ it was.
   may open another, one that's gone, one two accounts disagree on, a change of hands cut short, one nobody's noted whose it is, and all of them while Steam's file or
   SweetSpot's own note can't be read whole (`_surely_its_own`). Nor are sessions
   kept under what isn't a game's id. In the panel they're in the one number of what's left aside; the text at the end has them apart.
-- One that **changes while it's read** is read again, three times at most; if it won't stay the same it isn't told either.
+- One that **changes while it's read** is read again, three times at most; if it won't stay the same it isn't told either. Steam keeps them all in one
+  file: written at every look, none of the shortcuts is told.
 - `src/diagnosis.ts` tells it in the player's language from that very text, and shows the text whole at the end. One of another schema isn't told.
 - If the panel was closed or left before it's ready, nothing opens.
 - **Few games or sessions say more**: with one game, its state is that game's. It's only on the player's own screen: to be looked at before any export.

@@ -207,7 +207,7 @@ def a_shortcut_that_changes_while_its_read():
             eq(during(what), (want, 1))
     with shortcuts_only(a3100400001=(25, alfa), a3100400002=(5, other)):
         got, n = during(there_and_back, 99)
-        eq([got, n], [[1, 6, 5, 7], m.READ_TRIES], "it never stays: not told, nor looked at for ever")
+        eq([got, n], [[0, 0, None, 14], m.READ_TRIES], "Steam's file, that has them all, is written at every look: neither is told, nor looked at for ever")
 
 
 @test
