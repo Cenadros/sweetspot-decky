@@ -153,7 +153,7 @@ What to bear in mind when reading it:
 - It counts and summarises; it doesn't find the cause of a problem or change anything. "In doubt, not used" and "Unknown data, or left aside" are
   what it couldn't count on, not faults.
 - **A non-Steam shortcut that may open another game by now is left out**, with its sessions: only how many they were is counted, among the "Unknown data, or
-  left aside". Open that game's panel, and once it's clear whose the data are, the next diagnosis has them.
+  left aside". Open that game's panel, and once it's clear whose the data are, the next diagnosis counts it again, with its own data.
 
 **Copying it.** Seeing it doesn't copy anything. For that there's a second button, "Copy the diagnosis", at the end of the text:
 

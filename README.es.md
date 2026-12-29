@@ -155,7 +155,8 @@ Qué tener en cuenta al leerlo:
 - Cuenta y resume; no busca la causa de un problema ni cambia nada. «Con dudas, no se usan» y «Datos desconocidos o apartados» son lo que no
   pudo dar por bueno, no averías.
 - **Un acceso que no es de Steam y que ahora puede abrir otro juego se deja fuera**, con sus partidas: solo se cuenta cuántas eran, entre los «Datos
-  desconocidos o apartados». Abre el panel de ese juego y, cuando esté claro de quién son los datos, el siguiente diagnóstico los incluirá.
+  desconocidos o apartados». Abre el panel de ese juego y, cuando esté claro de quién son los datos, el siguiente diagnóstico volverá a
+  contarlo, con sus propios datos.
 
 **Copiarlo.** Verlo no copia nada. Para eso hay un segundo botón, «Copiar diagnóstico», al final del texto:
 

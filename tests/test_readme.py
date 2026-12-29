@@ -186,13 +186,16 @@ def privacy(k: str) -> str:
 def the_diagnosis_is_told_as_the_panel_has_it():
     """If the panel starts or stops doing any of it, both READMEs have to say so, in the diagnosis' own section and in Privacy."""
     ui = (ROOT / "src/diagnosisui.tsx").read_text(encoding="utf-8")
-    copies = "clipboard" in ui
+    # the button itself, that copies when it's pressed: not only its code or its words
+    copies = bool(re.search(r'<DialogButton[^\n]*\.press\(\)\}>\{tk\("diag\.copy"\)\}</DialogButton>', ui))
     for k in TEXT:
         says, text = SAYS[k], one_line(sections(k)[DIAGNOSIS]).lower()
-        eq("diag.copy" in says, copies, f"{k}: the button and its words")
+        eq("diag.copy" in says, copies, f"{k}: diag.copy is in the texts, and its button in src/diagnosisui.tsx, or neither. If the button is only written another way, look for it so here")
         for fact, (key, shown, told) in FACTS.items():
             there = key in says and shown[k] in says[key].lower()
-            eq(told[k].format(copy=says.get("diag.copy", "")).lower() in text, there, f"{k}, the diagnosis: {fact}")
+            want = told[k].format(copy=says.get("diag.copy", "")).lower()
+            eq(want in text, there, f"{k}, {fact}: the README's section has {want!r} if {key} has {shown[k]!r}, and only then. "
+               "If one of them is only put another way, put it so in FACTS too")
         for where, words in (("Privacy", privacy(k)), ("Features", one_line(sections(k)[FEATURES]))):
             eq(bool(re.search(r"cop(?:y the diagnosis|y if you want)|copiar (?:diagnóstico|si quieres)", words, re.I)), copies, f"{k}, {where}: that it can be copied")
         eq(bool(re.search("clipboard|portapapeles", privacy(k))), copies, f"{k}, Privacy: where it's left")
@@ -204,9 +207,11 @@ def the_diagnosis_is_told_as_the_panel_has_it():
 @test
 def the_outcomes_of_a_copy_are_these():
     """One more, and it has to be told in both READMEs."""
-    kinds = set(re.findall(r'"(\w+)"', re.search(r"export type Copy = ([^;]+);", (ROOT / "src/diagnosis.ts").read_text(encoding="utf-8"))[1]))
+    found = re.search(r"export type Copy = ([^;]+);", (ROOT / "src/diagnosis.ts").read_text(encoding="utf-8"))
+    assert found, "src/diagnosis.ts has no type Copy: if it's only called otherwise, look for it so here"
+    kinds = set(re.findall(r'"(\w+)"', found[1]))
     # (refused: a damaged one, that the backend doesn't give)
-    eq(kinds, {"idle", "copying", "copied", "missing", "denied", "unsure", "refused"})
+    eq(kinds, {"idle", "copying", "copied", "missing", "denied", "unsure", "refused"}, "the outcomes of a copy: tell the new one in both READMEs, and add it here")
 
 
 @test
@@ -216,7 +221,8 @@ def whose_a_shortcuts_data_are():
     for k, words, before in (("en", "may open another game by now is left out", "may still count the earlier game's data"),
                              ("es", "ahora puede abrir otro juego se deja fuera", "puede seguir contando en él los datos del juego anterior")):
         text = one_line(sections(k)[DIAGNOSIS]).replace("*", "")
-        eq([words in text, before in text], [out, not out], k)
+        eq([words in text, before in text], [out, not out], f"{k}: the README has {words!r} if diagnostics.LEFT has unsure_owner, and {before!r} if not. "
+           "If it's only put another way, put it so here too")
         assert not out or SAYS[k]["diag.left"].lower() in text.lower(), k
 
 
