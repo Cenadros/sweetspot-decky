@@ -80,6 +80,20 @@ def put(path, data=INI, mtime=None):
     return path
 
 
+def anew(path, data):
+    """Written as another file in its place, for what goes by a write being noticed: with the same contents and size, only its times would tell, and two writes may have
+    the same ones. Those before are kept, so that none gets the inode of one there was."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    before = sorted(path.parent.glob(f"{path.name}.was-*"))
+    if path.exists():
+        os.link(path, path.with_name(f"{path.name}.was-{len(before):04d}"))
+    new = path.with_name(f"{path.name}.new")
+    new.write_bytes(data)
+    assert new.stat().st_ino not in {f.stat().st_ino for f in path.parent.glob(f"{path.name}.was-*")}
+    os.replace(new, path)
+    return path
+
+
 def steam(name, files=None, installdir=None, prefix=False, appid=None):
     """A Steam game: (app id, install folder). files: {relative path: contents}."""
     if appid is None:
@@ -100,15 +114,15 @@ def user(appid):
     return STEAM / f"steamapps/compatdata/{appid}/pfx/drive_c/users/steamuser"
 
 
-def shortcuts(rows, account="1"):
-    """shortcuts.vdf as Steam writes it: [(app id, name, exe[, launch options])]."""
+def shortcuts(rows, account="1", write=put):
+    """shortcuts.vdf as Steam writes it: [(app id, name, exe[, launch options])]. write: put, in place, or anew."""
     b = b"\0shortcuts\0"
     for i, (a, name, exe, *options) in enumerate(rows):
         b += b"\0" + str(i).encode() + b"\0" + b"\x02appid\0" + struct.pack("<I", a)
         for k, v in (("AppName", name), ("Exe", f'"{exe}"'), ("StartDir", f'"{Path(str(exe)).parent}"'), ("LaunchOptions", "".join(options))):
             b += b"\x01" + k.encode() + b"\0" + str(v).encode() + b"\0"
         b += b"\x02IsHidden\0" + struct.pack("<I", 0) + b"\0tags\0\x08\x08"
-    put(STEAM / f"userdata/{account}/config/shortcuts.vdf", b + b"\x08\x08")
+    write(STEAM / f"userdata/{account}/config/shortcuts.vdf", b + b"\x08\x08")
 
 
 def run(coro):
@@ -1976,7 +1990,7 @@ def the_label_and_the_list_are_of_one_game():
             alfa, bravo, fixed = (put(HOME / f"Juegos/{how}{times}/{x}.exe", PE) for x in ("alfa", "bravo", "fijo"))
 
             def opens(exe, a=a, other=other, fixed=fixed):
-                shortcuts([(a, "Atajo", exe), (other, "Otro", fixed)])
+                shortcuts([(a, "Atajo", exe), (other, "Otro", fixed)], write=anew)
 
             def told(x):
                 r = run(p.game_status(x)) if how == "game_status" else next((g for g in run(p.list_games()) if g["appid"] == x), None)
