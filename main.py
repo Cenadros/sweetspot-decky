@@ -8126,7 +8126,7 @@ class Plugin:
 
     async def list_games(self) -> list:
         """The games SweetSpot knows (applied, played or with a profile), with their state: the panel's list when no
-        game is chosen. A shortcut that became another game meanwhile is read again by itself; one that won't stay the same isn't there."""
+        game is chosen. A shortcut that became another game meanwhile is read again; of one that won't stay the same, or whose data can't be told apart now, nothing's told but that it's there ("unsettled")."""
         backend = await asyncio.to_thread(self._power_backend)
         running = set(getattr(self, "_sessions", {}))
         self._settle_installs()
@@ -8146,17 +8146,34 @@ class Plugin:
             return {"appid": a, "panel": panel, "gfx_optimized": gfx, "has_goals": _has_goals(a),
                     "goal": last.get("goal_key") or last.get("preset"), "eval": ev}
 
-        def run():
+        def run(only=None) -> tuple:
+            """({game: its row}, the shortcuts that weren't another game's at any moment of it)"""
+            was = {a: _held(a) for a in (_game_ids(_sessions_all()) if only is None else only) if a >= STEAM_SHORTCUT_MIN}  # (before anything of theirs is read)
             every = _sessions_all()
-            return {a: one(a, every) for a in _game_ids(every)}
-        shortcuts = await asyncio.to_thread(lambda: [a for a in _game_ids(_sessions_all()) if a >= STEAM_SHORTCUT_MIN])
-        was = {a: _held(a) for a in shortcuts}  # (before anything of theirs is read)
-        out = await asyncio.to_thread(run)
-        for a in [a for a in out if a >= STEAM_SHORTCUT_MIN]:
-            if a not in was or was[a] != _held(a) or _not_its_own(a):
-                await self._settle_first(a)
-                got = await self._read_of_one(a, lambda a=a: asyncio.to_thread(one, a))
-                out[a] = got[0] if got else None
+            rows = {a: one(a, every) for a in (_game_ids(every) if only is None else only)}
+            return rows, {a for a in rows if a in was and was[a] == _held(a)}
+        out, left = {}, None
+        for i in range(READ_TRIES):
+            for a in left or ():
+                lock = self.__dict__.setdefault("_file_locks", {}).get(a)
+                if lock and lock.locked():
+                    continue  # its files are being written: the list doesn't wait for that
+                try:
+                    self._settle_install(a)
+                except Exception as e:  # noqa: BLE001
+                    decky.logger.error(f"What belongs to {a}'s program: {e}")
+            rows, same = await asyncio.to_thread(run, left)
+            out.update(rows)
+            left = []
+            for a in rows:
+                if a >= STEAM_SHORTCUT_MIN:
+                    if a not in same or _not_its_own(a):
+                        left.append(a)
+                    await asyncio.sleep(0)  # (with many of them, whatever else is waiting goes in between)
+            if not left:
+                break
+        for a in left:  # it's there, and that's all that's said of it
+            out[a] = {"appid": a, "panel": None, "gfx_optimized": None, "has_goals": False, "goal": None, "eval": None, "unsettled": True}
         return [x for x in out.values() if x]
 
     async def diagnosis_preview(self) -> dict:

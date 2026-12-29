@@ -1982,6 +1982,7 @@ type ListItem = {
   gfx_optimized: string | null;
   has_goals: boolean;
   goal: string | null;
+  unsettled?: boolean; // a shortcut whose game can't be told now
 };
 const listGames = callable<[], ListItem[]>("list_games");
 
@@ -2000,7 +2001,7 @@ function GameList() {
   };
   const goalName = (g?: string | null) => (g ? PRESET_LABEL[g as PresetKey] ?? g : "");
   const rows = (items ?? [])
-    .filter((x) => installed(x.appid) && (x.panel || x.gfx_optimized || x.has_goals))
+    .filter((x) => installed(x.appid) && (x.panel || x.gfx_optimized || x.has_goals || x.unsettled))
     .map((x) => {
       const p = x.panel;
       if (x.eval) {

@@ -2012,11 +2012,42 @@ def the_label_and_the_list_are_of_one_game():
             if times == 1:
                 eq([got[1], told(a)], [["calidad", 33], got], (how, "Bravo's own"))
             elif times:
-                assert got in (None, [None, None]), (how, got)
+                eq(got, [None, None], (how, "it's there, and nothing's said of it"))
                 assert left[0] >= 99 - m.READ_TRIES - 1, "nor is it looked at for ever"
             else:
                 eq(got, ["equilibrado", ["equilibrado", 41]], (how, "nothing changed"))
             eq(told(other)[1], ["bateria", 44], (how, "the other shortcut's is its own all along"))
+            if times:
+                continue
+            seen = []
+
+            def there_and_back(x, *k, **kk):
+                if x != a:
+                    return real(x, *k, **kk)
+                seen.append(x)
+                if len(seen) > 1:
+                    return real(x, *k, **kk)
+                opens(bravo)
+                try:
+                    return {**(real(x, *k, **kk) or {}), "goal": "of Bravo"}
+                finally:
+                    opens(alfa)
+            m._game_eval = there_and_back
+            try:
+                eq([told(a), len(seen)], [["equilibrado", ["equilibrado", 41]], 2], (how, "Alfa's again by the end: what was read halfway isn't told"))
+            finally:
+                m._game_eval = real
+            if how != "list_games":
+                continue
+
+            async def busy():  # Alfa's files are being written as the shortcut changes: the list doesn't wait, nor tells one's as the other's
+                async with p.__dict__.setdefault("_file_locks", {}).setdefault(a, asyncio.Lock()):
+                    opens(bravo)
+                    return await asyncio.wait_for(p.list_games(), 20)
+            rows = {g["appid"]: g for g in run(busy())}
+            eq([rows[a].get("unsettled"), rows[a]["eval"], rows[a]["panel"], rows[a]["goal"], rows[other]["eval"]["perf"]["target"]], [True, None, None, None, 44])
+            p.__dict__["_file_locks"].pop(a)  # (it was of that loop)
+            eq(told(a)[1], ["calidad", 33], "and once they are")
 
 
 @test

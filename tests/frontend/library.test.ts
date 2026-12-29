@@ -126,8 +126,8 @@ await test("the counter of optimized games has only the ones the backend says ar
 await test("a game that says it isn't checked is among the ones not checked", async () => {
   for (const lang of LANGS) {
     const d = dict[lang];
-    const { counts, chips } = await listed(lang, [{ gfx_optimized: "bateria" }, { eval: null }]);
-    eq([chips.map(([x]) => x), counts[d["list.notChecked"]]], [[d["list.unchecked"], d["list.unchecked"]], 2], lang);
+    const { counts, chips } = await listed(lang, [{ gfx_optimized: "bateria" }, { eval: null }, { has_goals: false, unsettled: true }, { has_goals: false }]); // (the last one has nothing to be told)
+    eq([chips.map(([x]) => x), counts[d["list.notChecked"]]], [[d["list.unchecked"], d["list.unchecked"], d["list.unchecked"]], 3], lang);
   }
 });
 
