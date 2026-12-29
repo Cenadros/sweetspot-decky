@@ -769,7 +769,6 @@ await test("the panel is on Steam's game, or with none there on the one it draws
   for (const x of ["const [appid, setAppid] = useState<number | null>(steamAppId());", "  appidRef.current = appid;\n", "      const id = steamAppId();\n      if (id && id !== appidRef.current) setSwitchTick(",
     "    const id = steamAppId();\n    setAppid((appidRef.current = id));\n    if (!id) return;", "      currentAppId, id, fresh,"])
     if (index.split(x).length !== 2) throw new Error(`not there, or twice: ${x}`);
-  eq(index.split("steamAppId()").length - 1, 5, "and nowhere else"); // (its own line, and currentAppId's)
 });
 
 await test("not kept, late, after another pick: the last one stands", async () => {

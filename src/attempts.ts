@@ -21,7 +21,7 @@ export type Pick = {
 
 /** One for each panel. redraw: what's told by late() or saving() may have changed. */
 export function attempts(redraw: () => void, clock: Clock = REAL) {
-  let n = 0, picks = 0, last = 0, ids = 0;
+  let n = 0, picks = 0, last = 0, ids = 0, came = 0; // came: the attempt the game on screen came with
   const held = new Map<number, unknown>(); // what's being saved, each with its own time
   const picked = new Map<number, number>(); // {game: how many times its priority was picked}
   let keeping: number | null = null; // the game whose last pick is being kept
@@ -65,8 +65,10 @@ export function attempts(redraw: () => void, clock: Clock = REAL) {
       picks++;
       keeping = null;
       free();
-      begin();
+      came = begin();
     },
+    /** Whether that attempt is of something the player picked in this game, and not of having come to it */
+    picked: (k: number) => k > came,
     /** A priority or a target is being kept: the backend would still answer for the one before, so it isn't asked yet */
     saving: () => held.size > 0,
     hold,

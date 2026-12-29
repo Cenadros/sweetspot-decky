@@ -418,8 +418,15 @@ function Content() {
   useEffect(() => tries.see(unanswered.current));
   useEffect(() => tries.stop, []);
   const [ev, setEv] = useState<Eval | null>(null); // the backend's answer for the game on screen
+  // Each look keeps something: the panel's state, what it sees, and that an improvement is in place. With no game in Steam, what comes of the one still drawn
+  // is shown, but only the player's own picks are looked at there, once each. What's held back is for when its page is open again
+  const atHome = steamAppId() === null;
+  const lookedAt = useRef<typeof panelToSend>(null), heldBack = useRef<typeof panelToSend>(null);
   useEffect(() => {
-    if (!panelToSend) return;
+    if (!panelToSend || panelToSend === lookedAt.current) return;
+    if (atHome && (!tries.picked(panelToSend.attempt) || lookedAt.current?.attempt === panelToSend.attempt)) return void (heldBack.current = panelToSend);
+    if (panelToSend === heldBack.current && (appid !== panelToSend.appid || currentAppId() !== appid)) return; // you're elsewhere by now
+    lookedAt.current = panelToSend;
     const k = JSON.stringify(panelToSend);
     if (k === panelSent.current) return;
     panelSent.current = k;
@@ -434,7 +441,7 @@ function Content() {
       saved: (a) => window.dispatchEvent(new CustomEvent(PANEL_SAVED, { detail: a })),
       again: (a) => reload(a),
     });
-  }, [panelToSend]); // settings SweetSpot doesn't know how to optimize yet (OptimalExtras)
+  }, [panelToSend, atHome]); // settings SweetSpot doesn't know how to optimize yet (OptimalExtras)
   const [open, setOpen] = useState<string | null>("cambios");
   const [userPicked, setUserPicked] = useState(false);
   const [pdc, setPdc] = useState<PdcTdp | null>(null);
