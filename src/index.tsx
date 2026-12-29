@@ -437,6 +437,7 @@ function Content() {
       again: (a) => reload(a),
     });
   }, [panelToSend]); // settings SweetSpot doesn't know how to optimize yet (OptimalExtras)
+  const [late, setLate] = useState(false); // see below: no answer for what's on screen in a good while
   const [open, setOpen] = useState<string | null>("cambios");
   const [userPicked, setUserPicked] = useState(false);
   const [pdc, setPdc] = useState<PdcTdp | null>(null);
@@ -465,6 +466,11 @@ function Content() {
   const [, setTdpDraft] = useState<number | null>(null);
   // The FPS target while it is being saved: a number, null (Automatic FPS) or undefined (nothing pending)
   const [fpsDraft, setFpsDraft] = useState<number | null | undefined>(undefined);
+  useEffect(() => {
+    setLate(false);
+    const h = setTimeout(() => setLate(true), 15000); // only told if what there is by then isn't for what's on screen
+    return () => clearTimeout(h);
+  }, [appid, ev, presetIdx, fpsDraft]);
   const fpsTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const fpsSeq = useRef(0);
   const dropFpsDraft = () => {
@@ -767,13 +773,13 @@ function Content() {
     setPresetIdx(PRESETS.indexOf(k));
     const o = ordersOn(order, info.whose);
     const kept = await o<boolean>("set_game_goal")(appid, k).catch(() => false);
-    if (o.refused() !== null) {
-      sayRefused(o);
+    if (o.refused() !== null || !kept) {
+      if (o.refused() !== null) sayRefused(o);
+      else toaster.toast({ title: "SweetSpot", body: t("common.error") });
       setPresetIdx(was.idx); // it wasn't kept: the one there was, or the game's own once its data come
       setUserPicked(was.picked);
       return void (await reload(appid, true));
     }
-    if (!kept) toaster.toast({ title: "SweetSpot", body: t("common.error") });
     // Graphics or limits accepted for the previous priority are only written if the player goes back to it before then
     // (the backend checks it when it writes them); Optimize accepts this one's
   };
@@ -1034,12 +1040,13 @@ function Content() {
   const tuneDir = info.tune?.[preset]?.dir;
   const improving = improveCard({ only: tdpTodo && !gTodo.length, dir: tuneDir, note, fps: recFps, watts: recTdp, now: curW, dec });
   const live = info.live?.kind === "fps" ? info.live : null;
+  const liveHere = live && live.target === recFps ? live : null; // (the session may be of another priority)
   // what the backend said of another priority or target isn't said of this one while its own answer comes
   const evStale = !!ev && (fpsDraft !== undefined || !ofThis(ev, info.whose, preset, recFps));
   const stateChip: [string, Tone] = evStale
-    ? [t("caps.state.analysing"), "muted"]
-    : live && optimizedNow
-    ? [t("v10.live.chip", { fps: live.target }), "warn"]
+    ? [t(late && fpsDraft === undefined ? "fs.unchecked" : "caps.state.analysing"), "muted"]
+    : liveHere && optimizedNow
+    ? [t("v10.live.chip", { fps: liveHere.target }), "warn"]
     : ev
     ? [stateLabel(ev.state.code) + (ev.state.code === "optimized" ? ` · ${PRESET_LABEL[preset]} ${recFps ?? ""}`.trimEnd() : ""),
        ev.state.tone as Tone]
@@ -1093,10 +1100,14 @@ function Content() {
   const evNow = fpsDraft === undefined ? ofThis(ev, info.whose, preset, recFps) : null; // of what's on screen: another priority's or target's isn't
   const lower = !live && optimizedNow && (pendingCause || note?.kind === "cant_reach") ? note?.fps ?? null : null;
   const first = firstScreen({
-    ev, whose: info.whose, goal: preset, fps: recFps, saving: fpsDraft !== undefined, live, only: oneTodo, lower, dec,
-    button: evNow && optimizeLabel(evNow), copies: info.backups.length > 0 && !info.running,
+    ev, whose: info.whose, goal: preset, fps: recFps, saving: fpsDraft !== undefined, live: liveHere, only: oneTodo, lower, dec, late, working,
+    button: evNow && optimizeLabel(evNow), copies: info.backups.length > 0, running: !!info.running,
   });
   const saidOf = (x: Said) => t(x.key as any, x.vars);
+  // the details' second part: what isn't changed here, what's the player's own, and the rest of what's known
+  const held = evNow ? heldParts(evNow) : [];
+  const yours = [pr?.overridden ? t("editor.changedByYou", { n: pr.overridden }) : "", gManual.length ? t("fs.yours.manual", { list: gManual.map((r) => tx(r.label)).join(", ") }) : ""].filter(Boolean);
+  const rest = [...(evNow ? stateLines(evNow, ["external", "read_only", "pending", "not_checked"]) : []), knownText ? `${cap1(knownText)}.` : ""].filter(Boolean);
   const from = wattsFrom(((evNow as any)?.proposal)?.[preset]?.parts.power);
 
   const panelState: PanelState = {
@@ -1194,7 +1205,7 @@ function Content() {
                 <span>{t("fs.goal")}</span>
                 <span>{[PRESET_LABEL[preset], recFps ? t(fpsUser == null ? "fs.goal.auto" : "fs.goal.fps", { fps: recFps }) : ""].filter(Boolean).join(" · ")}</span>
                 <span>{t("fs.state")}</span>
-                <span>{first.checking ? t("caps.st.checking") : stateChip[0]}</span>
+                <span>{stateChip[0]}</span>
                 <span>{t("fs.next")}</span>
                 <b>{saidOf(first.next)}</b>
                 <span>{t("fs.why")}</span>
@@ -1202,9 +1213,11 @@ function Content() {
               </div>
               <Fold id="datos" title={t("fs.details")} open={open} setOpen={setOpen}>
                 {first.checking || !evNow ? (
-                  <div className="aa-note">{t("fs.why.checking")}</div>
+                  <div className="aa-note">{first.why.map(saidOf).join(" ")}</div>
                 ) : (
-                  <div className="aa-first-kv">
+                  <>
+                  {/* (two stops for the pad: a tall one would be passed over in a small window) */}
+                  <Focusable className="aa-first-kv aa-first-stop" onActivate={() => {}}>
                     <span>{t("fs.measured")}</span>
                     <span>{first.measured ? `${saidOf(first.measured)} ${t("fs.measured.how", { min: first.seen!.min })}` : t("fs.measured.none")}</span>
                     {first.measured && (
@@ -1221,25 +1234,27 @@ function Content() {
                         <span>{saidOf(from)}</span>
                       </>
                     )}
-                    {heldParts(evNow).map(([k, v]) => (
+                  </Focusable>
+                  {(held.length > 0 || yours.length > 0 || rest.length > 0) && (
+                  <Focusable className="aa-first-kv aa-first-stop" onActivate={() => {}}>
+                    {held.map(([k, v]) => (
                       <Fragment key={k}>
                         <span>{t("fs.held", { part: k })}</span>
                         <span>{v}</span>
                       </Fragment>
                     ))}
-                    {(gManual.length > 0 || !!pr?.overridden) && (
+                    {yours.length > 0 && (
                       <>
                         <span>{t("fs.yours")}</span>
-                        <span>
-                          {[pr?.overridden ? t("editor.changedByYou", { n: pr.overridden }) : "",
-                            gManual.length ? t("fs.yours.manual", { list: gManual.map((r) => tx(r.label)).join(", ") }) : ""].filter(Boolean).join(". ")}
-                        </span>
+                        <span>{yours.join(". ")}</span>
                       </>
                     )}
-                    {[...stateLines(evNow, ["external", "read_only", "pending", "not_checked"]), knownText ? `${cap1(knownText)}.` : ""].filter(Boolean).map((s) => (
+                    {rest.map((s) => (
                       <span key={s} className="aa-first-all">{s}</span>
                     ))}
-                  </div>
+                  </Focusable>
+                  )}
+                  </>
                 )}
               </Fold>
             </div>
@@ -2867,6 +2882,8 @@ const CSS = UPDATE_CSS + `
 .aa-goalbtn.gpfocus{border-color:#4cb4ff}
 .aa-first-kv{display:grid;grid-template-columns:minmax(0,76px) minmax(0,1fr);gap:5px 8px;font-size:13px;line-height:1.35;color:#d5d9df;overflow-wrap:anywhere}
 .aa-first-kv>span:nth-child(odd):not(.aa-first-all){font-size:12px;color:#a9b0b8}
+.aa-first-stop{padding:4px 0}
+.aa-first-stop.gpfocus{background:#2a2f38;border-radius:4px}
 .aa-first-all{grid-column:1/-1;font-size:12px;color:#a9b0b8}
 .aa-fold{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid #2f333c;font-size:12px;color:#b8bcbf}
 .aa-fold.gpfocus{background:#2a2f38}

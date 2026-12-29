@@ -6970,16 +6970,6 @@ def _eval_here(appid: int, backend: str | None, running: bool, light: bool, sess
             "obs_epoch": int(last.get("obs_epoch") or 0)}
 
 
-def _seen(judged: list, as_now: bool) -> dict | None:
-    """What a verdict (or the lack of one) goes by, to be told with it: the FPS each of its last two sessions was judged by, their minutes,
-    how many there are, and when the last one was. as_now: they're known to be played as the game is set up now."""
-    if not judged:
-        return None
-    last = judged[-2:]
-    return {"fps": [x if performance._num(x := performance.verdict(r).get("fps")) else r.get("fps") for r in last],
-            "min": sum(r["min"] for r in last if performance._num(r.get("min"))), "n": len(judged), "at": last[-1].get("at"), "as_now": as_now}
-
-
 def _goal_met(appid: int, goal: str, fps: int, backend: str | None, rows: list, profile: dict | None = None) -> tuple:
     """performance.goal() over the sessions played as the game is set up right now: its version, console, screen,
     resolution, charger, FPS and power limits and graphics. Any other way of playing it is history, not proof. rows: its sessions at this goal and target;
@@ -7014,10 +7004,20 @@ def _goal_met(appid: int, goal: str, fps: int, backend: str | None, rows: list, 
         same = [(cfg, s) for cfg, s in proofs.like(kept, appid, now, free) if s.get("sid") not in listed] + here
         # (other watts in force don't confirm each other: the ones it was last played with)
         same = [r for cfg, r in same if cfg == same[-1][0]]
-        return *performance.goal([performance.verdict(r) for r in same]), _seen(same, True)
+        return *performance.goal([performance.verdict(r) for r in same]), _seen(same, not free)  # (free: whatever watts are in force now)
     except Exception as e:  # noqa: BLE001
         decky.logger.error(f"Goal evidence {appid}: {e}")
         return None, None, None
+
+
+def _seen(judged: list, as_now: bool) -> dict | None:
+    """What a verdict (or the lack of one) goes by, to be told with it: the FPS each of its last two sessions was judged by, their minutes,
+    how many there are, and when the last one was. as_now: they're known to be played as the game is set up now."""
+    if not judged:
+        return None
+    last = judged[-2:]
+    return {"fps": [x if performance._num(x := performance.verdict(r).get("fps")) else r.get("fps") for r in last],
+            "min": sum(r["min"] for r in last if performance._num(r.get("min"))), "n": len(judged), "at": last[-1].get("at"), "as_now": as_now}
 
 
 def _same_value(a, b) -> bool:

@@ -16,7 +16,10 @@ export type Facts = {
   button: string | null; // the main button's own words, if it's there
   only: string; // with one thing to change, which: "15 W → 17 W"
   lower: number | null; // the lower target a button on screen offers
-  copies: boolean; // there's a copy to go back to, and its button
+  copies: boolean; // there's a copy to go back to
+  running: boolean; // the game's open: nothing is put back till it's closed
+  working: boolean; // something's being applied: the button waits
+  late: boolean; // the answer for what's on screen hasn't come in a good while
   dec: (n: number) => string;
 };
 export type First = { checking: boolean; next: Said; why: Said[]; measured: Said | null; seen: Seen | null };
@@ -30,12 +33,13 @@ export function ofThis(ev: Eval | null, whose: string | undefined, goal: string,
   return ev.perf?.target != null && ev.perf.target !== fps ? null : ev;
 }
 
-/** "55 and 56 FPS of 60 in your last two sessions", or null: there's no figure to tell */
+/** "55 and 56 FPS of 60 in the last two sessions played like this", or null: there's no figure to tell */
 export function figures(s: Seen | null | undefined, target: number | null, dec: Facts["dec"]): Said | null {
   if (!s || !target || !s.fps.length || !s.fps.every(num)) return null;
   const [a, b] = (s.fps as number[]).map(dec);
   if (b === undefined) return { key: "fs.fps.one", vars: { a, t: target } };
-  return a === b ? { key: "fs.fps.same", vars: { a, t: target } } : { key: "fs.fps.two", vars: { a, b, t: target } };
+  const how = s.as_now ? "now" : "goal"; // (not "your last two": there may be later ones, played another way)
+  return a === b ? { key: `fs.fps.same.${how}`, vars: { a, t: target } } : { key: `fs.fps.two.${how}`, vars: { a, b, t: target } };
 }
 
 // Playing more wouldn't tell: why, and what would, if anything
@@ -51,6 +55,7 @@ function proof(ev: Eval, target: number | null, dec: Facts["dec"]): { said: Said
   if (ev.caps.measure.fps?.status === "unavailable") return { said: [{ key: "fs.why.noFps" }], again: { key: "fs.next.cant" } };
   if (p.verdict === "meets") return { said: [...lead, { key: "fs.why.meets" }], again: { key: "fs.next.none" } };
   if (p.verdict === "misses") return { said: [...lead, { key: "fs.why.misses" }], again: { key: "fs.next.playOn" } };
+  if (!p.evidence) return { said: [{ key: "fs.why.failed" }], again: more }; // it couldn't be worked out
   const cant = CANT[p.evidence ?? ""];
   if (cant) return { said: [...lead, { key: cant[0] }], again: { key: cant[1] } };
   if (p.evidence === "unstable") return { said: [...lead, { key: "fs.why.unstable" }], again: more };
@@ -64,17 +69,19 @@ function proof(ev: Eval, target: number | null, dec: Facts["dec"]): { said: Said
 export function firstScreen(x: Facts): First {
   const ev = x.saving ? null : ofThis(x.ev, x.whose, x.goal, x.fps);
   if (!ev) // still looking (or it couldn't): nothing's said of a game or a target that aren't these
-    return { checking: true, next: { key: "fs.next.wait" }, why: [{ key: "fs.why.checking" }], measured: null, seen: null };
+    return x.late && !x.saving
+      ? { checking: true, next: { key: "fs.next.reopen" }, why: [{ key: "fs.why.failed" }], measured: null, seen: null }
+      : { checking: true, next: { key: "fs.next.wait" }, why: [{ key: "fs.why.checking" }], measured: null, seen: null };
   const seen = ev.perf.seen ?? null, measured = figures(seen, x.fps, x.dec);
   const out = (next: Said, ...why: Said[]): First => ({ checking: false, next, why, measured, seen });
   const { said, again } = proof(ev, x.fps, x.dec);
   const has = (id: string) => ev.state.actions.some((a) => a.id === id);
-  const press: Said | null = x.button && has("optimize") ? (x.only ? { key: "fs.next.pressOne", vars: { b: x.button, what: x.only } } : { key: "fs.next.press", vars: { b: x.button } }) : null;
+  const press: Said | null = x.working ? { key: "fs.next.wait" } : x.button && has("optimize") ? (x.only ? { key: "fs.next.pressOne", vars: { b: x.button, what: x.only } } : { key: "fs.next.press", vars: { b: x.button } }) : null;
   const line = (code: string) => ev.state.lines.find((l) => l.code === code);
   const code = ev.state.code;
 
   if (code === "incomplete")
-    return out(press ?? (x.copies ? { key: "fs.next.restore" } : { key: "fs.next.cant" }), { key: "fs.why.incomplete" });
+    return out(press ?? (x.copies ? { key: x.running ? "fs.next.closeRestore" : "fs.next.restore" } : { key: "fs.next.cant" }), { key: "fs.why.incomplete" });
   if (x.live)
     return out(x.live.fps ? { key: "fs.next.live", vars: { fps: x.live.fps } } : { key: "fs.next.leave" },
       { key: x.live.near ? "fs.why.liveNear" : "fs.why.live", vars: { a: Math.round(x.live.avg), t: x.live.target } });
@@ -84,9 +91,9 @@ export function firstScreen(x: Facts): First {
     const when = line("waiting")?.when ?? "confirm";
     return out({ key: `fs.next.waiting.${when}` }, { key: "fs.why.waiting" }, ...(measured ? said : []));
   }
-  if (press) return out(press, ...said);
+  if (press) return out(press, ...said, ...(code === "improve" ? [{ key: "fs.why.improve" }] : []));
   if (code === "goal_missed" && x.lower) return out({ key: "fs.next.lower", vars: { fps: x.lower } }, ...said);
-  if (has("open_once")) return out({ key: "fs.next.open" }, { key: "fs.why.open" });
+  if (has("open_once")) return out({ key: "fs.next.open" }, { key: ev.caps.graphics.reason === "file_missing" ? "fs.why.openGone" : "fs.why.open" });
   if (has("recheck")) return out({ key: "fs.next.recheck" }, ...said);
   return out(again, ...said);
 }
@@ -94,6 +101,6 @@ export function firstScreen(x: Facts): First {
 /** Where the watts recommended come from, as the backend says it: never as measured if they aren't */
 export function wattsFrom(part: { value: number | null; auto?: boolean; blocked?: string | null; source?: string | null; confidence?: string | null } | null | undefined): Said | null {
   if (!part || part.blocked || part.auto || !num(part.value)) return null;
-  const from = part.confidence === "proven" ? "proven" : part.source === "local" ? "learned" : part.source === "player" ? "player" : part.source === "profile" ? "profile" : "estimate";
+  const from = part.confidence === "proven" ? "proven" : part.source === "local" ? "learned" : part.source === "profile" ? "profile" : "estimate";
   return { key: `fs.from.${from}`, vars: { w: part.value } };
 }

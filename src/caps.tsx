@@ -105,9 +105,9 @@ function why(part: string, c: Cap): string {
   return s !== specific ? s : t(("caps.why." + c.reason) as any);
 }
 
-/** What SweetSpot doesn't change here, and why: whose it is, or what's missing */
+/** What SweetSpot doesn't change here, and why: whose it is, or what's missing (what it will once the game has been opened isn't one) */
 export function heldParts(e: Eval): [string, string][] {
-  return PARTS.filter((p) => !["ready", "unknown"].includes(e.caps[p].status)).map((p) => {
+  return PARTS.filter((p) => !["ready", "unknown", "pending"].includes(e.caps[p].status)).map((p) => {
     const own = e.state.lines.filter((l) => l.code === "external" && l.part === p);
     const said = own.length ? stateLines({ ...e, state: { ...e.state, lines: own } }).join(" ") : "";
     return [t(("caps.name." + p) as any), said || why(p, e.caps[p]) || word(p, e.caps[p])];

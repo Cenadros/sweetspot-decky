@@ -34,7 +34,7 @@ None is a requirement of another. A game whose graphics are by hand can be optim
 (screen 4). A game with every graphics setting applied that gets 48 of 60 FPS is not optimized (screen 5).
 
 `perf` also carries `seen`, what the verdict (or the lack of one) goes by, only to be told with it: the FPS its last two sessions were judged by (`fps`, the
-median, oldest first), their minutes (`min`), how many there are (`n`), when the last one was (`at`), and whether they're known to be played as the game is
+median, oldest first; of one the history no longer has, that of all its readings), their minutes (`min`), how many there are (`n`), when the last one was (`at`), and whether they're known to be played as the game is
 set up now (`as_now`). `null`: there's none.
 
 ### 1. Capabilities

@@ -8,6 +8,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 
 ### What's new
 
+- Optimize opens with a summary: your goal, how the game is doing, what you can do next and why, with the FPS measured in your sessions. "See the data"
+  has where that comes from, how old it is, and what SweetSpot doesn't change in that game. If there's no reliable evidence, it says so.
 - AI research is now an experimental option, off by default, in Advanced settings at the end of "Your games". It
   never turns on by itself (not even with the hidden switch of development builds): you turn it on after a notice of
   what is sent, to whom and what it costs, and you can turn it off at any time, which stops a research in progress.
@@ -175,11 +177,11 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   applied later, over whatever you had changed since. If another one is queued meanwhile, or SweetSpot can't tell
   for sure what was waiting, it changes nothing and asks you to try again. If the graphics are already as
   recommended, the one waiting is dropped, whatever its priority, with nothing written and no extra copy.
-- Optimize opens with a summary: your goal, how the game is doing, what you can do next and why, with the FPS of your last sessions. "See the data"
-  has where that comes from, how old it is, and what SweetSpot doesn't change in that game. If there's no reliable evidence, it says so.
 
 ### Novedades
 
+- Optimizar empieza con un resumen: tu objetivo, cómo va el juego, qué puedes hacer ahora y por qué, con los FPS medidos en tus partidas. En «Ver los
+  datos» está de dónde sale, de cuándo es y qué no cambia SweetSpot en ese juego. Si no hay pruebas fiables, lo dice.
 - La investigación con IA es ahora una opción experimental, desactivada de serie, en Ajustes avanzados al final de
   «Tus juegos». Nunca se activa sola (tampoco con el interruptor oculto de las versiones de desarrollo): la
   activas tras un aviso de qué se envía, a quién y qué cuesta, y puedes desactivarla cuando quieras, lo que detiene una
@@ -350,8 +352,6 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   aplicarse más tarde, encima de lo que hubieras cambiado después. Si entretanto se pone otro en espera, o SweetSpot no
   puede saber con seguridad qué había, no cambia nada y te pide que lo intentes de nuevo. Si los gráficos ya
   están como se recomienda, el que esperaba se retira, sea cual sea su prioridad, sin escribir nada ni hacer otra copia.
-- Optimizar empieza con un resumen: tu objetivo, cómo va el juego, qué puedes hacer ahora y por qué, con los FPS de tus últimas partidas. En «Ver los
-  datos» está de dónde sale, de cuándo es y qué no cambia SweetSpot en ese juego. Si no hay pruebas fiables, lo dice.
 
 ## [0.1.6] - 2026-12-20
 
