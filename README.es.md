@@ -25,6 +25,13 @@ lee el archivo de ajustes del propio juego y aprende sus opciones en tu consola.
 
 **Nunca cambia nada por su cuenta.** Todo son sugerencias hasta que pulsas «Optimizar», y siempre puedes volver atrás.
 
+> [!NOTE]
+> Esta página describe el código de `main`, que va por delante de lo que puedes instalar. La última versión publicada es la **0.1.6**: no
+> tiene ni el resumen ni el diagnóstico que se explican más abajo, y cambia en otras cosas, también en privacidad. Para esa versión, lee
+> [su propia página](https://github.com/Cenadros/sweetspot-decky/blob/v0.1.6/README.es.md); lo que ha cambiado desde entonces está en
+> *Unreleased*, en el [registro de cambios](CHANGELOG.md). El resumen y el diagnóstico solo se han probado con juegos inventados:
+> falta comprobarlos en una consola real.
+
 > [!WARNING]
 > SweetSpot pide a Decky ejecutarse como **root**, solo para poder fijar el límite de potencia en consolas ASUS cuando
 > SteamOS no puede. Nada más arrancar, todo el plugin vuelve a tu usuario normal salvo un ayudante mínimo que
@@ -33,6 +40,10 @@ lee el archivo de ajustes del propio juego y aprende sus opciones en tu consola.
 ## Índice
 
 - [Funciones](#funciones)
+- [Cómo leer la primera pantalla](#cómo-leer-la-primera-pantalla)
+- [Tus juegos y la etiqueta de su ficha](#tus-juegos-y-la-etiqueta-de-su-ficha)
+- [Juegos que no son de Steam](#juegos-que-no-son-de-steam)
+- [El diagnóstico](#el-diagnóstico)
 - [Capturas](#capturas)
 - [Consolas compatibles](#consolas-compatibles)
 - [Instalación](#instalación)
@@ -54,7 +65,8 @@ lee el archivo de ajustes del propio juego y aprende sus opciones en tu consola.
   mismo «Optimizar» que cualquier otra. SweetSpot funciona igual sin ella, sin Claude y sin internet. Ver
   [Privacidad](#privacidad).
 - **Prioridad y objetivo de FPS, por juego**: Batería (mínimos vatios), Equilibrado (buena imagen, gasto moderado) o
-  Calidad (máxima imagen), con FPS automáticos (40 en Batería, 60 en las demás) o cualquier objetivo de 20 a la frecuencia de la pantalla.
+  Calidad (máxima imagen), con FPS automáticos (40 en Batería y 60 en las demás, o 30 y 40 en pantallas de menos de 90 Hz; algunos
+  juegos parten de una cifra propia) o cualquier objetivo de 20 a la frecuencia de la pantalla.
 - **Límites de potencia y de FPS** guardados en los ajustes de rendimiento por juego de Steam. En la Steam Deck la
   frecuencia de la pantalla sigue a los FPS (25 FPS → 50 Hz) para que el movimiento sea fluido.
 - **Aprende de tus partidas**: tras dos partidas parecidas te propone un cambio pequeño, como bajar un ajuste o
@@ -67,10 +79,89 @@ lee el archivo de ajustes del propio juego y aprende sus opciones en tu consola.
   comprueba después que vuelve el tuyo.
 - **Compatibilidad**: versión de Proton y opciones de arranque recomendadas, y aviso si una versión de Proton hace que
   el juego se cierre.
+- **Primero, un resumen**: tu objetivo, cómo va el juego, qué hacer ahora y por qué. Ver [Cómo leer la primera pantalla](#cómo-leer-la-primera-pantalla).
 - **Tus juegos de un vistazo**: el estado de cada juego en el panel y una etiqueta en la ficha de cada uno.
+- **Un diagnóstico en tu propia pantalla**: un resumen de tus juegos y mediciones, sin sus nombres. Ver [El diagnóstico](#el-diagnóstico).
 - **En español e inglés**, según el idioma de Steam.
 
+## Cómo leer la primera pantalla
+
+La pestaña «Optimizar» empieza con un resumen de cuatro líneas:
+
+- **Objetivo**: la prioridad y los FPS que buscas. «(automático)» quiere decir que los FPS los elige SweetSpot; si no lo pone, el número es tuyo.
+- **Estado**: cómo está el juego respecto a ese objetivo. Las palabras están en la tabla de [más abajo](#tus-juegos-y-la-etiqueta-de-su-ficha).
+- **Ahora**: lo único que merece la pena hacer en este momento. Te nombra un botón de más abajo, te pide jugar o te dice que no hay nada que
+  hacer. Nunca pulsa nada por ti.
+- **Por qué**: en qué se basa. Si tus partidas aún no demuestran nada, lo dice en vez de suponerlo.
+
+**Qué cuenta como prueba.** Tener los ajustes puestos no demuestra que el juego vaya bien; lo demuestran tus partidas. SweetSpot solo
+da un objetivo por cumplido cuando dos partidas jugadas igual coinciden: misma versión del juego, gráficos, límites, pantalla y cargador. Una sola
+partida buena no basta. Juega 10 minutos o más cada vez; si cambias algo entre una y otra, ya es otra forma de jugar. Con la
+generación de fotogramas activada no se pueden saber los FPS, así que no se comprueba nada.
+
+«Ver los datos» abre el detalle:
+
+- **Medición** y **La última**: los FPS de tus dos últimas partidas que cuentan, como mucho, y cuándo fue la última.
+- **Fuente**: si esas partidas se jugaron con el juego configurado como ahora, o si no se sabe.
+- **Potencia recomendada**: cuánto puedes fiarte de esos vatios. «Comprobado en tus partidas» es lo más seguro. «Aprendido de tus partidas» sale de
+  cómo juegas; «del perfil del juego, sin comprobar aquí» y «una estimación» son puntos de partida, no resultados.
+- Lo que SweetSpot no cambia en ese juego y lo que ajustas tú a mano.
+
+## Tus juegos y la etiqueta de su ficha
+
+Sin ningún juego elegido, el panel muestra «Tus juegos». Cada juego tiene el mismo estado ahí, en su panel y en la etiqueta de su ficha de la
+biblioteca; la etiqueta pone solo «SweetSpot» mientras no hay nada que decir de ese juego.
+
+| Estado | Qué significa para ti |
+|---|---|
+| **Optimizado** | Está puesto todo lo que SweetSpot puede ajustar y dos de tus partidas demuestran que mantiene el objetivo |
+| **Aplicado · sin comprobar** | Está puesto. Tus partidas aún no lo demuestran: juega |
+| **Ya configurado** | El juego ya tenía los valores recomendados. Tampoco está demostrado cómo va |
+| **Sin optimizar** | Hay algo que aplicar, o antes hay que abrir el juego una vez |
+| **Mejora disponible** | Tus partidas sugieren un cambio |
+| **Aplicación pendiente** | Lo aceptaste. Se escribe al abrir o cerrar el juego, o cuando Steam lo confirma |
+| **Objetivo no alcanzado** | Está puesto, y dos de tus partidas se quedan cortas |
+| **Aplicación incompleta** | Una parte no se pudo aplicar; el panel del juego dice cuál |
+| **Solo medición**, **Pendiente de medir** | SweetSpot no puede cambiar nada ahí; como mucho, mide |
+| **Analizando** | Queda algo por mirar |
+| **Sin funciones disponibles** | No puede cambiar ni medir nada en ese juego |
+| **Sin revisar** | SweetSpot no puede saber su estado ahora mismo. Abre el panel del juego |
+
+Las cuatro cifras de encima de la lista orientan, no suman el total: «optimizados», «Requieren atención» (objetivo no alcanzado o aplicación
+incompleta), «por optimizar» (también las mejoras) y «Sin comprobar» (puesto pero sin demostrar, o desconocido). Un juego que está esperando, por
+ejemplo, no sale en ninguna.
+
+## Juegos que no son de Steam
+
+Los accesos directos que añadiste a Steam también funcionan, con menos:
+
+- **Gráficos y medición**, como en cualquier otro juego, si SweetSpot encuentra su archivo de ajustes y tu consola da los datos.
+- **Límite de FPS**: no disponible. Steam no tiene para ellos ajustes por juego que SweetSpot pueda escribir.
+- **Límite de potencia**: solo si lo pone el plugin Panel de Control, o el ayudante de SweetSpot en algunas consolas
+  ASUS. A través de Steam, no.
+- **Si cambias lo que abre un acceso**, SweetSpot lo trata como otro juego: lo que sabía del anterior no se muestra como del nuevo. Mientras no pueda
+  saber qué juego es, sigue en la lista como «Sin revisar» y no se dice nada más de él.
+
+## El diagnóstico
+
+«Ver diagnóstico», al final de «Tus juegos», muestra en tu pantalla lo que SweetSpot sabe en conjunto: su versión, el modelo de consola, cuántos
+juegos hay en cada estado, qué se puede ajustar y medir, y los valores centrales de tus partidas. «Contenido exacto» es lo mismo, tal como lo lee
+SweetSpot. Solo se prepara cuando lo pulsas.
+
+Qué tener en cuenta al leerlo:
+
+- **No lleva nombres de juegos, rutas ni cuentas**. Aun así, con muy pocos juegos o partidas una cifra puede decir algo de uno de ellos: míralo
+  antes de enseñarle la pantalla a alguien.
+- **Es solo una vista previa**: no se guarda ni se envía, y no hay ningún botón para sacarlo de la consola.
+- Abarca hasta 1000 juegos y tus últimas 1000 partidas. Con menos de 5 partidas no da un valor central, solo cuántas hay.
+- Cuenta y resume; no busca la causa de un problema ni cambia nada. «Con dudas, no se usan» y «Datos desconocidos o apartados» son lo que no
+  pudo dar por bueno, no averías.
+- Si un acceso que no es de Steam acaba de pasar a abrir otro juego, abre antes el panel de ese juego: hasta entonces sus datos pueden contarse como del
+  anterior.
+
 ## Capturas
+
+Son anteriores al resumen, así que la pestaña «Optimizar» aún no lo muestra.
 
 <table>
   <tr>
@@ -158,6 +249,8 @@ SweetSpot no envía datos tuyos a ningún sitio. Solo consulta:
 - **ProtonDB** (`protondb.com`), para la valoración de compatibilidad de cada juego;
 - las **versiones de GitHub**, al arrancar SweetSpot o cuando lo compruebas, para avisarte de versiones nuevas de SweetSpot. Solo
   lee la lista de versiones; puedes apagarlo con «Avisar de versiones nuevas» en «Tus juegos».
+
+[El diagnóstico](#el-diagnóstico) se prepara en la consola y se queda en tu pantalla: SweetSpot no lo guarda ni lo envía.
 
 Dónde guarda cada juego sus ajustes sale de un índice del [manifiesto de Ludusavi](https://github.com/mtkennerly/ludusavi-manifest)
 (licencia MIT) que se incluye en el paquete al crearlo: SweetSpot no lo descarga. Sin él SweetSpot sigue funcionando
