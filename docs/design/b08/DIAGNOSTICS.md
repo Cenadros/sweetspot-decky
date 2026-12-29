@@ -1,7 +1,7 @@
 # Block 08 · A diagnosis that can be handed over
 
-**Status: a pure module, `py_modules/advisor/diagnostics.py`, that the player can see in the panel. It isn't exported, kept nor sent anywhere.** Tried with made-up
-games only. The preview and its texts are provisional design decisions, taken under delegated supervision, and not seen on a console yet.
+**Status: a pure module, `py_modules/advisor/diagnostics.py`, that the player can see in the panel and, if they ask for it there, copy. It isn't kept nor sent anywhere.** Tried with made-up
+games only. The preview, the copy and their texts are provisional design decisions, taken under delegated supervision, and not seen on a console yet.
 
 ## The rule
 
@@ -47,14 +47,30 @@ it was.
   file: written at every look, none of the shortcuts is told.
 - `src/diagnosis.ts` tells it in the player's language from that very text, and shows the text whole at the end. One of another schema isn't told.
 - If the panel was closed or left before it's ready, nothing opens.
-- **Few games or sessions say more**: with one game, its state is that game's. It's only on the player's own screen: to be looked at before any export.
+- **Few games or sessions say more**: with one game, its state is that game's. The player has all of it in front of them before it can be copied.
+
+## The copy
+
+"Copy the diagnosis", at the end of the preview, after the exact content and after Close. Seeing it is one press and copying it is another: nothing's copied by opening it, getting to
+the end nor closing it. What it replaces is said beside the button, before it's pressed.
+
+- What's copied is **the very text on screen**. It isn't gathered again, nor is the backend asked for anything.
+- **It's checked again there** (`sound` in `src/diagnosis.ts`): the closed schema with its own lists and bounds, plain ASCII, 16 KiB at most, and written the way the backend
+  does, so that nothing can hide in it (a key said twice, spaces, something after it). One that isn't so isn't copied. The lists are the backend's: a test compares them.
+- No network, file nor log. It only writes to the clipboard, never reads it: what was there isn't looked at, and can't be put back.
+- **"Copied" is only said when the clipboard has said so**, within 5 seconds. With no clipboard, or if it says no, it's said that it isn't copied. If it doesn't answer, that it can't
+  be told: a copy on its way can't be called back, and may still land. Nor can it be told while an older copy, of another diagnosis, hasn't been answered.
+- What it answers later isn't told, nor once the dialog's closed.
+- The focus stays on the button, and what's said takes the notice's place without moving anything.
+- It's the clipboard of the window the dialog's in: the panel's code runs in another one, without the focus. **Whether Steam lets it be written is not known**: simulated only.
+- Once it's there, it's the player's: other programs may read the clipboard, and the desktop may keep a history of it.
 
 ## Not here
 
-Where it'd be kept, any way of taking it out of the console, and what it costs to gather on one. A new code in
+Where it'd be kept, any other way of taking it out of the console, and what it costs to gather on one. A new code in
 `capabilities`, `evidence` or `performance` has to be added to its list: a test notices.
 
 ## Hypotheses
 
-5 sessions, 1000 rows and 16 KiB. The console's model and a session or two of a rare one may say something of somebody: to be looked at
-before exporting it.
+5 sessions, 1000 rows, 16 KiB, and 5 seconds for the clipboard. The console's model and a session or two of a rare one may say something of somebody: the player
+sees them before copying it.

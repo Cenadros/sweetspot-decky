@@ -2,7 +2,8 @@
 // Usage: node --experimental-strip-types tests/frontend/diagnosis.test.ts
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { asker, steps, view, CONSOLES, FIGURES, PARTS, STATUSES, VERDICTS, type Answer } from "../../src/diagnosis.ts";
+import * as DG from "../../src/diagnosis.ts";
+import { asker, copier, sound, steps, view, CONSOLES, FIGURES, PARTS, STATUSES, VERDICTS, type Answer, type Copy } from "../../src/diagnosis.ts";
 import { withTimeout } from "../../src/research.ts";
 import { es } from "../../src/i18n/es.ts";
 import { en } from "../../src/i18n/en.ts";
@@ -101,6 +102,135 @@ await test("the button: asks only when pressed, once at a time; it fails, and it
   assert.deepEqual(said.splice(0), ["shows new", "idle"]);
   const ui = readFileSync(new URL("../../src/diagnosisui.tsx", import.meta.url), "utf8");
   assert.match(ui, /useQuickAccessVisible\(\)[^]*if \(!open\) return; a\.current\.back\(\); return \(\) => a\.current\.gone\(\); \}, \[open\]\)/, "closing the menu is leaving");
+});
+
+await test("what may be copied has the very lists and bounds of the backend's", () => {
+  assert.deepEqual([DG.STATES, DG.CAP_REASONS, DG.VERDICT_REASONS, DG.SESSION_REASONS, DG.CHANGES, DG.LEFT, DG.BOUNDS, [DG.MAX_BYTES, DG.MAX_COUNT, DG.ENOUGH, DG.V]],
+    [X.states, X.cap_reasons, X.verdict_reasons, X.session_reasons, X.changes, X.left, X.bounds, X.limits]);
+});
+
+/** The example with something changed, written as the backend writes it */
+const but = (f: (d: any) => unknown) => { const d = JSON.parse(X.text); f(d); return JSON.stringify(d); };
+const PRIVATE = "/home/someone/ZQXgame";
+await test("only the closed schema may be copied: nothing private fits in it", () => {
+  assert.deepEqual([X.text, X.empty, but((d) => { d.metrics.apu_w.p75 = 15.5; d.plugin = d.device = null; })].map(sound), [true, true, true]);
+  // every place that holds something: another key in it, one less, and a text instead of a figure
+  let places = 0;
+  const go = (path: string[], v: any) => {
+    const at = (d: any) => path.reduce((x, k) => x[k], d);
+    if (v && typeof v === "object") {
+      if (!Array.isArray(v)) {
+        assert.equal(sound(but((d) => { at(d).launch_options = PRIVATE; })), false, `one more in ${path}`);
+        assert.equal(sound(but((d) => { delete at(d)[Object.keys(v)[0]]; })), false, `one less in ${path}`);
+      }
+      Object.entries(v).forEach(([k, x]) => go([...path, k], x));
+    } else for (const x of [PRIVATE, -1, 0.3, 1e9, true, {}, [PRIVATE]]) {
+      places++;
+      assert.equal(sound(but((d) => { path.slice(0, -1).reduce((y, k) => y[k], d)[path.at(-1)!] = x; })), false, `${path}: ${x}`);
+    }
+  };
+  go([], JSON.parse(X.text));
+  assert.ok(places > 1000, String(places));
+  const one = X.text.replace('{"device"', `{"device":"${PRIVATE}","device"`);
+  assert.equal(JSON.parse(one).device, "rog_ally_x");
+  for (const [why, x] of Object.entries({ "said twice": one, "spaces": JSON.stringify(JSON.parse(X.text), null, 1), "after it": `${X.text}\n`, "another version": but((d) => { d.v = 1; }), "few sessions with a middle value": but((d) => { d.metrics.apu_w.n = 4; }),
+    "the quarters the other way": but((d) => { d.metrics.apu_w.p25 = 16; }), "a name every object has": but((d) => { d.device = "constructor"; }), "not JSON": "{", "no text": undefined, "nothing": "", "null": "null" })) assert.equal(sound(x), false, why);
+});
+
+await test("never over 16 KiB, and one at its fullest does fit", () => {
+  const each = (o: any, v: number) => { for (const k of Object.keys(o)) typeof o[k] === "object" && o[k] ? each(o[k], v) : (o[k] = v); };
+  const full = but((d) => { each(d.games, 9999); each(d.sessions, 9999); each(d.left_out, 9999); d.plugin = [999, 999, 999]; for (const m of Object.values<any>(d.metrics)) Object.assign(m, { n: 9999, p25: 100, p50: 100, p75: 100 }); });
+  assert.ok(sound(full) && Buffer.byteLength(full) < 16 * 1024, String(full.length));
+  assert.equal(sound(`${" ".repeat(16 * 1024 + 1 - X.text.length)}${X.text}`), false);
+  assert.equal(sound(X.text.replace("rog_ally_x", "rog_ally_\u00e9")), false);
+});
+
+/** A copy button with a made-up clipboard: what it was given, what was said, and its answers when the test says so */
+const board = (text = X.text, ms = 10_000) => {
+  const said: Copy[] = [], given: string[] = [], answers: { ok: () => void; no: () => void }[] = [];
+  const write = (x: string) => new Promise<void>((ok, no) => { given.push(x); answers.push({ ok, no: () => no(new Error("NotAllowedError")) }); });
+  const c = { clip: (() => write) as () => any };
+  const b = copier(text, () => c.clip(), (x) => said.push(x), (p) => withTimeout(p, ms));
+  return { b, c, said, given, answers };
+};
+await test("the copy: only when pressed, that very text, once at a time, and copied only when the clipboard says so", async () => {
+  const { b, said, given, answers } = board();
+  await new Promise((f) => setTimeout(f, 5));
+  assert.deepEqual([said, given], [[], []], "nothing on its own");
+  const p = b.press();
+  assert.deepEqual([said, given], [["copying"], [X.text]], "at once, as the press is what allows it");
+  await b.press();
+  assert.equal(given.length, 1, "once");
+  answers[0].ok();
+  await p;
+  assert.deepEqual(said, ["copying", "copied"]);
+  const again = b.press();
+  assert.equal(said.at(-1), "copying", "what was said before isn't left there");
+  answers[1].no();
+  await again;
+  assert.deepEqual(said.splice(0), ["copying", "copied", "copying", "denied"]);
+});
+
+await test("no clipboard, one that can't be got to or that fails at once: never copied, and it can be pressed again", async () => {
+  for (const [clip, what] of [[() => undefined, "missing"], [() => null, "missing"], [() => { throw new Error("SecurityError"); }, "missing"], [() => () => { throw new Error("x"); }, "denied"], [() => () => Promise.reject(new Error("x")), "denied"]] as [() => any, Copy][]) {
+    const { b, c, said, given, answers } = board(), good = c.clip;
+    c.clip = clip;
+    await b.press();
+    assert.equal(said.at(-1), what);
+    assert.ok(!said.includes("copied"));
+    c.clip = good;
+    const p = b.press();
+    answers[0].ok();
+    await p;
+    assert.deepEqual([said.at(-1), given], ["copied", [X.text]]);
+  }
+});
+
+await test("one that isn't as it should be doesn't get to the clipboard", async () => {
+  const { b, said, given } = board(but((d) => { d.note = PRIVATE; }));
+  await b.press();
+  assert.deepEqual([said, given], [["refused"], []]);
+});
+
+await test("a late answer isn't told as copied, nor changes what's been said since", async () => {
+  const { b, said, answers } = board(X.text, 20);
+  await b.press();
+  assert.deepEqual(said, ["copying", "unsure"], "it hasn't answered");
+  answers[0].ok();
+  await new Promise((f) => setTimeout(f));
+  assert.deepEqual(said, ["copying", "unsure"]);
+  await b.press();
+  const p = b.press();
+  answers[1].no();
+  await new Promise((f) => setTimeout(f));
+  assert.equal(said.at(-1), "copying", "the one before said no: not this one");
+  answers[2].ok();
+  await p;
+  assert.equal(said.at(-1), "copied");
+});
+
+await test("closed before it answers: nothing's told, and an older text still on its way may land over the next", async () => {
+  const old = board(X.text), p = old.b.press();
+  old.b.gone();
+  const { b, said, answers } = board(X.empty), q = b.press();
+  answers[0].ok();
+  await q;
+  assert.deepEqual(said, ["copying", "unsure"], "the older one may be what's there in the end");
+  old.answers[0].ok();
+  await p;
+  assert.deepEqual(old.said, ["copying"]);
+  await old.b.press();
+  assert.equal(old.given.length, 1, "gone: it copies no more");
+  const r = b.press();
+  answers[1].ok();
+  await r;
+  assert.equal(said.at(-1), "copied");
+});
+
+await test("every answer of the copy has its text, in both languages, and it's said what it replaces before pressing", () => {
+  for (const [dict] of Object.values(langs)) for (const k of ["idle", "copying", "copied", "missing", "denied", "unsure", "refused"]) assert.ok(dict[`diag.copy.${k}`], k);
+  assert.match(es["diag.copy.idle"], /sustituye.*portapapeles/);
+  assert.match(en["diag.copy.idle"], /replaces.*clipboard/);
 });
 
 console.log(`${n} passed`);

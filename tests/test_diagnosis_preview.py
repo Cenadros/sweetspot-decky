@@ -458,7 +458,8 @@ def the_panels_example_is_what_it_makes():
     import test_diagnostics as T
     f = ROOT / "tests/frontend/fixtures/diagnosis.json"
     now = json.dumps({"text": D.text(D.build(T.facts())), "empty": D.text(D.build({"plugin": "0.1.6", "device": "generic"})), "states": m.capabilities.STATES, "statuses": m.capabilities.STATUSES, "verdicts": m.performance.STATES,
-                      "parts": [*m.capabilities.COMPONENTS, *m.capabilities.METRICS], "figures": list(D.METRICS), "consoles": {k: v["name"] for k, v in m.device.KNOWN.items()}}, indent=1) + "\n"
+                      "parts": [*m.capabilities.COMPONENTS, *m.capabilities.METRICS], "figures": list(D.METRICS), "cap_reasons": D.CAP_REASONS, "verdict_reasons": D.VERDICT_REASONS, "session_reasons": D.SESSION_REASONS, "changes": D.CHANGES, "left": D.LEFT,
+                      "bounds": D.METRICS, "limits": [D.MAX_BYTES, D.MAX_COUNT, D.ENOUGH, D.V], "consoles": {k: v["name"] for k, v in m.device.KNOWN.items()}}, indent=1) + "\n"
     if "--write" in sys.argv:
         f.write_text(now)
     eq(f.read_text(), now)
@@ -469,8 +470,9 @@ def only_the_button_asks_for_it():
     who = [p.name for p in (ROOT / "src").rglob("*.ts*") if "diagnosis_preview" in p.read_text()]
     eq(who, ["diagnosisui.tsx"])
     ui = "".join((ROOT / "src" / n).read_text() for n in ("diagnosisui.tsx", "diagnosis.ts"))
-    assert not re.search(r"fetch\(|clipboard|localStorage|sendBeacon|XMLHttp|Navigate|console\.|toaster", ui)
-    eq(len(re.findall(r"\.press\(\)", ui)), 1)
+    assert not re.search(r"fetch\(|localStorage|sendBeacon|XMLHttp|WebSocket|Navigate|console\.|toaster|execCommand|readText|clipboard\.read|createObjectURL|download", ui)
+    eq(re.findall(r"onClick=\{\(\) => (\w+)\.current\.press\(\)\}", ui), ["c", "a"])  # the copy and the preview, each from its own button
+    eq([len(re.findall(p, ui)) for p in (r"\.press\(\)", r"\.writeText\(", r"callable<")], [2, 1, 1])  # and from nowhere else; the copy asks the backend for nothing
 
 
 def main():

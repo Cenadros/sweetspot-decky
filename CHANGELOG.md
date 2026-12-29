@@ -185,7 +185,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   recommended, the one waiting is dropped, whatever its priority, with nothing written and no extra copy.
 - "See the diagnosis", at the end of "Your games": a summary of what SweetSpot can do with your games and what it has
   measured, made of counts and middle values, with no game names, paths nor accounts. It's only shown on your screen: it isn't kept nor sent.
-  If a shortcut may open another game by now, its data are left out.
+  If a shortcut may open another game by now, its data are left out. At its end, "Copy the diagnosis" puts that very text in the clipboard, in place of what's there: only if you press it.
 
 ### Novedades
 
@@ -369,7 +369,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   están como se recomienda, el que esperaba se retira, sea cual sea su prioridad, sin escribir nada ni hacer otra copia.
 - «Ver diagnóstico», al final de «Tus juegos»: un resumen de lo que SweetSpot puede hacer con tus juegos y de lo que ha
   medido, hecho de recuentos y valores centrales, sin nombres de juegos, rutas ni cuentas. Solo se muestra en tu pantalla: no se guarda ni se envía.
-  Si un acceso directo puede abrir ya otro juego, sus datos se dejan fuera.
+  Si un acceso directo puede abrir ya otro juego, sus datos se dejan fuera. Al final, «Copiar diagnóstico» pone ese mismo texto en el portapapeles, en lugar de lo que haya: solo si lo pulsas.
 
 ## [0.1.6] - 2026-12-20
 

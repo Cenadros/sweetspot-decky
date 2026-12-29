@@ -1,5 +1,5 @@
 """A diagnosis that can be handed to somebody (plan block 08), worked out and nothing else. Pure: it reads and writes
-nothing. main.py's diagnosis_preview shows it when the player asks for it, and it isn't exported anywhere yet.
+nothing. main.py's diagnosis_preview shows it when the player asks for it; from there they can copy it (src/diagnosis.ts), and it isn't sent anywhere.
 
 It's made of counts and middle values, under names and codes written here, one by one. Whatever comes in, what goes out is only that: no
 free text, path, name, identifier, argument, place nor history. What isn't on the lists isn't copied, not even to say what it was: it's

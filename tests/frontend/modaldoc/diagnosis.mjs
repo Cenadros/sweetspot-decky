@@ -8,8 +8,10 @@ const DIR = new URL(".", import.meta.url).pathname;
 const SIZES = [["small", 854, 508], ["800", 1280, 800], ["ally", 1920, 1080]];
 const BAR = 40; // Steam's bottom bar, as the bench draws it
 const MIN_PX = 11, MIN_CONTRAST = 4.5; // the least of the other dialogs; WCAG AA for small text
-const T = { es: { open: "Ver diagnóstico", loading: "Preparando", close: "Cerrar", title: "Diagnóstico", raw: "Contenido exacto" },
-  en: { open: "See the diagnosis", loading: "Preparing", close: "Close", title: "Diagnosis", raw: "Exact content" } };
+const T = { es: { copy: "Copiar diagnóstico", idle: "Al copiarlo se sustituye", ok: "Copiado.", no: "No se ha copiado: el portapapeles", none: "No se ha copiado: desde aquí", hang: "No se sabe si", refused: "No se ha copiado: este diagnóstico", waits: "Copiando…",
+    open: "Ver diagnóstico", loading: "Preparando", close: "Cerrar", title: "Diagnóstico", raw: "Contenido exacto" },
+  en: { copy: "Copy the diagnosis", idle: "Copying it replaces", ok: "Copied.", no: "Not copied: the clipboard didn't", none: "Not copied: the clipboard can't", hang: "It can't be told", refused: "Not copied: this diagnosis", waits: "Copying…",
+    open: "See the diagnosis", loading: "Preparing", close: "Close", title: "Diagnosis", raw: "Exact content" } };
 
 const EXAMPLE = JSON.parse(readFileSync(`${DIR}diagnosis.json`, "utf8")).text;
 const filled = (f) => { const d = JSON.parse(EXAMPLE); f(d); return JSON.stringify(d); };
@@ -79,12 +81,13 @@ const LIB = `(() => { const d = __doc, w = d.defaultView, H = () => w.innerHeigh
       return { i: all.indexOf(a), n: all.length, on: a.classList.contains('gpfocus'), whole: r.top >= b.top - 1 && r.bottom <= Math.min(b.bottom, H()) + 1, h: Math.round(r.height), button: a.tagName === 'BUTTON' ? a.textContent.trim() : null, ring: c.boxShadow !== 'none' || a.tagName === 'BUTTON', st: Math.round(box().scrollTop) }; },
     /** The rows drawn, with their two texts: as many as the document has, and none empty */
     rows: () => { const r = [...d.querySelectorAll('.aa-rs-stop > div')].filter((e) => e.children.length === 2 && [...e.children].every((x) => x.tagName === 'SPAN')); return { drawn: r.length, empty: r.filter((e) => [...e.children].some((x) => !x.textContent.trim())).length, has: __view.sections.reduce((n, s) => n + s.rows.length, 0), titles: d.querySelectorAll('.aa-rs-sk').length, sections: __view.sections.length }; },
-    raw: () => { const s = [...d.querySelectorAll('.aa-rs-stop')].map((e) => e.textContent), i = s.findIndex((x) => x.startsWith(${JSON.stringify("@RAW")})); return s.slice(i + 1).join(''); },
+    raw: () => { const s = [...d.querySelectorAll('.aa-rs-stop')].map((e) => e.textContent), i = s.findIndex((x) => x.startsWith(${JSON.stringify("@RAW")})); return s.slice(i + 1, -1).join(''); }, // (the last part is what's said of copying it)
+    said: () => d.querySelector('[role=status]').textContent,
   }; })()`;
 
-async function open(lang, w, h, text) {
+async function open(lang, w, h, text, cb = "ok") {
   await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false });
-  await send("Page.navigate", { url: `file://${DIR}page.html?kind=diagnosis&w=${w}&h=${h}&lang=${lang}&steam=1&dx=${encodeURIComponent(text)}` });
+  await send("Page.navigate", { url: `file://${DIR}page.html?kind=diagnosis&w=${w}&h=${h}&lang=${lang}&steam=1&cb=${cb}&dx=${encodeURIComponent(text)}` });
   let title = "";
   for (let i = 0; i < 50 && title !== "READY"; i++) { await sleep(100); title = await ev("document.title").catch(() => ""); }
   if (title !== "READY") throw new Error(`${lang} ${w}x${h}: the bench did not load (${title})`);
@@ -134,12 +137,14 @@ for (const [doc, text] of Object.entries(DOCS)) for (const lang of ["es", "en"])
   check(`${at}: …each whole on screen as it's reached`, tall.length === 0, { "part, its height, the box's": tall });
   check(`${at}: …and with the pad on it, a contrast of ${MIN_CONTRAST} or more too`, dim.length === 0, dim.slice(0, 6));
   check(`${at}: …and no line of text is left without having been on screen`, unread.length === 0, { n: unread.length, of: all, unread: unread.slice(0, 5) });
-  check(`${at}: the last one is Close, on screen, with the end of the document`, f.button === T[lang].close && f.whole, f);
+  check(`${at}: the last one is Copy, on screen with what it replaces, and nothing's copied by getting there`, f.button === T[lang].copy && f.whole && (await ev("L.said()")).startsWith(T[lang].idle) && (await ev("__copied.length")) === 0, f);
   await sleep(700);
   const g = await ev("L.focus()");
   check(`${at}: once there, neither the focus nor the scroll moves by itself`, g.i === f.i && g.st === f.st, { f, g });
   await shot(`${at.replaceAll(" ", "-")}-1-end`);
   const none = await closed();
+  await ev("__padUp()"); await sleep(20);
+  check(`${at}: Close is before it: the pad gets there first`, (await ev("L.focus()")).button === T[lang].close);
   await ev("__padA()");
   check(`${at}: nothing closes it on the way, and A on Close does, once`, none === 0 && (await closed()) === 1);
   for (let k = 0; k < f.n; k++) { await ev("__padUp()"); await sleep(5); }
@@ -169,6 +174,28 @@ for (const [doc, text] of Object.entries(DOCS)) for (const lang of ["es", "en"])
   await ev("__padDown()"); await sleep(60);
   const p = await ev("L.focus()");
   check(`${at}: …and then the pad goes on from there, not from the start`, p.whole && p.st >= top - r.h, { top, p });
+}
+
+// the copy, with a made-up clipboard that takes it, says no, isn't there or never answers: what's said, what it was given, and where the focus stays
+for (const lang of ["es", "en"]) for (const [size, w, h] of SIZES) for (const cb of ["ok", "no", "none", "hang", "refused"]) {
+  const at = `copy ${cb} ${lang} ${size}`, text = cb === "refused" ? filled((d) => { d.note = "ZQX"; }) : EXAMPLE;
+  await open(lang, w, h, text, cb === "refused" ? "ok" : cb);
+  for (let k = (await ev("L.focus()")).n; k > 0; k--) await ev("__padDown()");
+  await sleep(700);
+  const was = await ev("L.focus()");
+  await ev("__padA()"); await ev("__padA()"); await sleep(60); // twice in a row
+  if (cb === "hang") {
+    check(`${at}: it says it's copying, with the focus on its button`, (await ev("L.said()")) === T[lang].waits && (await ev("L.focus()")).i === was.i);
+    await sleep(5200);
+  }
+  const said = await ev("L.said()"), f = await ev("L.focus()"), got = await ev("__copied"), other = await ev("__calls.filter((x) => x !== 'diagnosis_preview')");
+  const wrote = cb === "none" || cb === "refused" ? [] : [text];
+  check(`${at}: it says what happened, and only a copy that was made is told as one`, said.startsWith(T[lang][cb]) && (cb === "ok") === said.startsWith(T[lang].ok), said);
+  check(`${at}: the clipboard of the dialog's window gets the exact text, once, or nothing; and nothing else is asked for`, JSON.stringify([...new Set(got)]) === JSON.stringify(wrote) && got.length <= 2 && other.length === 0, { n: got.length, other });
+  check(`${at}: neither the focus, the scroll nor the buttons move, and it can all be read`, was.button === T[lang].copy && f.button === was.button && f.i === was.i && f.on && f.whole && Math.abs(f.st - was.st) <= 1 && f.h === was.h && (await ev("L.cut()")).length === 0 && (await ev(`L.faint(${MIN_CONTRAST})`)).length === 0, { was, f });
+  const seen = await ev("(() => { const r = __doc.querySelector('[role=status]').getBoundingClientRect(), b = __doc.querySelector('.aa-rs-scroll').getBoundingClientRect(); return r.top >= b.top - 1 && r.bottom <= b.bottom + 1 })()");
+  check(`${at}: what's said is on screen with the button`, seen);
+  await shot(at.replaceAll(" ", "-"));
 }
 writeFileSync(`${out}/results.txt`, results.join("\n") + `\n\n${results.length - fails}/${results.length} passed\n`);
 console.log(results.filter((x) => x.startsWith("FAIL")).join("\n") + `\n\n${results.length - fails}/${results.length} passed`);
