@@ -663,6 +663,9 @@ function Content() {
   /** Power Control's Auto-TDP target once the power part is done: the new one if it went through, else what it had. */
   const autoTarget = (pw: O.Result | undefined, asked: number | null) =>
     pw && (pw.state === "applied" || pw.state === "pending") ? asked : autoNow;
+  /** Whether something pressed on this drawing can begin: its game is still the one on screen, and Steam isn't on another one that the panel hasn't
+   * noticed yet (with none, the panel stays on this one). Only asked at the start: what has begun ends, for its own game */
+  const begins = () => onScreen.appid === appid && onScreen.whose === info.whose && (currentAppId() ?? appid) === appid;
   const doFpsCap = async (fps: number | null, o: Orders, asked: O.Asked | null = null, pt: number | null = autoNow): Promise<FpsOutcome> => {
     if (!capOk) return "failed";
     // With Panel's Auto-TDP, never limit below its target: Panel would raise the watts needlessly
@@ -764,6 +767,7 @@ function Content() {
     }
   });
   const doPickGoal = async (k: PresetKey) => {
+    if (!begins()) return;
     const was = { idx: presetIdx, picked: userPicked };
     setUserPicked(true);
     setPresetIdx(PRESETS.indexOf(k));
@@ -786,6 +790,7 @@ function Content() {
     // (the backend checks it when it writes them); Optimize accepts this one's
   };
   const doFpsTarget = (fps: number | null) => {
+    if (!begins()) return;
     setFpsDraft(fps);
     clearTimeout(fpsTimer.current);
     const seq = ++fpsSeq.current;
@@ -828,8 +833,8 @@ function Content() {
   // "Lower to N FPS" from a card: target and the game's FPS limit at once, no debounce (no window where they differ).
   // With Power Control's Auto-TDP its FPS target moves too, or it would hold the limit at the old one.
   const doLowerNow = (fps: number, card = false) => oneAtATime(appid, async () => {
+    if (!begins()) return;
     const o = ordersOn(order, info.whose);
-    if (card) await o("dismiss_live")(appid).catch(() => {}); // the in-game card goes once this is really on its way
     clearTimeout(fpsTimer.current);
     const seq = ++fpsSeq.current;
     setFpsDraft(fps);
@@ -839,6 +844,8 @@ function Content() {
     tries.begin();
     setBusy(true);
     try {
+      // the in-game card goes once this is really on its way (after the rest: the panel may be on another game when it's answered)
+      if (card) await o("dismiss_live")(appid).catch(() => {});
       // (the priority too: it's the one on screen the limits are accepted for, and an old game may have none saved)
       const asked: O.Asked = { goal: preset, target: fps };
       // the target on screen is this one's own, still being saved: it stands until the slider or the priority move again

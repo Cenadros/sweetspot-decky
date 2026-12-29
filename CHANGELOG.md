@@ -34,6 +34,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Applying and restoring settings is all or nothing: if anything fails (no permission, no space, a file that can't be
   written, the console stopping halfway) your files stay as they were, the next change puts back anything left
   halfway, and you see what went wrong.
+- "Lower to N FPS", the priority and the FPS slider do nothing if Steam has just moved to another game and the menu still shows the one before. They
+  changed the game you had left. What had already been sent still ends, for its own game.
 - SweetSpot only changes a game's graphics with a checked profile, your own capture, values it works out for that game or an AI
   proposal you asked for. Before, a profile's file could say it was one of those, and it was believed.
 - After picking another priority or FPS target, Optimize waits until SweetSpot has checked it. For a moment it could still be pressed with
@@ -229,6 +231,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Aplicar y restaurar ajustes es todo o nada: si algo falla (sin permiso, sin espacio, un archivo que no se puede
   escribir, la consola que se apaga a medias) tus archivos quedan como estaban, el siguiente cambio deshace lo que
   quedara a medias y ves qué ha fallado.
+- «Bajar a N FPS», la prioridad y el control de FPS no hacen nada si Steam acaba de pasar a otro juego y el menú aún muestra el anterior. Cambiaban el juego
+  que habías dejado. Lo que ya se había enviado termina igualmente, para su propio juego.
 - SweetSpot solo cambia los gráficos de un juego con un perfil comprobado, una captura tuya, valores que calcula para ese juego o una
   propuesta de la IA que pediste. Antes, el archivo de un perfil podía decir que era uno de esos, y se le creía.
 - Al elegir otra prioridad u otro objetivo de FPS, Optimizar espera a que SweetSpot lo haya comprobado. Por un momento aún se podía pulsar con

@@ -29,6 +29,7 @@ function piece(from: string, to: string) {
   return index.slice(i, j);
 }
 const compiled = (code: string): string => ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
+const BEGINS = compiled(piece("  /** Whether something pressed on this drawing", "  const doFpsCap = async"));
 const PICK = compiled(piece("  const doPickGoal = async", "  // \"Lower to N FPS\" from a card"));
 const LOAD = compiled(piece("  const reload = (id: number", "  const reloadRef = useRef(") + piece("  const applyGame = ", "  const infoRef = useRef("));
 const LOWER = compiled(piece("  const doFpsCap = async", "  // Optimize: graphics (now") + piece("  const doLowerNow = ", "  // After a restore the FPS limit"));
@@ -111,14 +112,14 @@ function panel() {
   // What each drawing leaves in the handlers and in the loads they begin: what they read of the state (userPicked, presetIdx, info, appid) is that drawing's for ever
   const names = { tries, PRESETS, GOALS: PRESETS, ordersOn, order, another, loads, reloadPdc: nothing, forgetOutcome: nothing, setDynamic: nothing, setDetails: nothing, setCustomTools: nothing, setLaunchSaved: nothing,
     strayed: { came: nothing }, panelSent: { current: "" }, dropFpsDraft, setInfo, t: (k: string) => k, setTimeout: clock.set, clearTimeout: clock.clear, fpsTimer: fps.timer, fpsSeq: fps.seq, fpsHold: fps.hold, fpsKept: fps.kept,
-    currentAppId: () => s.steam, shownWhose: { get current() { return s.whose; }, set current(w: string) { s.whose = w; } },
+    onScreen: { get appid() { return s.appid; }, get whose() { return s.whose; } }, currentAppId: () => s.steam, shownWhose: { get current() { return s.whose; }, set current(w: string) { s.whose = w; } },
     setUserPicked: (x: boolean) => { s.picked = x; }, setPresetIdx: (i: number) => { s.idx = i; }, setEv: (e: any) => { s.ev = e; }, setFpsDraft: (x: any) => { s.draft = x; draw(); },
     forgetGame: () => { s.picked = false; tries.game(); }, sayRefused: () => toasts.push("refused"), toaster: { toast: () => toasts.push("error") },
     loadGame: (l: any, f: any, c: any, i: number, fresh: boolean, apply: (x: any) => void) => loadGame(l, f, c, i, fresh, (x) => batch(() => apply(x))),
     steady: (f: () => unknown) => f(), pause: nothing, orUnsteady: () => (e: unknown) => { throw e; }, setUnsteady: nothing,
     getGame: (a: number) => new Promise((ok, no) => gets.push({ of: String(a), ok: (g) => ok({ whose: a === 1 ? "A" : "B", fps_target: g.target, ...g }), no: () => no(new Error("made up")) })),
     getAppDetails: async () => null, listCustomTools: async () => [], hasLaunchOriginal: async () => false };
-  const content = new Function(...Object.keys(names), "presetIdx", "userPicked", "info", "appid", `${LOAD}${PICK}; return { reload, doPickGoal, doFpsTarget };`);
+  const content = new Function(...Object.keys(names), "presetIdx", "userPicked", "info", "appid", `${LOAD}${BEGINS}${PICK}; return { reload, doPickGoal, doFpsTarget };`);
   const render = () => content(...Object.values(names), s.idx, s.picked, { whose: s.whose }, s.appid) as { reload: (id: number, fresh?: boolean) => Promise<unknown>; doPickGoal: (k: string) => Promise<void>; doFpsTarget: (n: number) => void };
   let view = render();
   const reload = (a: number, fresh = false) => view.reload(a, fresh);
@@ -131,19 +132,26 @@ function panel() {
   const wait = (ms: number) => new Promise<void>((ok) => void clock.set(ok, ms));
   /** "Lower to N FPS", all it applies made up, on a game that's open and has an Auto-TDP. ms: how long each order takes; seen: when the watts and the limit
    * are read in place (8 s are waited for each) */
-  const lower = async (n: number, o: { ms: number; seen: number; kept?: boolean }) => {
-    const at = now, id = s.appid, whose = s.whose, there = () => now - at > o.seen;
+  const lower = (n: number, o: { ms: number; seen: number; kept?: boolean }) => lowerer(o)(n);
+  /** The button as it's drawn now: it can be pressed later */
+  const lowerer = (o: { ms: number; seen: number; kept?: boolean }) => {
+    let at = now, asks = 0;
+    const id = s.appid, whose = s.whose, there = () => now - at > o.seen;
     const said = async (_a: number, _w: string | null, name: string) => (did.push(name), await wait(o.ms), { done: true, out: o.kept !== false || name !== "set_fps_target" });
     const env: Record<string, unknown> = { oneAtATime: once, ordersOn, order: said, info: { whose, running: true }, appid: id, fpsTimer: fps.timer, fpsSeq: fps.seq, fpsHold: fps.hold, fpsKept: fps.kept, tries, preset: PRESETS[s.idx], lowerTo, O, reload, applyFpsCap,
       onScreen: { get appid() { return s.appid; }, get whose() { return s.whose; }, get preset() { return PRESETS[s.idx]; } },
-      setFpsDraft: (x: any) => { s.draft = x; draw(); }, setBusy: (x: boolean) => { s.busy = x; draw(); },
+      currentAppId: () => s.steam, setFpsDraft: (x: any) => { s.draft = x; draw(); }, setBusy: (x: boolean) => { s.busy = x; draw(); },
       pdc: { own: true, auto: true, watts: 15 }, power: { known: true, mine: true }, liveLimit: () => null, capOk: true, autoNow: null, autoTarget: (_p: unknown, f: number) => f,
-      powerDeps: () => ({ write: async () => (did.push("watts"), await wait(o.ms), true), read: async () => (there() ? { watts: 15, fps: n } : { watts: 15, fps: 60, waiting: true }), sleep: wait }),
-      gameStatus: async () => ({ eval: { config: { fps_limit: there() ? { current: n, applied: true } : { current: 60, applied: true, wait: "confirm" } } } }),
+      powerDeps: () => ({ write: async () => (did.push("watts"), await wait(o.ms), true), read: async () => (there() ? { watts: 15, fps: asks } : { watts: 15, fps: 60, waiting: true }), sleep: wait }),
+      gameStatus: async () => ({ eval: { config: { fps_limit: there() ? { current: asks, applied: true } : { current: 60, applied: true, wait: "confirm" } } } }),
       sayRefused: () => toasts.push("refused"), sayResult: () => toasts.push("failed part"), appName: String, toaster: { toast: () => toasts.push("error") }, t: (k: string) => k };
-    void new Function(...Object.keys(env), `${LOWER}; return doLowerNow;`)(...Object.values(env))(n);
-    draw();
-    await settle();
+    const doLowerNow = new Function(...Object.keys(env), `${BEGINS}${LOWER}; return doLowerNow;`)(...Object.values(env));
+    return async (n: number, card = false) => {
+      at = now, asks = n;
+      void doLowerNow(n, card);
+      draw();
+      await settle();
+    };
   };
   /** Optimize's button as it's drawn now, with what's worked out here when there's no evaluation (left: what would be left to change), and what pressing it asks for */
   const button = (lang: "es" | "en" = "en", left = 1) => {
@@ -195,6 +203,13 @@ function panel() {
     /** The slider moves */
     slide: (n: number) => { view.doFpsTarget(n); draw(); return settle(); },
     pick: (g: string) => { void pick(g); return settle(); },
+    /** The shortcut opens another game by now, and the panel has its data */
+    changesHands: async () => { Object.assign(s, { whose: "B", ev: answer(2, "equilibrado") }); draw(); await settle(); },
+    /** The controls as they're drawn now, to be used later */
+    drawn: () => {
+      const v = view, low = lowerer(SLOW), used = (f: () => unknown) => async () => { void f(); draw(); await settle(); };
+      return { lower: () => low(40), card: () => low(40, true), pick: used(() => v.doPickGoal("calidad")), slide: used(() => v.doFpsTarget(40)) };
+    },
     save: async (i: number, x: unknown) => { saves[i].ok(x); await settle(); },
     say: async (i: number, e: any) => { asked[i].ok(e); await settle(); },
     load: async (i: number, appid: number, goal: string, target = 60) => { gets[i].ok({ goal, target, eval: answer(appid, goal, target) }); await settle(); },
@@ -712,6 +727,71 @@ await test("not kept, late, after another pick: the last one stands", async () =
   eq([PRESETS[p.s.idx], p.toasts, p.gets.length], ["bateria", ["error"], 0]);
   await p.say(p.asked.length - 1, p.answer(1, "bateria"));
   eq(p.screen(), HOLDS);
+});
+
+/** What each one asks for when it's its game's */
+const BEGUN = { lower: ["set_game_goal", "set_fps_target", "watts", "set_fps_cap"], pick: ["calidad"], slide: ["40"] };
+const USES = Object.keys(BEGUN) as (keyof typeof BEGUN)[];
+const sent = (p: ReturnType<typeof panel>) => [...p.did, ...p.saves.map((x) => x.of)];
+const looks_ = (p: ReturnType<typeof panel>) => [p.s.idx, p.s.picked, p.s.draft, p.s.target, p.s.busy, p.tries.saving(), p.screen(), p.toasts, p.gets.length];
+
+await test("\"Lower to N FPS\", a priority or the slider, of a game that isn't the one there: nothing's sent, nor is the one there touched", async () => {
+  // Steam's on another one and the panel hasn't noticed; it has, and it's a drawing of before; or the shortcut opens another game by now
+  const LEFT: Record<string, (p: ReturnType<typeof panel>) => Promise<void>> = {
+    unnoticed: (p) => p.other(), noticed: async (p) => { await p.other(), await p.noticed(); },
+    "of another by now": (p) => p.changesHands(),
+    "noticed, and with none in Steam by now": async (p) => { await p.other(), await p.noticed(), Object.assign(p.s, { steam: null, whose: "A" }); }, // (nothing else tells them apart)
+  };
+  for (const use of USES) for (const [how, leave] of Object.entries(LEFT)) for (const old of how === "unnoticed" ? [true, false] : [true]) {
+    const p = panel(), what = `${use}, ${how}, ${old ? "a drawing of before" : "this one"}`;
+    await p.start();
+    const before = p.drawn();
+    await leave(p);
+    const was = looks_(p);
+    await (old ? before : p.drawn())[use]();
+    eq(looks_(p), was, `${what}: at once`);
+    await p.pass(5000);
+    eq([sent(p), looks_(p)], [[], was], what);
+  }
+});
+
+await test("each one still begins for its own game: also with none in Steam, or back at it before the panel noticed", async () => {
+  const AT: Record<string, (p: ReturnType<typeof panel>) => Promise<void>> = {
+    there: async () => {}, "at Home, with it closed": async (p) => { (p.s as { steam: number | null }).steam = null; },
+    back: async (p) => { await p.other(), p.s.steam = 1; },
+  };
+  for (const use of USES) for (const [how, go] of Object.entries(AT)) {
+    const p = panel();
+    await p.start(), await go(p);
+    await p.drawn()[use](), await p.pass(12000);
+    eq(sent(p).slice(0, BEGUN[use].length), BEGUN[use], `${use}, ${how}`);
+  }
+});
+
+await test("one that had begun before Steam went to another game goes on, for its own", async () => {
+  for (const use of USES) {
+    const p = panel();
+    await p.start();
+    await p.drawn()[use](), await p.other(), await p.pass(12000);
+    eq(sent(p).slice(0, BEGUN[use].length), BEGUN[use], use);
+  }
+  const p = panel(); // (and "Lower to N FPS" once the panel has noticed too)
+  await p.start();
+  await p.drawn().lower(), await p.other(), await p.noticed(), await p.pass(12000);
+  eq([p.did.slice(0, 4), p.shown()], [BEGUN.lower, 60], "and the one there keeps its target");
+});
+
+await test("\"Lower to N FPS\" from the in-game card, and the panel goes to another game while the card's being taken off: that one's slider isn't touched", async () => {
+  const p = panel();
+  await p.start();
+  await p.drawn().card();
+  eq([p.did, p.s.draft, p.s.busy], [["dismiss_live"], 40, true]);
+  await p.other(), await p.noticed();
+  await p.slide(50); // the other one's own
+  await p.pass(700);
+  eq([p.s.draft, p.saves.map((x) => x.of)], [50, ["50"]], "its move is kept, and saved");
+  await p.pass(12000);
+  eq([p.did.slice(0, 5), p.s.draft], [["dismiss_live", ...BEGUN.lower], 50], "and what had begun ends");
 });
 
 await test("the panel closes: no time is left running", async () => {
