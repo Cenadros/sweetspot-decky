@@ -169,6 +169,8 @@ await test("the FPS told are of the sessions judged at this target, not of the p
   for (const l of LANGS) {
     eq((await panel(l, "mixed", nothingLeft)).stats[0], `${dict[l]["v8.stat.fps"].replace("{t}", "60")}: 48`);
     eq((await panel(l, "mixed")).head.includes(dict[l]["v9.reaches"].replace("{n}", "48")), true);
+    const two = { ev: { ...all.applied.eval, whose: "one", perf: { target: 60, verdict: null, seen: { fps: [40, 61] } } } };
+    eq((await panel(l, "applied", two)).head.includes(dict[l]["v9.reaches"].split(" ")[0]), false, "one of them got there");
     // nor does it fall short by sessions of a lower one
     const low = { info: { sessions: { [GOAL]: { ...s, fps: 40 } } } };
     for (const over of [low, { ...low, ev: null }]) eq((await panel(l, "applied", over)).head.includes("40"), false);

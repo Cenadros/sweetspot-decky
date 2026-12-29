@@ -91,7 +91,7 @@ What the panel says of the state by itself, when the backend's evaluation isn't 
 languages, from the backend's answers `tests/test_panel_state.py` keeps in `tests/frontend/fixtures/panel_state.json` (verified, missed, missed
 after other sessions at another target, only applied, waiting for the game to open, something left to change, only measured), and the power limit's row with
 `same_proposal.json`'s (Power Control's, the helper's and the player's limits, the game open or closed). Without the evaluation of what's on screen no game is told there as applied or held, nor
-any limit as there; the graphics' table does say what's optimal, as it's compared with the game's own file. Not covered: the tab's mark, the game list's and the library button's own fallback, which still says "Applied · not checked" by the panel's last look, and what Optimize offers while
+any limit as there but the player's own; the graphics' table does say what's optimal, as it's compared with the game's own file. Not covered: the tab's mark, the game list's and the library button's own fallback, which still says "Applied · not checked" by the panel's last look, and what Optimize offers while
 an answer's on its way.
 
 ### Block 04: physical validation (pending)

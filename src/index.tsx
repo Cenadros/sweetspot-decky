@@ -1120,7 +1120,7 @@ function Content() {
     ? live.near ? Math.min(live.avg, live.near - 1) : live.avg // 59.8 isn't "reaches 60": the card says it doesn't hold it
     : note && (pendingCause || note.kind === "cant_reach") && note.avg
       ? note.avg
-      : judged != null && recFps && judged < recFps * 0.98 // performance.MEDIAN_PCT: what "Goal not reached" goes by
+      : judged != null && recFps && seenFps!.every((x) => x! < recFps * 0.98) // (one that got there: it isn't said to fall short) performance.MEDIAN_PCT: what "Goal not reached" goes by
       ? judged
       : null;
   const reachText = reachAvg != null ? t("v9.reaches", { n: Math.round(reachAvg) }) : "";
