@@ -368,7 +368,8 @@ the precedence table resolves to the higher one. The known defects `can_apply_me
   ("2 sessions measured at this priority and 40 FPS"), not "with this configuration": the rest of the context is
   block 03's.
 - Without the backend's answer (it failed), the panel, the list and the library label fall back to the old reading
-  but never say "Optimized": at most "Applied · not checked". Nor does the list's counter have it: it's among the ones not checked, with the games
+  but never say "Optimized": the list and the label, at most "Applied · not checked"; the panel, "Not checked", for nothing left to change by what it knows may be a limit that's
+  missing or waiting, or a game with nothing to apply. In the panel, a limit is only ticked, and the average FPS only put next to the target, by the answer for what's on screen. Nor does the list's counter have it: it's among the ones not checked, with the games
   that say so.
 - The label on a game's page and the list are of one game: a shortcut that becomes another one while it's read is read again (as `get_game` is), and
   if it won't stay the same nothing's told of it (in the list it's still there, not checked, and nobody waits for a write under way). The label drops an older answer that comes late and what was said of the game before, and the FPS

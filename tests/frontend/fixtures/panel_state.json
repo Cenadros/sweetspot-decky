@@ -1,0 +1,1561 @@
+{
+ "applied": {
+  "auto_fps": {
+   "bateria": {
+    "fps": 40,
+    "from": "priority"
+   },
+   "calidad": {
+    "fps": 60,
+    "from": "priority"
+   },
+   "equilibrado": {
+    "fps": 60,
+    "from": "priority"
+   }
+  },
+  "can_apply_graphics": true,
+  "capture_info": {
+   "count": 3,
+   "engine": null,
+   "file": "{user}/Docs/a.ini",
+   "format": "ini",
+   "method": "manual"
+  },
+  "diffs": {
+   "bateria": [
+    {
+     "ai": false,
+     "changed": true,
+     "keys": [
+      "Video/ShadowQuality"
+     ],
+     "label": "Sombras",
+     "new": "Mínimo",
+     "now": "3",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ShadowQuality": "0"
+     }
+    },
+    {
+     "ai": false,
+     "changed": true,
+     "keys": [
+      "Video/ReflectionQuality"
+     ],
+     "label": "Reflejos",
+     "new": "Mínimo",
+     "now": "3",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ReflectionQuality": "0"
+     }
+    }
+   ],
+   "calidad": [
+    {
+     "ai": false,
+     "changed": true,
+     "keys": [
+      "Video/ShadowQuality"
+     ],
+     "label": "Sombras",
+     "new": "1",
+     "now": "3",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ShadowQuality": "1"
+     }
+    },
+    {
+     "ai": false,
+     "changed": true,
+     "keys": [
+      "Video/ReflectionQuality"
+     ],
+     "label": "Reflejos",
+     "new": "1",
+     "now": "3",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ReflectionQuality": "1"
+     }
+    }
+   ],
+   "equilibrado": [
+    {
+     "ai": false,
+     "changed": false,
+     "keys": [
+      "Video/ShadowQuality"
+     ],
+     "label": "Video/ShadowQuality",
+     "new": "Ultra",
+     "now": "Ultra",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ShadowQuality": "3"
+     }
+    },
+    {
+     "ai": false,
+     "changed": false,
+     "keys": [
+      "Video/ReflectionQuality"
+     ],
+     "label": "Video/ReflectionQuality",
+     "new": "Ultra",
+     "now": "Ultra",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ReflectionQuality": "3"
+     }
+    }
+   ],
+   "rendimiento": [
+    {
+     "ai": false,
+     "changed": true,
+     "keys": [
+      "Video/ShadowQuality"
+     ],
+     "label": "Sombras",
+     "new": "Mínimo",
+     "now": "3",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ShadowQuality": "0"
+     }
+    },
+    {
+     "ai": false,
+     "changed": true,
+     "keys": [
+      "Video/ReflectionQuality"
+     ],
+     "label": "Reflejos",
+     "new": "Mínimo",
+     "now": "3",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ReflectionQuality": "0"
+     }
+    }
+   ]
+  },
+  "eval": {
+   "config": {
+    "fps_limit": {
+     "applied": true,
+     "current": 60,
+     "matches": true,
+     "recommended": 60
+    },
+    "graphics": {
+     "applied": true,
+     "known": 2,
+     "matches": true,
+     "no_recommendation": false,
+     "todo": 0
+    },
+    "power": {
+     "applied": true,
+     "current": 15,
+     "matches": true,
+     "recommended": 15
+    }
+   },
+   "goal": "equilibrado",
+   "perf": {
+    "target": 60,
+    "verdict": null
+   },
+   "proposal": {
+    "equilibrado": {
+     "parts": {
+      "power": {
+       "auto": false,
+       "basis": {
+        "at": {
+         "fps": 60,
+         "measured": false,
+         "watts": 15
+        },
+        "sure": "estimate",
+        "why": "no_device"
+       },
+       "blocked": null,
+       "by": "sweetspot",
+       "confidence": "estimated",
+       "differs": false,
+       "disagree": [],
+       "fps": null,
+       "now": 15,
+       "own": true,
+       "source": "profile",
+       "value": 15,
+       "why": "profile"
+      }
+     }
+    }
+   },
+   "state": {
+    "actions": [],
+    "code": "applied",
+    "install": "applied",
+    "lines": [
+     {
+      "code": "applied",
+      "parts": [
+       "graphics",
+       "power",
+       "fps_limit"
+      ]
+     },
+     {
+      "code": "not_checked",
+      "fps": 60,
+      "sessions": 0
+     },
+     {
+      "at": {
+       "fps": 60,
+       "measured": false,
+       "watts": 15
+      },
+      "code": "first",
+      "fps": 60,
+      "from": "no_device",
+      "watts": 15
+     }
+    ],
+    "summary": {
+     "can_change": [
+      "graphics",
+      "power",
+      "fps_limit"
+     ],
+     "can_measure": [
+      "fps",
+      "stability",
+      "apu_w",
+      "battery",
+      "gpu"
+     ],
+     "later": [],
+     "unknown_measure": false
+    },
+    "tone": "info"
+   }
+  },
+  "fps_cap": {
+   "available": true,
+   "value": 60
+  },
+  "fps_target": null,
+  "gfx_gave_up": false,
+  "gfx_manual": false,
+  "gfx_pending": null,
+  "gfx_stale": false,
+  "goal": "equilibrado",
+  "live": null,
+  "native": {
+   "available": true,
+   "backend": "steamos-manager",
+   "current": 15,
+   "held": 15,
+   "max": 35,
+   "min": 7,
+   "panel": false,
+   "running": false,
+   "waiting": false,
+   "watts": 15
+  },
+  "presets": {
+   "bateria": {
+    "tdp_w": 12
+   },
+   "calidad": {
+    "tdp_w": 22
+   },
+   "equilibrado": {
+    "tdp_w": 15
+   },
+   "rendimiento": {
+    "tdp_w": 25
+   }
+  },
+  "running": false,
+  "sessions": {}
+ },
+ "missed": {
+  "auto_fps": {
+   "bateria": {
+    "fps": 40,
+    "from": "priority"
+   },
+   "calidad": {
+    "fps": 60,
+    "from": "priority"
+   },
+   "equilibrado": {
+    "fps": 60,
+    "from": "priority"
+   }
+  },
+  "can_apply_graphics": true,
+  "capture_info": {
+   "count": 3,
+   "engine": null,
+   "file": "{user}/Docs/a.ini",
+   "format": "ini",
+   "method": "manual"
+  },
+  "diffs": {
+   "bateria": [
+    {
+     "ai": false,
+     "changed": true,
+     "keys": [
+      "Video/ShadowQuality"
+     ],
+     "label": "Sombras",
+     "new": "Mínimo",
+     "now": "3",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ShadowQuality": "0"
+     }
+    },
+    {
+     "ai": false,
+     "changed": true,
+     "keys": [
+      "Video/ReflectionQuality"
+     ],
+     "label": "Reflejos",
+     "new": "Mínimo",
+     "now": "3",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ReflectionQuality": "0"
+     }
+    }
+   ],
+   "calidad": [
+    {
+     "ai": false,
+     "changed": true,
+     "keys": [
+      "Video/ShadowQuality"
+     ],
+     "label": "Sombras",
+     "new": "1",
+     "now": "3",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ShadowQuality": "1"
+     }
+    },
+    {
+     "ai": false,
+     "changed": true,
+     "keys": [
+      "Video/ReflectionQuality"
+     ],
+     "label": "Reflejos",
+     "new": "1",
+     "now": "3",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ReflectionQuality": "1"
+     }
+    }
+   ],
+   "equilibrado": [
+    {
+     "ai": false,
+     "changed": true,
+     "keys": [
+      "Video/ShadowQuality"
+     ],
+     "label": "Video/ShadowQuality",
+     "new": "High",
+     "now": "Ultra",
+     "tuned": true,
+     "values": {
+      "{user}/Docs/a.ini::Video/ShadowQuality": "2"
+     }
+    },
+    {
+     "ai": false,
+     "changed": false,
+     "keys": [
+      "Video/ReflectionQuality"
+     ],
+     "label": "Video/ReflectionQuality",
+     "new": "Ultra",
+     "now": "Ultra",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ReflectionQuality": "3"
+     }
+    }
+   ],
+   "rendimiento": [
+    {
+     "ai": false,
+     "changed": true,
+     "keys": [
+      "Video/ShadowQuality"
+     ],
+     "label": "Sombras",
+     "new": "Mínimo",
+     "now": "3",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ShadowQuality": "0"
+     }
+    },
+    {
+     "ai": false,
+     "changed": true,
+     "keys": [
+      "Video/ReflectionQuality"
+     ],
+     "label": "Reflejos",
+     "new": "Mínimo",
+     "now": "3",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ReflectionQuality": "0"
+     }
+    }
+   ]
+  },
+  "eval": {
+   "config": {
+    "fps_limit": {
+     "applied": true,
+     "current": 60,
+     "matches": true,
+     "recommended": 60
+    },
+    "graphics": {
+     "applied": false,
+     "known": 2,
+     "matches": false,
+     "no_recommendation": false,
+     "todo": 1
+    },
+    "power": {
+     "applied": true,
+     "current": 15,
+     "matches": true,
+     "recommended": 15
+    }
+   },
+   "goal": "equilibrado",
+   "perf": {
+    "target": 60,
+    "verdict": "misses"
+   },
+   "proposal": {
+    "equilibrado": {
+     "parts": {
+      "power": {
+       "auto": false,
+       "basis": {
+        "at": {
+         "fps": 60,
+         "measured": false,
+         "watts": 15
+        },
+        "sure": "estimate",
+        "why": "no_device"
+       },
+       "blocked": null,
+       "by": "sweetspot",
+       "confidence": "estimated",
+       "differs": false,
+       "disagree": [],
+       "fps": null,
+       "now": 15,
+       "own": true,
+       "source": "profile",
+       "value": 15,
+       "why": "profile"
+      }
+     }
+    }
+   },
+   "state": {
+    "actions": [
+     {
+      "id": "optimize",
+      "parts": [
+       "graphics"
+      ],
+      "secondary": true
+     }
+    ],
+    "code": "goal_missed",
+    "install": "partial",
+    "lines": [
+     {
+      "code": "applied",
+      "parts": [
+       "power",
+       "fps_limit"
+      ]
+     },
+     {
+      "at": {
+       "fps": 60,
+       "measured": false,
+       "watts": 15
+      },
+      "code": "first",
+      "fps": 60,
+      "from": "no_device",
+      "watts": 15
+     }
+    ],
+    "summary": {
+     "can_change": [
+      "graphics",
+      "power",
+      "fps_limit"
+     ],
+     "can_measure": [
+      "fps",
+      "stability",
+      "apu_w",
+      "battery",
+      "gpu"
+     ],
+     "later": [],
+     "unknown_measure": false
+    },
+    "tone": "bad"
+   }
+  },
+  "fps_cap": {
+   "available": true,
+   "value": 60
+  },
+  "fps_target": null,
+  "gfx_gave_up": false,
+  "gfx_manual": false,
+  "gfx_pending": null,
+  "gfx_stale": false,
+  "goal": "equilibrado",
+  "live": null,
+  "native": {
+   "available": true,
+   "backend": "steamos-manager",
+   "current": 15,
+   "held": 15,
+   "max": 35,
+   "min": 7,
+   "panel": false,
+   "running": false,
+   "waiting": false,
+   "watts": 15
+  },
+  "presets": {
+   "bateria": {
+    "tdp_w": 12
+   },
+   "calidad": {
+    "tdp_w": 22
+   },
+   "equilibrado": {
+    "tdp_w": 15
+   },
+   "rendimiento": {
+    "tdp_w": 25
+   }
+  },
+  "running": false,
+  "sessions": {
+   "equilibrado": {
+    "fps": 48.0,
+    "low": 45.0,
+    "min": 24,
+    "n": 2,
+    "w": 10.0
+   }
+  }
+ },
+ "only measured": {
+  "auto_fps": {
+   "bateria": {
+    "fps": 40,
+    "from": "priority"
+   },
+   "calidad": {
+    "fps": 60,
+    "from": "priority"
+   },
+   "equilibrado": {
+    "fps": 60,
+    "from": "priority"
+   }
+  },
+  "can_apply_graphics": false,
+  "capture_info": null,
+  "diffs": {},
+  "eval": {
+   "config": {},
+   "goal": "equilibrado",
+   "perf": {
+    "target": 60,
+    "verdict": null
+   },
+   "proposal": {
+    "equilibrado": {
+     "parts": {
+      "power": {
+       "auto": false,
+       "blocked": "no_recommendation",
+       "by": null,
+       "confidence": null,
+       "differs": null,
+       "disagree": [],
+       "fps": null,
+       "now": null,
+       "own": false,
+       "source": null,
+       "value": null,
+       "why": null
+      }
+     }
+    }
+   },
+   "state": {
+    "actions": [
+     {
+      "id": "recheck"
+     }
+    ],
+    "code": "measure_only",
+    "install": "unsupported",
+    "lines": [],
+    "summary": {
+     "can_change": [],
+     "can_measure": [
+      "fps",
+      "stability",
+      "apu_w",
+      "battery",
+      "gpu"
+     ],
+     "later": [],
+     "unknown_measure": false
+    },
+    "tone": "muted"
+   }
+  },
+  "fps_cap": {
+   "available": false,
+   "value": null
+  },
+  "fps_target": null,
+  "gfx_gave_up": true,
+  "gfx_manual": false,
+  "gfx_pending": null,
+  "gfx_stale": false,
+  "goal": "equilibrado",
+  "live": null,
+  "native": {
+   "available": false,
+   "backend": null,
+   "current": null,
+   "held": null,
+   "max": null,
+   "min": null,
+   "panel": false,
+   "running": false,
+   "waiting": false,
+   "watts": null
+  },
+  "presets": {},
+  "running": false,
+  "sessions": {
+   "sin_perfil": {
+    "fps": 48.0,
+    "low": 45.0,
+    "min": 12,
+    "n": 1,
+    "w": 10.0
+   }
+  }
+ },
+ "something left": {
+  "auto_fps": {
+   "bateria": {
+    "fps": 40,
+    "from": "priority"
+   },
+   "calidad": {
+    "fps": 60,
+    "from": "priority"
+   },
+   "equilibrado": {
+    "fps": 60,
+    "from": "priority"
+   }
+  },
+  "can_apply_graphics": true,
+  "capture_info": {
+   "count": 3,
+   "engine": null,
+   "file": "{user}/Docs/a.ini",
+   "format": "ini",
+   "method": "manual"
+  },
+  "diffs": {
+   "bateria": [
+    {
+     "ai": false,
+     "changed": true,
+     "keys": [
+      "Video/ShadowQuality"
+     ],
+     "label": "Sombras",
+     "new": "Mínimo",
+     "now": "3",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ShadowQuality": "0"
+     }
+    },
+    {
+     "ai": false,
+     "changed": true,
+     "keys": [
+      "Video/ReflectionQuality"
+     ],
+     "label": "Reflejos",
+     "new": "Mínimo",
+     "now": "3",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ReflectionQuality": "0"
+     }
+    }
+   ],
+   "calidad": [
+    {
+     "ai": false,
+     "changed": true,
+     "keys": [
+      "Video/ShadowQuality"
+     ],
+     "label": "Sombras",
+     "new": "1",
+     "now": "3",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ShadowQuality": "1"
+     }
+    },
+    {
+     "ai": false,
+     "changed": true,
+     "keys": [
+      "Video/ReflectionQuality"
+     ],
+     "label": "Reflejos",
+     "new": "1",
+     "now": "3",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ReflectionQuality": "1"
+     }
+    }
+   ],
+   "equilibrado": [
+    {
+     "ai": false,
+     "changed": false,
+     "keys": [
+      "Video/ShadowQuality"
+     ],
+     "label": "Video/ShadowQuality",
+     "new": "Ultra",
+     "now": "Ultra",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ShadowQuality": "3"
+     }
+    },
+    {
+     "ai": false,
+     "changed": false,
+     "keys": [
+      "Video/ReflectionQuality"
+     ],
+     "label": "Video/ReflectionQuality",
+     "new": "Ultra",
+     "now": "Ultra",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ReflectionQuality": "3"
+     }
+    }
+   ],
+   "rendimiento": [
+    {
+     "ai": false,
+     "changed": true,
+     "keys": [
+      "Video/ShadowQuality"
+     ],
+     "label": "Sombras",
+     "new": "Mínimo",
+     "now": "3",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ShadowQuality": "0"
+     }
+    },
+    {
+     "ai": false,
+     "changed": true,
+     "keys": [
+      "Video/ReflectionQuality"
+     ],
+     "label": "Reflejos",
+     "new": "Mínimo",
+     "now": "3",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ReflectionQuality": "0"
+     }
+    }
+   ]
+  },
+  "eval": {
+   "config": {
+    "fps_limit": {
+     "applied": true,
+     "current": 60,
+     "matches": true,
+     "recommended": 60
+    },
+    "graphics": {
+     "applied": true,
+     "known": 2,
+     "matches": true,
+     "no_recommendation": false,
+     "todo": 0
+    },
+    "power": {
+     "applied": false,
+     "current": null,
+     "matches": false,
+     "recommended": 15
+    }
+   },
+   "goal": "equilibrado",
+   "perf": {
+    "target": 60,
+    "verdict": null
+   },
+   "proposal": {
+    "equilibrado": {
+     "parts": {
+      "power": {
+       "auto": false,
+       "basis": {
+        "at": {
+         "fps": 60,
+         "measured": false,
+         "watts": 15
+        },
+        "sure": "estimate",
+        "why": "no_device"
+       },
+       "blocked": null,
+       "by": null,
+       "confidence": "estimated",
+       "differs": true,
+       "disagree": [],
+       "fps": null,
+       "now": null,
+       "own": false,
+       "source": "profile",
+       "value": 15,
+       "why": "profile"
+      }
+     }
+    }
+   },
+   "state": {
+    "actions": [
+     {
+      "id": "optimize",
+      "parts": [
+       "power"
+      ]
+     }
+    ],
+    "code": "not_optimized",
+    "install": "partial",
+    "lines": [
+     {
+      "code": "applied",
+      "parts": [
+       "graphics",
+       "fps_limit"
+      ]
+     },
+     {
+      "at": {
+       "fps": 60,
+       "measured": false,
+       "watts": 15
+      },
+      "code": "first",
+      "fps": 60,
+      "from": "no_device",
+      "watts": 15
+     }
+    ],
+    "summary": {
+     "can_change": [
+      "graphics",
+      "power",
+      "fps_limit"
+     ],
+     "can_measure": [
+      "fps",
+      "stability",
+      "apu_w",
+      "battery",
+      "gpu"
+     ],
+     "later": [],
+     "unknown_measure": false
+    },
+    "tone": "muted"
+   }
+  },
+  "fps_cap": {
+   "available": true,
+   "value": 60
+  },
+  "fps_target": null,
+  "gfx_gave_up": false,
+  "gfx_manual": false,
+  "gfx_pending": null,
+  "gfx_stale": false,
+  "goal": "equilibrado",
+  "live": null,
+  "native": {
+   "available": true,
+   "backend": "steamos-manager",
+   "current": 15,
+   "held": 15,
+   "max": 35,
+   "min": 7,
+   "panel": false,
+   "running": false,
+   "waiting": false,
+   "watts": null
+  },
+  "presets": {
+   "bateria": {
+    "tdp_w": 12
+   },
+   "calidad": {
+    "tdp_w": 22
+   },
+   "equilibrado": {
+    "tdp_w": 15
+   },
+   "rendimiento": {
+    "tdp_w": 25
+   }
+  },
+  "running": false,
+  "sessions": {}
+ },
+ "verified": {
+  "auto_fps": {
+   "bateria": {
+    "fps": 40,
+    "from": "priority"
+   },
+   "calidad": {
+    "fps": 60,
+    "from": "priority"
+   },
+   "equilibrado": {
+    "fps": 60,
+    "from": "priority"
+   }
+  },
+  "can_apply_graphics": true,
+  "capture_info": {
+   "count": 3,
+   "engine": null,
+   "file": "{user}/Docs/a.ini",
+   "format": "ini",
+   "method": "manual"
+  },
+  "diffs": {
+   "bateria": [
+    {
+     "ai": false,
+     "changed": true,
+     "keys": [
+      "Video/ShadowQuality"
+     ],
+     "label": "Sombras",
+     "new": "Mínimo",
+     "now": "3",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ShadowQuality": "0"
+     }
+    },
+    {
+     "ai": false,
+     "changed": true,
+     "keys": [
+      "Video/ReflectionQuality"
+     ],
+     "label": "Reflejos",
+     "new": "Mínimo",
+     "now": "3",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ReflectionQuality": "0"
+     }
+    }
+   ],
+   "calidad": [
+    {
+     "ai": false,
+     "changed": true,
+     "keys": [
+      "Video/ShadowQuality"
+     ],
+     "label": "Sombras",
+     "new": "1",
+     "now": "3",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ShadowQuality": "1"
+     }
+    },
+    {
+     "ai": false,
+     "changed": true,
+     "keys": [
+      "Video/ReflectionQuality"
+     ],
+     "label": "Reflejos",
+     "new": "1",
+     "now": "3",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ReflectionQuality": "1"
+     }
+    }
+   ],
+   "equilibrado": [
+    {
+     "ai": false,
+     "changed": false,
+     "keys": [
+      "Video/ShadowQuality"
+     ],
+     "label": "Video/ShadowQuality",
+     "new": "Ultra",
+     "now": "Ultra",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ShadowQuality": "3"
+     }
+    },
+    {
+     "ai": false,
+     "changed": false,
+     "keys": [
+      "Video/ReflectionQuality"
+     ],
+     "label": "Video/ReflectionQuality",
+     "new": "Ultra",
+     "now": "Ultra",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ReflectionQuality": "3"
+     }
+    }
+   ],
+   "rendimiento": [
+    {
+     "ai": false,
+     "changed": true,
+     "keys": [
+      "Video/ShadowQuality"
+     ],
+     "label": "Sombras",
+     "new": "Mínimo",
+     "now": "3",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ShadowQuality": "0"
+     }
+    },
+    {
+     "ai": false,
+     "changed": true,
+     "keys": [
+      "Video/ReflectionQuality"
+     ],
+     "label": "Reflejos",
+     "new": "Mínimo",
+     "now": "3",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ReflectionQuality": "0"
+     }
+    }
+   ]
+  },
+  "eval": {
+   "config": {
+    "fps_limit": {
+     "applied": true,
+     "current": 60,
+     "matches": true,
+     "recommended": 60
+    },
+    "graphics": {
+     "applied": true,
+     "known": 2,
+     "matches": true,
+     "no_recommendation": false,
+     "todo": 0
+    },
+    "power": {
+     "applied": true,
+     "current": 15,
+     "matches": true,
+     "recommended": 15
+    }
+   },
+   "goal": "equilibrado",
+   "perf": {
+    "target": 60,
+    "verdict": "meets"
+   },
+   "proposal": {
+    "equilibrado": {
+     "parts": {
+      "power": {
+       "auto": false,
+       "basis": {
+        "at": {
+         "fps": 60,
+         "measured": false,
+         "watts": 15
+        },
+        "sure": "estimate",
+        "why": "no_device"
+       },
+       "blocked": null,
+       "by": "sweetspot",
+       "confidence": "proven",
+       "differs": false,
+       "disagree": [],
+       "fps": null,
+       "now": 15,
+       "own": true,
+       "source": "profile",
+       "value": 15,
+       "why": "profile"
+      }
+     }
+    }
+   },
+   "state": {
+    "actions": [],
+    "code": "optimized",
+    "install": "applied",
+    "lines": [
+     {
+      "code": "applied",
+      "parts": [
+       "graphics",
+       "power",
+       "fps_limit"
+      ]
+     }
+    ],
+    "summary": {
+     "can_change": [
+      "graphics",
+      "power",
+      "fps_limit"
+     ],
+     "can_measure": [
+      "fps",
+      "stability",
+      "apu_w",
+      "battery",
+      "gpu"
+     ],
+     "later": [],
+     "unknown_measure": false
+    },
+    "tone": "ok"
+   }
+  },
+  "fps_cap": {
+   "available": true,
+   "value": 60
+  },
+  "fps_target": null,
+  "gfx_gave_up": false,
+  "gfx_manual": false,
+  "gfx_pending": null,
+  "gfx_stale": false,
+  "goal": "equilibrado",
+  "live": null,
+  "native": {
+   "available": true,
+   "backend": "steamos-manager",
+   "current": 15,
+   "held": 15,
+   "max": 35,
+   "min": 7,
+   "panel": false,
+   "running": false,
+   "waiting": false,
+   "watts": 15
+  },
+  "presets": {
+   "bateria": {
+    "tdp_w": 12
+   },
+   "calidad": {
+    "tdp_w": 22
+   },
+   "equilibrado": {
+    "tdp_w": 15
+   },
+   "rendimiento": {
+    "tdp_w": 25
+   }
+  },
+  "running": false,
+  "sessions": {
+   "equilibrado": {
+    "fps": 61.0,
+    "low": 58.0,
+    "min": 24,
+    "n": 2,
+    "w": 10.0
+   }
+  }
+ },
+ "waiting": {
+  "auto_fps": {
+   "bateria": {
+    "fps": 40,
+    "from": "priority"
+   },
+   "calidad": {
+    "fps": 60,
+    "from": "priority"
+   },
+   "equilibrado": {
+    "fps": 60,
+    "from": "priority"
+   }
+  },
+  "can_apply_graphics": true,
+  "capture_info": {
+   "count": 3,
+   "engine": null,
+   "file": "{user}/Docs/a.ini",
+   "format": "ini",
+   "method": "manual"
+  },
+  "diffs": {
+   "bateria": [
+    {
+     "ai": false,
+     "changed": true,
+     "keys": [
+      "Video/ShadowQuality"
+     ],
+     "label": "Sombras",
+     "new": "Mínimo",
+     "now": "3",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ShadowQuality": "0"
+     }
+    },
+    {
+     "ai": false,
+     "changed": true,
+     "keys": [
+      "Video/ReflectionQuality"
+     ],
+     "label": "Reflejos",
+     "new": "Mínimo",
+     "now": "3",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ReflectionQuality": "0"
+     }
+    }
+   ],
+   "calidad": [
+    {
+     "ai": false,
+     "changed": true,
+     "keys": [
+      "Video/ShadowQuality"
+     ],
+     "label": "Sombras",
+     "new": "1",
+     "now": "3",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ShadowQuality": "1"
+     }
+    },
+    {
+     "ai": false,
+     "changed": true,
+     "keys": [
+      "Video/ReflectionQuality"
+     ],
+     "label": "Reflejos",
+     "new": "1",
+     "now": "3",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ReflectionQuality": "1"
+     }
+    }
+   ],
+   "equilibrado": [
+    {
+     "ai": false,
+     "changed": false,
+     "keys": [
+      "Video/ShadowQuality"
+     ],
+     "label": "Video/ShadowQuality",
+     "new": "Ultra",
+     "now": "Ultra",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ShadowQuality": "3"
+     }
+    },
+    {
+     "ai": false,
+     "changed": false,
+     "keys": [
+      "Video/ReflectionQuality"
+     ],
+     "label": "Video/ReflectionQuality",
+     "new": "Ultra",
+     "now": "Ultra",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ReflectionQuality": "3"
+     }
+    }
+   ],
+   "rendimiento": [
+    {
+     "ai": false,
+     "changed": true,
+     "keys": [
+      "Video/ShadowQuality"
+     ],
+     "label": "Sombras",
+     "new": "Mínimo",
+     "now": "3",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ShadowQuality": "0"
+     }
+    },
+    {
+     "ai": false,
+     "changed": true,
+     "keys": [
+      "Video/ReflectionQuality"
+     ],
+     "label": "Reflejos",
+     "new": "Mínimo",
+     "now": "3",
+     "tuned": false,
+     "values": {
+      "{user}/Docs/a.ini::Video/ReflectionQuality": "0"
+     }
+    }
+   ]
+  },
+  "eval": {
+   "config": {
+    "fps_limit": {
+     "applied": false,
+     "current": 40,
+     "matches": false,
+     "recommended": 60,
+     "wait": "open"
+    },
+    "graphics": {
+     "applied": true,
+     "known": 2,
+     "matches": true,
+     "no_recommendation": false,
+     "todo": 0
+    },
+    "power": {
+     "applied": false,
+     "matches": false,
+     "recommended": 15,
+     "wait": "open"
+    }
+   },
+   "goal": "equilibrado",
+   "perf": {
+    "target": 60,
+    "verdict": null
+   },
+   "proposal": {
+    "equilibrado": {
+     "parts": {
+      "power": {
+       "auto": false,
+       "basis": {
+        "at": {
+         "fps": 60,
+         "measured": false,
+         "watts": 15
+        },
+        "sure": "estimate",
+        "why": "no_device"
+       },
+       "blocked": null,
+       "by": "sweetspot",
+       "confidence": "estimated",
+       "differs": false,
+       "disagree": [],
+       "fps": null,
+       "now": 15,
+       "own": true,
+       "source": "profile",
+       "value": 15,
+       "why": "profile"
+      }
+     }
+    }
+   },
+   "state": {
+    "actions": [],
+    "code": "apply_pending",
+    "install": "pending",
+    "lines": [
+     {
+      "code": "applied",
+      "parts": [
+       "graphics"
+      ]
+     },
+     {
+      "code": "waiting",
+      "parts": [
+       "power",
+       "fps_limit"
+      ],
+      "when": "open"
+     },
+     {
+      "at": {
+       "fps": 60,
+       "measured": false,
+       "watts": 15
+      },
+      "code": "first",
+      "fps": 60,
+      "from": "no_device",
+      "watts": 15
+     }
+    ],
+    "summary": {
+     "can_change": [
+      "graphics",
+      "power",
+      "fps_limit"
+     ],
+     "can_measure": [
+      "fps",
+      "stability",
+      "apu_w",
+      "battery",
+      "gpu"
+     ],
+     "later": [],
+     "unknown_measure": false
+    },
+    "tone": "info"
+   }
+  },
+  "fps_cap": {
+   "available": true,
+   "value": 60
+  },
+  "fps_target": null,
+  "gfx_gave_up": false,
+  "gfx_manual": false,
+  "gfx_pending": null,
+  "gfx_stale": false,
+  "goal": "equilibrado",
+  "live": null,
+  "native": {
+   "available": true,
+   "backend": "steamos-manager",
+   "current": 15,
+   "held": null,
+   "max": 35,
+   "min": 7,
+   "panel": false,
+   "running": false,
+   "waiting": true,
+   "watts": 15
+  },
+  "presets": {
+   "bateria": {
+    "tdp_w": 12
+   },
+   "calidad": {
+    "tdp_w": 22
+   },
+   "equilibrado": {
+    "tdp_w": 15
+   },
+   "rendimiento": {
+    "tdp_w": 25
+   }
+  },
+  "running": false,
+  "sessions": {}
+ }
+}
