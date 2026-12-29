@@ -94,9 +94,9 @@ The "Optimize" tab opens with a summary of four lines:
 - **Why**: what that's based on. If your sessions don't prove anything yet, it says so instead of guessing.
 
 **What counts as evidence.** Having the settings in place doesn't show that the game runs well; your sessions do. SweetSpot only
-calls a goal met when two sessions played the same way agree: same version of the game, graphics, limits, screen and charger. One good session
-isn't enough. Play 10 minutes or more each time, and if you change something in between, that's another way of playing. With frame
-generation on, the FPS can't be told, so nothing is proven.
+calls a goal met when the last two sessions played the same way agree: the same priority and FPS target, version of the game, graphics, resolution, limits,
+console, screen and charger. One good session isn't enough. Play 10 minutes or more each time, and if you change any of that in between, it starts
+again. With frame generation on, or if the resolution can't be read, nothing is proven.
 
 "See the data" opens the detail:
 
@@ -119,7 +119,7 @@ page; the label shows only "SweetSpot" while there's nothing to say about that g
 | **Not optimized yet** | There's something to apply, or the game has to be opened once first |
 | **Improvement available** | Your sessions suggest a change |
 | **Application pending** | You accepted it. It's written when the game opens or closes, or when Steam confirms it |
-| **Goal not reached** | It's in place, and two of your sessions fall short |
+| **Goal not reached** | Your last two sessions, with the game set up as now, fall short |
 | **Incomplete** | Part of it couldn't be applied; the game's panel says which |
 | **Measure only**, **Measuring to be known** | SweetSpot can't change anything there; at most it measures |
 | **Analysing** | Something still has to be looked at |
@@ -154,7 +154,8 @@ What to bear in mind when reading it:
 - It covers up to 1000 games and your last 1000 sessions. With fewer than 5 sessions it gives no middle value, only how many there are.
 - It counts and summarises; it doesn't find the cause of a problem or change anything. "In doubt, not used" and "Unknown data, or left aside" are
   what it couldn't count on, not faults.
-- If a non-Steam shortcut has just started opening another game, open that game's panel first: until then its data may be counted as the earlier game's.
+- If a non-Steam shortcut has just started opening another game, open that game's panel first: until then the
+  diagnosis may still count the earlier game's data for it.
 
 ## Screenshots
 

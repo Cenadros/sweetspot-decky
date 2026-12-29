@@ -95,9 +95,9 @@ La pestaña «Optimizar» empieza con un resumen de cuatro líneas:
 - **Por qué**: en qué se basa. Si tus partidas aún no demuestran nada, lo dice en vez de suponerlo.
 
 **Qué cuenta como prueba.** Tener los ajustes puestos no demuestra que el juego vaya bien; lo demuestran tus partidas. SweetSpot solo
-da un objetivo por cumplido cuando dos partidas jugadas igual coinciden: misma versión del juego, gráficos, límites, pantalla y cargador. Una sola
-partida buena no basta. Juega 10 minutos o más cada vez; si cambias algo entre una y otra, ya es otra forma de jugar. Con la
-generación de fotogramas activada no se pueden saber los FPS, así que no se comprueba nada.
+da un objetivo por cumplido cuando coinciden las dos últimas partidas jugadas igual: con la misma prioridad y objetivo de FPS, versión del juego,
+gráficos, resolución, límites, consola, pantalla y cargador. Una sola partida buena no basta. Juega 10 minutos o más cada vez; si cambias algo de eso
+entre una y otra, se empieza de nuevo. Con la generación de fotogramas activada, o si no se puede leer la resolución, no se comprueba nada.
 
 «Ver los datos» abre el detalle:
 
@@ -120,7 +120,7 @@ biblioteca; la etiqueta pone solo «SweetSpot» mientras no hay nada que decir d
 | **Sin optimizar** | Hay algo que aplicar, o antes hay que abrir el juego una vez |
 | **Mejora disponible** | Tus partidas sugieren un cambio |
 | **Aplicación pendiente** | Lo aceptaste. Se escribe al abrir o cerrar el juego, o cuando Steam lo confirma |
-| **Objetivo no alcanzado** | Está puesto, y dos de tus partidas se quedan cortas |
+| **Objetivo no alcanzado** | Tus dos últimas partidas, con el juego configurado como ahora, se quedan cortas |
 | **Aplicación incompleta** | Una parte no se pudo aplicar; el panel del juego dice cuál |
 | **Solo medición**, **Pendiente de medir** | SweetSpot no puede cambiar nada ahí; como mucho, mide |
 | **Analizando** | Queda algo por mirar |
@@ -156,8 +156,8 @@ Qué tener en cuenta al leerlo:
 - Abarca hasta 1000 juegos y tus últimas 1000 partidas. Con menos de 5 partidas no da un valor central, solo cuántas hay.
 - Cuenta y resume; no busca la causa de un problema ni cambia nada. «Con dudas, no se usan» y «Datos desconocidos o apartados» son lo que no
   pudo dar por bueno, no averías.
-- Si un acceso que no es de Steam acaba de pasar a abrir otro juego, abre antes el panel de ese juego: hasta entonces sus datos pueden contarse como del
-  anterior.
+- Si un acceso que no es de Steam acaba de pasar a abrir otro juego, abre antes el panel de ese juego: hasta entonces el
+  diagnóstico puede seguir contando en él los datos del juego anterior.
 
 ## Capturas
 

@@ -136,13 +136,20 @@ def the_figures_are_the_codes():
         eq([str(diagnostics.MAX_ROWS) in text, bool(re.search(rf"(fewer than|menos de) {diagnostics.ENOUGH} ", text))], [True, True], k)
 
 
-def notes(k: str) -> str:
-    return " ".join(x[1:].strip() for x in re.search(r"^> \[!NOTE\]\n((?:>.*\n)+)", TEXT[k], re.M)[1].splitlines())
+def notes(k: str) -> str | None:
+    """The note at the top about what isn't published yet. None: there's nothing to tell apart, and it was taken out."""
+    found = re.search(r"^> \[!NOTE\]\n((?:>.*\n)+)", TEXT[k], re.M)
+    return found and " ".join(x[1:].strip() for x in found[1].splitlines())
 
 
 @test
 def whats_published_is_told_from_whats_here():
-    published = re.search(r"^## \[(\d+\.\d+\.\d+)\]", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), re.M)[1]
+    log = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    published = re.search(r"^## \[(\d+\.\d+\.\d+)\]", log, re.M)[1]
+    waiting = "Optimize opens with a summary" in one_line(log[:re.search(r"^## \[\d", log, re.M).start()])
+    eq([notes(k) is not None for k in TEXT], [waiting, waiting], "the note is there, in both, while the summary isn't published, and not after (docs/RELEASING.md)")
+    if not waiting:
+        return
     for k, page in (("en", "README.md"), ("es", "README.es.md")):
         note = notes(k)
         eq(re.findall(r"\*\*(\d+\.\d+\.\d+)\*\*", note), [published], f"{k}: the note at the top is of another version (docs/RELEASING.md)")
