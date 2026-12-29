@@ -1,7 +1,9 @@
 // Content.reload's load path (src/loads.ts, used as is by src/index.tsx): answers resolved in reverse order never
 // bring back an older state. Run: node --experimental-strip-types tests/frontend/loads.test.ts (CI: frontend job).
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
+import { createRequire } from "node:module";
 import { loadGame, perGame } from "../../src/loads.ts";
+import { Another, readsOf } from "../../src/looks.ts";
 import { reloadOn, gameCard, type GameResearch } from "../../src/research.ts";
 
 let passed = 0, failed = 0;
@@ -155,6 +157,123 @@ await test("the game's own data failing is still a failure: nothing is shown as 
   const f = { game: async () => { throw new Error("no"); }, details: async () => ({}), tools: async () => [], saved: async () => false };
   const r = await loadGame(perGame(), f as any, () => 1, 1, false, () => applied++).then(() => "ok", () => "failed");
   eq([r, applied], ["failed", 0]);
+});
+
+// The rest of the game's data (power, battery, sessions), that's read once get_game's is on screen: the panel's own forgetGame and reloadPdc,
+// run as they're written in src/index.tsx, with a made-up backend whose answers are let go one by one (compiled as in restore.test.ts)
+const ts = createRequire(realpathSync(new URL("../../node_modules/@decky/rollup/package.json", import.meta.url)))("typescript");
+const INDEX = readFileSync(new URL("../../src/index.tsx", import.meta.url), "utf8");
+const [FROM, TO] = ["  const forgetGame = () => {", "  // Only the newest load of the game on screen is shown"];
+if (INDEX.split(FROM).length !== 2 || INDEX.split(TO).length !== 2) throw new Error("the panel's code moved");
+const REST = ts.transpileModule(INDEX.slice(INDEX.indexOf(FROM), INDEX.indexOf(TO)), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
+
+function rest(whose?: string) {
+  let on = 1;
+  const seen: Record<string, any> = {}, told: unknown[] = [], shownWhose = { current: whose };
+  const asked: { id: number; say: string; other: boolean; at: string | null; go: () => void }[] = [];
+  let next = { say: "", other: false, at: null as string | null }; // what the reads of the next load answer, and which of them waits
+  const env: Record<string, unknown> = { shownWhose, Another, readsOf, useRef: (current: unknown) => ({ current }), currentAppId: () => on, strayed: { met: (...a: unknown[]) => told.push(a) } };
+  for (const m of REST.matchAll(/\bset[A-Z]\w*/g)) env[m[0]] = (v: any) => { const k = m[0].slice(3); seen[k] = typeof v === "function" ? v(seen[k]) : v; };
+  let mine: any;
+  const held = (name: string, v: unknown) => { const a = mine; return a.at === name ? new Promise((ok) => (a.go = () => ok(v))) : Promise.resolve(v); };
+  // each load's reads answer with its own word (they're asked in two rounds, so whose they are goes by the word, not by the order)
+  env.pdcTdp = (id: number) => { mine = { id, ...next, go: () => {} }; asked.push(mine); const a = mine; return held("power", { min: 5, of: a.say }).then((x) => { mine = a; return x; }); };
+  env.pdcLaunchTokens = async () => [mine.say];
+  env.pdcMeasured = async (_id: number) => ({ of: mine.say });
+  env.look = async (_id: number, _whose: unknown, name: string) => (mine.other ? { done: false } : { done: true, out: await held(name, { of: mine.say }) });
+  const made = new Function(...Object.keys(env), `${REST}\nreturn { forgetGame, reloadPdc };`)(...Object.values(env));
+  return {
+    seen, told, asked, forget: made.forgetGame as () => void, on: (id: number, w?: string) => { on = id; shownWhose.current = w; },
+    load: (id: number, say: string, at: string | null = null, other = false) => { next = { say, other, at }; return made.reloadPdc(id) as Promise<void>; },
+    shows: () => [seen.PdcLoaded, seen.Pdc?.of, seen.PdcPending?.of, seen.PdcTokens?.[0], seen.Measured?.of, seen.Battery?.of, seen.Ses?.of, seen.Crashes?.of],
+  };
+}
+const all = (id: number, w: string) => [id, w, w, w, w, w, w, w];
+const settle = async () => { for (let i = 0; i < 5; i++) await tick(); };
+const READS = ["power", "tdp_pending_shown", "get_battery", "get_sessions", "get_crashes"]; // whichever of them is the slow one
+
+await test("the rest, one load: all of it is shown", async () => {
+  const p = rest();
+  await p.load(1, "only");
+  eq(p.shows(), all(1, "only"));
+});
+
+await test("the rest, two loads of a game: the older one's answer comes last, and what's shown is the newest's", async () => {
+  for (const at of READS) {
+    const p = rest(), older = p.load(1, "old", at);
+    await settle();
+    await p.load(1, "new");
+    eq(p.shows(), all(1, "new"), at);
+    p.asked[0].go();
+    await older;
+    eq(p.shows(), all(1, "new"), `${at}, and the older one's came`);
+  }
+});
+
+await test("the rest: an older answer isn't shown either while the newest is on its way, and the newest is", async () => {
+  for (const at of READS) {
+    const p = rest(), older = p.load(1, "old", at);
+    await settle();
+    const newest = p.load(1, "new", at);
+    await settle();
+    p.asked[0].go();
+    await older;
+    eq([p.seen.PdcLoaded, p.seen.Battery], [null, undefined], `${at}: nothing's told to the backend from an old look`);
+    p.asked[1].go();
+    await newest;
+    eq(p.shows(), all(1, "new"), at);
+  }
+});
+
+await test("the rest, from a game to another and back: the first visit's never shows, before or after the last one's", async () => {
+  for (const at of READS) for (const early of [true, false]) {
+    const p = rest(), first = p.load(1, "first", at);
+    await settle();
+    p.on(2), p.forget();
+    const between = p.load(2, "other", at);
+    await settle();
+    p.on(1), p.forget();
+    if (early) { // get_game's of the way back hasn't come yet
+      p.asked[0].go();
+      await first;
+      eq([p.seen.PdcLoaded, p.seen.Pdc, p.seen.Battery, p.seen.Ses], [null, null, null, null], `${at}: forgotten, and nothing yet`);
+    }
+    await p.load(1, "back");
+    p.asked[0].go(), p.asked[1].go();
+    await Promise.all([first, between]);
+    eq(p.shows(), all(1, "back"), `${at} ${early}`);
+  }
+});
+
+await test("the rest: another game's is shown as ever once you're on it, whatever was being read of the first", async () => {
+  const p = rest(), first = p.load(1, "first", "get_battery");
+  await settle();
+  p.on(2), p.forget();
+  await p.load(2, "other");
+  p.asked[0].go();
+  await first;
+  eq(p.shows(), all(2, "other"));
+});
+
+await test("the rest, of a shortcut that opens another game: none of it is shown and it's loaded again; and an older load doesn't ask for it", async () => {
+  const p = rest("A");
+  await p.load(1, "x", null, true);
+  eq([p.told, p.seen.PdcLoaded, p.seen.Battery], [[[1, "A"]], null, undefined]);
+  // the other game's data are on screen, under the same id, before the first one's come
+  const q = rest("A"), old = q.load(1, "A's", "power");
+  await settle();
+  q.forget(), q.on(1, "B");
+  await q.load(1, "B's");
+  q.asked[0].go();
+  await old;
+  eq([q.shows(), q.told], [all(1, "B's"), []]);
+  // read as another's, and answered once a newer load is already on screen: there's nothing missing
+  const r = rest("A"), late = r.load(1, "x", "power", true);
+  await settle();
+  await r.load(1, "A's");
+  r.asked[0].go();
+  await late;
+  eq([r.shows(), r.told], [all(1, "A's"), []]);
 });
 
 console.log(`\n${passed}/${passed + failed} passed`);
