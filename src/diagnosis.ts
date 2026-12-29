@@ -7,7 +7,7 @@ export type Said = { k: string; v?: Record<string, string | number> } | string;
 export type Section = { title: string; rows: [Said, Said][] };
 export type View = { sections: Section[]; raw: string[] };
 
-export const SCHEMA = "sweetspot.diagnostics", V = 1;
+export const SCHEMA = "sweetspot.diagnostics", V = 2;
 /** It looks at every game: longer than other reads */
 export const WAIT_MS = 30_000;
 const PIECE = 600; // characters of the document that the pad goes through at each step
