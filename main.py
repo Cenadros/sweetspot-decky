@@ -8147,11 +8147,11 @@ class Plugin:
                     "goal": last.get("goal_key") or last.get("preset"), "eval": ev}
 
         def run(only=None) -> tuple:
-            """({game: its row}, the shortcuts that weren't another game's at any moment of it)"""
+            """({game: its row}, {shortcut: _held from before it was read})"""
             was = {a: _held(a) for a in (_game_ids(_sessions_all()) if only is None else only) if a >= STEAM_SHORTCUT_MIN}  # (before anything of theirs is read)
             every = _sessions_all()
             rows = {a: one(a, every) for a in (_game_ids(every) if only is None else only)}
-            return rows, {a for a in rows if a in was and was[a] == _held(a)}
+            return rows, was
         out, left = {}, None
         for i in range(READ_TRIES):
             for a in left or ():
@@ -8162,12 +8162,12 @@ class Plugin:
                     self._settle_install(a)
                 except Exception as e:  # noqa: BLE001
                     decky.logger.error(f"What belongs to {a}'s program: {e}")
-            rows, same = await asyncio.to_thread(run, left)
+            rows, was = await asyncio.to_thread(run, left)
             out.update(rows)
             left = []
             for a in rows:
                 if a >= STEAM_SHORTCUT_MIN:
-                    if a not in same or _not_its_own(a):
+                    if a not in was or was[a] != _held(a) or _not_its_own(a):  # (both now, with no pause in between: another call may settle it)
                         left.append(a)
                     await asyncio.sleep(0)  # (with many of them, whatever else is waiting goes in between)
             if not left:

@@ -2039,6 +2039,22 @@ def the_label_and_the_list_are_of_one_game():
                 m._game_eval = real
             if how != "list_games":
                 continue
+            thread, moved = asyncio.to_thread, []
+
+            async def and_then(f, *k, **kk):
+                out = await thread(f, *k, **kk)
+                if not moved and isinstance(out, tuple) and a in (out[0] or {}):  # (its row's just been read)
+                    moved.append(a)
+                    opens(bravo)
+                    p._settle_install(a)  # another call saw to it: its data are Bravo's already
+                return out
+            asyncio.to_thread = and_then
+            try:
+                eq([told(a)[1], moved], [["calidad", 33], [a]], "changed, and settled by another call, just after it was read")
+            finally:
+                asyncio.to_thread = thread
+            opens(alfa)
+            eq(told(a), ["equilibrado", ["equilibrado", 41]])
 
             async def busy():  # Alfa's files are being written as the shortcut changes: the list doesn't wait, nor tells one's as the other's
                 async with p.__dict__.setdefault("_file_locks", {}).setdefault(a, asyncio.Lock()):
