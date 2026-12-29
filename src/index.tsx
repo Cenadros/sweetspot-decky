@@ -726,8 +726,9 @@ function Content() {
   const doOptimize = () => oneAtATime(appid, async () => {
     if (fpsDraft !== undefined || unloaded) return; // a new FPS target is being saved, or its data are on their way: what's on screen isn't for it yet
     // the evaluation is of another game, priority or target, or this was pressed on a drawing that isn't there any more: its parts aren't this one's
-    // (another game on screen too: `still` lets what had begun for the one before end, but nothing begins for it)
-    if (evStale || onScreen.appid !== appid || !still(preset, recFps)()) return;
+    // (another game on screen too, or in Steam before the panel notices: `still` lets what had begun for the one before end, but nothing begins for it.
+    // With no game in Steam the panel stays on this one)
+    if (evStale || onScreen.appid !== appid || (currentAppId() ?? appid) !== appid || !still(preset, recFps)()) return;
     setBusy(true);
     const parts = ev?.state.actions.find((a) => a.id === "optimize")?.parts ??
       ([...(info.can_apply_graphics && nChanged > 0 ? ["graphics"] : []), ...(tdpTodo ? ["power"] : []),

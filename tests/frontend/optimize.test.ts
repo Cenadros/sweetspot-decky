@@ -620,7 +620,7 @@ await test("the panel asks for it with what's on screen", () => {
   for (const s of ["graphics: !!info.can_apply_graphics && nChanged > 0, waiting: !!info.can_apply_graphics && !info.running && !!info.gfx_pending,",
     '("graphics_as_asked")(...a), { ok: false, code: "moved_on" }),',
     'const parts = ev?.state.actions.find((a) => a.id === "optimize")?.parts ??',
-    "if (evStale || onScreen.appid !== appid || !still(preset, recFps)()) return;", // (the parts are never another priority's: attempts.test.ts)
+    "if (evStale || onScreen.appid !== appid || (currentAppId() ?? appid) !== appid || !still(preset, recFps)()) return;", // (the parts are never another priority's: attempts.test.ts)
     "if (pdcLoaded === appid && (!quiet || evStale) &&"]) // (while one waits, only what's on screen with no evaluation of its own is asked about)
     eq(src.split(s).length, 2, s);
 });

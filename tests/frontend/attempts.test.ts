@@ -158,7 +158,7 @@ function panel() {
       power: { rec: 15, todo: true }, powerOrder: () => ({ watts: 15, fps: null }), autoTarget: () => null,
       powerDeps: () => ({ write: async (_i: number, w: number) => (orders.push(`watts ${w}`), true), read: async () => ({ watts: 15, fps: null }), sleep: async () => {} }), doFpsCap: async (n: number) => (orders.push(`limit ${n}`), "confirmed"),
       orElse: async (x: Promise<unknown>) => x, onScreen: { get appid() { return s.appid; }, get whose() { return s.whose; }, get preset() { return PRESETS[s.idx]; }, get fps() { return s.target; }, get draft() { return s.draft !== undefined; } },
-      sayRefused: () => toasts.push("refused"), sayResult: () => {}, appName: String, setBusy: (x: boolean) => { s.busy = x; draw(); }, setTdpDraft: nothing, reload: async () => {}, toaster: { toast: () => toasts.push("error") } };
+      currentAppId: () => s.steam, sayRefused: () => toasts.push("refused"), sayResult: () => {}, appName: String, setBusy: (x: boolean) => { s.busy = x; draw(); }, setTdpDraft: nothing, reload: async () => {}, toaster: { toast: () => toasts.push("error") } };
     const { card, mark, doOptimize } = new Function(...Object.keys(env), `${BUTTON}; return { card, mark: tabMarks.perfil, doOptimize };`)(...Object.values(env));
     const all = (n: any, out: any[] = []): any[] => (Array.isArray(n) ? n.forEach((x) => all(x, out)) : n && typeof n === "object" && (out.push(n), all(n.kids, out)), out);
     const nodes = all(card), b = nodes.find((n) => n.type === "button"), text = (n: any) => n?.kids.flat().filter((x: any) => typeof x === "string").join("");
@@ -881,6 +881,39 @@ await test("Optimize pressed on the drawing of a game that isn't on screen any m
     p.s.appid = 222; // (already on its way: `still` lets it end)
     await b.goalKept();
     eq(b.orders.filter((x) => /watts|limit/.test(x)), evaluated ? ["watts 15", "limit 60"] : ["watts 15"], "what had begun is that game's");
+  }
+});
+
+await test("Steam is on another game and the panel hasn't noticed yet: Optimize begins nothing for the one before, and nothing's lost by it", async () => {
+  for (const lang of ["es", "en"] as const) for (const evaluated of [true, false]) for (const first of [true, false]) {
+    const p = panel(), what = `${lang}, evaluated: ${evaluated}, on the drawing ${first ? "of before" : "of now"}`;
+    await p.start();
+    p.s.ev = evaluated ? offering(p.s.ev, "power", "fps_limit") : null;
+    const before = p.button(lang);
+    await p.other();
+    const b = first ? before : p.button(lang);
+    eq([p.s.appid, p.s.steam], [1, 2], what);
+    await b.press();
+    eq([b.orders, p.s.busy, p.toasts], [[], false, []], what);
+    p.s.steam = 1; // back at it before the panel noticed: it can be pressed
+    const again = p.button(lang);
+    await again.press();
+    eq(again.orders, ["set_game_goal equilibrado"], what);
+    p.s.steam = 2; // (what's on its way ends, for its own game)
+    await again.goalKept();
+    eq(again.orders.filter((x) => /watts|limit/.test(x)), evaluated ? ["watts 15", "limit 60"] : ["watts 15"], what);
+  }
+});
+
+await test("Steam shows no game (this one was closed, back at Home): the panel stays on it and Optimize still works", async () => {
+  for (const lang of ["es", "en"] as const) {
+    const p = panel();
+    await p.start();
+    p.s.ev = offering(p.s.ev, "power", "fps_limit");
+    (p.s as { steam: number | null }).steam = null;
+    const b = p.button(lang);
+    await b.press(), await b.goalKept();
+    eq(b.orders.filter((x) => /goal|watts|limit/.test(x)), ["set_game_goal equilibrado", "watts 15", "limit 60"], lang);
   }
 });
 
