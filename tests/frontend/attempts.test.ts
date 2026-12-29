@@ -432,7 +432,8 @@ await test("the panel closes: no time is left running", async () => {
 
 await test("the panel is wired to it", () => { // (what this file's own panel stands for)
   for (const x of ["useEffect(() => tries.see(unanswered.current));", "useEffect(() => tries.stop, []);", "if (tries.is(attempt)) setEv(e);", "if (other || tries.is(attempt)) setEv(g.eval ?? null);",
-    "unanswered.current = onView;", "const late = evStale && tries.late(onView);", "!(info.gfx_pending && !info.running) && !tries.saving() &&", "    const hold = tries.hold();\n", "    tries.game();\n"])
+    "unanswered.current = onView;", "const late = evStale && tries.late(onView);", "!(info.gfx_pending && !info.running) && !tries.saving() &&", "    const hold = tries.hold();\n",
+    "const working = busy || (!!appid && oneAtATime.busy(appid));", "    tries.game();\n"])
     if (index.split(x).length !== 2) throw new Error(`not there, or twice: ${x}`);
 });
 
