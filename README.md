@@ -79,7 +79,7 @@ for the rest it reads the game's own settings file and learns its options on you
 - **Compatibility**: recommended Proton version and launch options, and a warning when a Proton version makes the game crash.
 - **A summary first**: your goal, how the game is doing, what to do next and why. See [Reading the first screen](#reading-the-first-screen).
 - **Your games at a glance**: every game's state in the panel, and a label on each game's page.
-- **A diagnosis on your own screen**: a summary of your games and measurements without their names. See [The diagnosis](#the-diagnosis).
+- **A diagnosis on your own screen**: a summary of your games and measurements without their names, that you can copy if you want. See [The diagnosis](#the-diagnosis).
 - **English and Spanish**, following Steam's language.
 
 ## Reading the first screen
@@ -148,13 +148,21 @@ prepared only when you press it. Like the summary, it still has to be checked on
 What to bear in mind when reading it:
 
 - It has **no game names, paths or accounts**. With very few games or sessions, though, a figure may still say something of one of them, so
-  look before you show your screen to anyone.
-- **It's only a preview**: it isn't kept or sent, and there's no button to take it out of the console.
+  look before you show or paste it.
 - It covers up to 1000 games and your last 1000 sessions. With fewer than 5 sessions it gives no middle value, only how many there are.
 - It counts and summarises; it doesn't find the cause of a problem or change anything. "In doubt, not used" and "Unknown data, or left aside" are
   what it couldn't count on, not faults.
-- If a non-Steam shortcut has just started opening another game, open that game's panel first: until then the
-  diagnosis may still count the earlier game's data for it.
+- **A non-Steam shortcut that may open another game by now is left out**, with its sessions: only how many they were is counted, among the "Unknown data, or
+  left aside". Open that game's panel, and once it's clear whose the data are, the next diagnosis has them.
+
+**Copying it.** Seeing it doesn't copy anything. For that there's a second button, "Copy the diagnosis", at the end of the text:
+
+- It copies exactly the text under "Exact content", and nothing else. It isn't kept in a file or sent: where you paste it is up to you.
+- **It replaces what's in the clipboard**, and SweetSpot can't bring that back.
+- Once copied, other programs can read it, and the desktop may keep a history of what's copied.
+- **It may not work.** If the clipboard can't be used or doesn't allow it, SweetSpot says that it isn't copied. If it can't tell whether it was copied, it says so too:
+  the clipboard may have changed, so check when you paste it.
+- Whether Steam lets SweetSpot use the clipboard still has to be checked on a real handheld.
 
 ## Screenshots
 
@@ -246,7 +254,8 @@ SweetSpot doesn't send your data anywhere. It only looks up:
 - **GitHub releases**, when SweetSpot starts or when you check, to tell you about new versions of SweetSpot. It only reads the
   list of releases; turn it off with "Tell me about new versions" in "Your games".
 
-[The diagnosis](#the-diagnosis) is prepared on the console and stays on your screen: SweetSpot doesn't keep or send it.
+[The diagnosis](#the-diagnosis) is prepared on the console and shown on your screen: SweetSpot doesn't keep or send it. It only leaves that screen if you
+press "Copy the diagnosis": then it's in the console's clipboard, where other programs may read it.
 
 Where each game stores its settings comes from an index of the [Ludusavi manifest](https://github.com/mtkennerly/ludusavi-manifest)
 (MIT licence) bundled in the package when it is built: SweetSpot doesn't download it. Without it SweetSpot still

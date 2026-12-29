@@ -80,7 +80,7 @@ lee el archivo de ajustes del propio juego y aprende sus opciones en tu consola.
   el juego se cierre.
 - **Primero, un resumen**: tu objetivo, cómo va el juego, qué hacer ahora y por qué. Ver [Cómo leer la primera pantalla](#cómo-leer-la-primera-pantalla).
 - **Tus juegos de un vistazo**: el estado de cada juego en el panel y una etiqueta en la ficha de cada uno.
-- **Un diagnóstico en tu propia pantalla**: un resumen de tus juegos y mediciones, sin sus nombres. Ver [El diagnóstico](#el-diagnóstico).
+- **Un diagnóstico en tu propia pantalla**: un resumen de tus juegos y mediciones, sin sus nombres, que puedes copiar si quieres. Ver [El diagnóstico](#el-diagnóstico).
 - **En español e inglés**, según el idioma de Steam.
 
 ## Cómo leer la primera pantalla
@@ -150,13 +150,21 @@ SweetSpot. Solo se prepara cuando lo pulsas. Como el resumen, falta comprobarlo 
 Qué tener en cuenta al leerlo:
 
 - **No lleva nombres de juegos, rutas ni cuentas**. Aun así, con muy pocos juegos o partidas una cifra puede decir algo de uno de ellos: míralo
-  antes de enseñarle la pantalla a alguien.
-- **Es solo una vista previa**: no se guarda ni se envía, y no hay ningún botón para sacarlo de la consola.
+  antes de enseñarlo o pegarlo.
 - Abarca hasta 1000 juegos y tus últimas 1000 partidas. Con menos de 5 partidas no da un valor central, solo cuántas hay.
 - Cuenta y resume; no busca la causa de un problema ni cambia nada. «Con dudas, no se usan» y «Datos desconocidos o apartados» son lo que no
   pudo dar por bueno, no averías.
-- Si un acceso que no es de Steam acaba de pasar a abrir otro juego, abre antes el panel de ese juego: hasta entonces el
-  diagnóstico puede seguir contando en él los datos del juego anterior.
+- **Un acceso que no es de Steam y que ahora puede abrir otro juego se deja fuera**, con sus partidas: solo se cuenta cuántas eran, entre los «Datos
+  desconocidos o apartados». Abre el panel de ese juego y, cuando esté claro de quién son los datos, el siguiente diagnóstico los incluirá.
+
+**Copiarlo.** Verlo no copia nada. Para eso hay un segundo botón, «Copiar diagnóstico», al final del texto:
+
+- Copia exactamente el texto de «Contenido exacto» y nada más. No se guarda en un archivo ni se envía: tú decides dónde pegarlo.
+- **Sustituye lo que haya en el portapapeles**, y SweetSpot no puede recuperarlo.
+- Una vez copiado, otros programas pueden leerlo, y el escritorio puede guardar un historial de lo copiado.
+- **Puede que no funcione.** Si el portapapeles no se puede usar o no lo permite, SweetSpot dice que no se ha copiado. Si no sabe si se ha copiado, también lo
+  dice: puede que el portapapeles haya cambiado, así que compruébalo al pegar.
+- Falta comprobar en una consola real si Steam deja que SweetSpot use el portapapeles.
 
 ## Capturas
 
@@ -249,7 +257,8 @@ SweetSpot no envía datos tuyos a ningún sitio. Solo consulta:
 - las **versiones de GitHub**, al arrancar SweetSpot o cuando lo compruebas, para avisarte de versiones nuevas de SweetSpot. Solo
   lee la lista de versiones; puedes apagarlo con «Avisar de versiones nuevas» en «Tus juegos».
 
-[El diagnóstico](#el-diagnóstico) se prepara en la consola y se queda en tu pantalla: SweetSpot no lo guarda ni lo envía.
+[El diagnóstico](#el-diagnóstico) se prepara en la consola y se muestra en tu pantalla: SweetSpot no lo guarda ni lo envía. Solo sale de esa pantalla si
+pulsas «Copiar diagnóstico»: entonces queda en el portapapeles de la consola, donde otros programas pueden leerlo.
 
 Dónde guarda cada juego sus ajustes sale de un índice del [manifiesto de Ludusavi](https://github.com/mtkennerly/ludusavi-manifest)
 (licencia MIT) que se incluye en el paquete al crearlo: SweetSpot no lo descarga. Sin él SweetSpot sigue funcionando

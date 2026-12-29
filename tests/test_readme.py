@@ -13,7 +13,7 @@ TEXT = {"en": (ROOT / "README.md").read_text(encoding="utf-8"), "es": (ROOT / "R
 SAYS = {k: {m[1]: json.loads(m[2]) for m in re.finditer(r'^\s*"([^"]+)":\s*("(?:[^"\\]|\\.)*"),?\s*$', (ROOT / f"src/i18n/{k}.ts").read_text(encoding="utf-8"), re.M)} for k in TEXT}
 QUOTES = {"en": ('"', '"'), "es": ("«", "»")}
 # the sections this checks word by word, by their place among the "##" ones
-FIRST, GAMES, SHORTCUTS, DIAGNOSIS = 2, 3, 4, 5
+FEATURES, FIRST, GAMES, SHORTCUTS, DIAGNOSIS = 1, 2, 3, 4, 5
 TESTS: list = []
 
 
@@ -162,6 +162,62 @@ def nothings_promised_of_the_diagnosis():
     for k in TEXT:
         text = one_line(sections(k)[DIAGNOSIS])
         assert not re.search(r"export|\bsoon\b|pronto|próxim|upcoming|futur|will be able|podrás", text, re.I), k
+
+
+# What the panel says or does of the diagnosis: what shows that it does, and the words that each README tells it with. Both, or neither
+COPY = "the copy button"
+FACTS = {
+    COPY: ("diag.copy", {"en": "", "es": ""}, {"en": "a second button, \"{copy}\"", "es": "un segundo botón, «{copy}»"}),
+    "it replaces the clipboard's": ("diag.copy.idle", {"en": "replaces what's in the clipboard", "es": "sustituye lo que haya en el portapapeles"},
+                                    {"en": "replaces what's in the clipboard", "es": "sustituye lo que haya en el portapapeles"}),
+    "there may be no clipboard": ("diag.copy.missing", {"en": "can't be used", "es": "no se puede usar"}, {"en": "clipboard can't be used", "es": "portapapeles no se puede usar"}),
+    "it may be denied": ("diag.copy.denied", {"en": "didn't allow it", "es": "no lo ha permitido"}, {"en": "doesn't allow it", "es": "no lo permite"}),
+    "it may not be known": ("diag.copy.unsure", {"en": "can't be told whether it was copied", "es": "no se sabe si se ha copiado"},
+                            {"en": "can't tell whether it was copied", "es": "no sabe si se ha copiado"}),
+    "neither kept nor sent": ("diag.lead", {"en": "isn't kept nor sent", "es": "no se guarda ni se envía"}, {"en": "isn't kept in a file or sent", "es": "no se guarda en un archivo ni se envía"}),
+}
+
+
+def privacy(k: str) -> str:
+    return one_line(next(x for x in sections(k) if x.startswith({"en": "Privacy", "es": "Privacidad"}[k])))
+
+
+@test
+def the_diagnosis_is_told_as_the_panel_has_it():
+    """If the panel starts or stops doing any of it, both READMEs have to say so, in the diagnosis' own section and in Privacy."""
+    ui = (ROOT / "src/diagnosisui.tsx").read_text(encoding="utf-8")
+    copies = "clipboard" in ui
+    for k in TEXT:
+        says, text = SAYS[k], one_line(sections(k)[DIAGNOSIS]).lower()
+        eq("diag.copy" in says, copies, f"{k}: the button and its words")
+        for fact, (key, shown, told) in FACTS.items():
+            there = key in says and shown[k] in says[key].lower()
+            eq(told[k].format(copy=says.get("diag.copy", "")).lower() in text, there, f"{k}, the diagnosis: {fact}")
+        for where, words in (("Privacy", privacy(k)), ("Features", one_line(sections(k)[FEATURES]))):
+            eq(bool(re.search(r"cop(?:y the diagnosis|y if you want)|copiar (?:diagnóstico|si quieres)", words, re.I)), copies, f"{k}, {where}: that it can be copied")
+        eq(bool(re.search("clipboard|portapapeles", privacy(k))), copies, f"{k}, Privacy: where it's left")
+        if copies:
+            for where, words in (("the diagnosis", text), ("Privacy", privacy(k).lower())):
+                assert not (no := re.search(r"no button|ningún botón|stays on your screen|se queda en tu pantalla|only a preview|solo una vista previa", words)), f"{k}, {where}: {no[0]!r}, and it can be copied"
+
+
+@test
+def the_outcomes_of_a_copy_are_these():
+    """One more, and it has to be told in both READMEs."""
+    kinds = set(re.findall(r'"(\w+)"', re.search(r"export type Copy = ([^;]+);", (ROOT / "src/diagnosis.ts").read_text(encoding="utf-8"))[1]))
+    # (refused: a damaged one, that the backend doesn't give)
+    eq(kinds, {"idle", "copying", "copied", "missing", "denied", "unsure", "refused"})
+
+
+@test
+def whose_a_shortcuts_data_are():
+    """What may be another game's is left out, or it's counted: whichever the diagnosis does is what's told."""
+    out = "unsure_owner" in diagnostics.LEFT
+    for k, words, before in (("en", "may open another game by now is left out", "may still count the earlier game's data"),
+                             ("es", "ahora puede abrir otro juego se deja fuera", "puede seguir contando en él los datos del juego anterior")):
+        text = one_line(sections(k)[DIAGNOSIS]).replace("*", "")
+        eq([words in text, before in text], [out, not out], k)
+        assert not out or SAYS[k]["diag.left"].lower() in text.lower(), k
 
 
 def main():
