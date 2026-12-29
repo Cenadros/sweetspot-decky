@@ -22,6 +22,8 @@ as the release notes; the plugin shows the one in the player's language.
 
 - **Stable release**: rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` and add a new empty `## [Unreleased]`
   above it. If there were betas of this version, delete their sections: the stable notes already list everything.
+  In both READMEs, take out the note at the top once the summary it speaks of is published. What their sections say is
+  still to be checked on a real handheld stays till it has been. `tests/test_readme.py` fails while the note is there and the changelog's Unreleased no longer has the summary, or the other way round.
 - **Pre-release**: add `## [X.Y.Z-beta.N] - YYYY-MM-DD` with a copy of the Unreleased notes, and leave
   `## [Unreleased]` as it is, so the stable release still has all the notes.
 

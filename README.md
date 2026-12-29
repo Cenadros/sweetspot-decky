@@ -25,6 +25,12 @@ for the rest it reads the game's own settings file and learns its options on you
 
 **It never changes anything on its own.** Everything is a suggestion until you press "Optimize", and you can always go back.
 
+> [!NOTE]
+> This page describes the code in `main`, which is ahead of what you can install. The latest published version is **0.1.6**: it
+> has neither the summary nor the diagnosis explained below, and it differs in other things, privacy included. For that version, read
+> [its own page](https://github.com/Cenadros/sweetspot-decky/blob/v0.1.6/README.md); what has changed since is under *Unreleased* in the
+> [changelog](CHANGELOG.md).
+
 > [!WARNING]
 > SweetSpot asks Decky to run as **root**, only so it can set the power limit on ASUS handhelds when SteamOS can't.
 > Right after starting, the whole plugin drops back to your normal user except for a minimal helper that can only
@@ -33,6 +39,10 @@ for the rest it reads the game's own settings file and learns its options on you
 ## Contents
 
 - [Features](#features)
+- [Reading the first screen](#reading-the-first-screen)
+- [Your games and the label on their page](#your-games-and-the-label-on-their-page)
+- [Non-Steam games](#non-steam-games)
+- [The diagnosis](#the-diagnosis)
 - [Screenshots](#screenshots)
 - [Supported handhelds](#supported-handhelds)
 - [Installation](#installation)
@@ -54,7 +64,8 @@ for the rest it reads the game's own settings file and learns its options on you
   on one game, and its proposal goes through the same checks and the same "Optimize" as any other. SweetSpot works
   fully without it, without Claude and without internet. See [Privacy](#privacy).
 - **Priority and FPS target, per game**: Battery (fewest watts), Balanced (good image, moderate use) or Quality (best
-  image), with Automatic FPS (40 for Battery, 60 for the others) or any target from 20 up to the screen's refresh rate.
+  image), with Automatic FPS (40 for Battery and 60 for the others, or 30 and 40 on screens under 90 Hz; some games
+  start from a figure of their own) or any target from 20 up to the screen's refresh rate.
 - **Power and FPS limits** saved in Steam's own per-game performance settings. On the Steam Deck the screen's refresh
   rate follows the FPS (25 FPS → 50 Hz) so motion stays smooth.
 - **Learns from your sessions**: after two similar sessions it suggests one small change, such as lowering a
@@ -66,10 +77,96 @@ for the rest it reads the game's own settings file and learns its options on you
   also compare two power limits in the same scene: SweetSpot lowers the game's limit for one session only and checks
   yours is back afterwards.
 - **Compatibility**: recommended Proton version and launch options, and a warning when a Proton version makes the game crash.
+- **A summary first**: your goal, how the game is doing, what to do next and why. See [Reading the first screen](#reading-the-first-screen).
 - **Your games at a glance**: every game's state in the panel, and a label on each game's page.
+- **A diagnosis on your own screen**: a summary of your games and measurements without their names, that you can copy if you want. See [The diagnosis](#the-diagnosis).
 - **English and Spanish**, following Steam's language.
 
+## Reading the first screen
+
+The "Optimize" tab opens with a summary of four lines. It has been tried with made-up games only: it still has to be checked on a real handheld.
+
+- **Goal**: the priority and the FPS you're after. "(automatic)" means that SweetSpot picks the FPS; without it, the number is yours.
+- **State**: how the game stands against that goal. The words are in the table [below](#your-games-and-the-label-on-their-page).
+- **Next**: the one thing worth doing now. It names a button further down, asks you to play, or says there's nothing to do. It never
+  presses anything for you.
+- **Why**: what that's based on. If your sessions don't prove anything yet, it says so instead of guessing.
+
+**What counts as evidence.** Having the settings in place doesn't show that the game runs well; your sessions do. SweetSpot only
+calls a goal met when the last two sessions played the same way agree: the same priority and FPS target, version of the game, graphics, resolution, limits,
+console, screen and charger. One good session isn't enough. Play 10 minutes or more each time, and if you change any of that in between, it starts
+again. With frame generation on, or if the resolution can't be read, nothing is proven.
+
+"See the data" opens the detail:
+
+- **Measured** and **The last one**: the FPS of up to your last two sessions that count, and when the last one was.
+- **Source**: whether those sessions were played with the game set up as it is now, or that isn't known.
+- **Recommended power**: how sure those watts are. "Proven in your sessions" is the strongest. "Learned from your sessions" comes from how you play;
+  "from the game's profile, not checked here" and "an estimate" are starting points, not results.
+- What SweetSpot doesn't change in that game, and what you set by hand.
+
+## Your games and the label on their page
+
+With no game selected, the panel shows "Your games". Each game has the same state there, in its panel and in the label on its library
+page; the label shows only "SweetSpot" while there's nothing to say about that game.
+
+| State | What it means for you |
+|---|---|
+| **Optimized** | All that SweetSpot can set is in place, and two of your sessions show that it holds the goal |
+| **Applied · not checked** | It's in place. Your sessions don't prove it yet: play |
+| **Already configured** | The game already had the recommended values. How it runs isn't proven either |
+| **Not optimized yet** | There's something to apply, or the game has to be opened once first |
+| **Improvement available** | Your sessions suggest a change |
+| **Application pending** | You accepted it. It's written when the game opens or closes, or when Steam confirms it |
+| **Goal not reached** | Your last two sessions, with the game set up as now, fall short |
+| **Incomplete** | Part of it couldn't be applied; the game's panel says which |
+| **Measure only**, **Measuring to be known** | SweetSpot can't change anything there; at most it measures |
+| **Analysing** | Something still has to be looked at |
+| **No functions available** | It can neither change nor measure anything in that game |
+| **Not checked** | SweetSpot can't tell its state right now. Open the game's panel |
+
+The four figures above the list are a guide, not a total: "optimized", "Need attention" (goal not reached or incomplete), "to optimize"
+(improvements too) and "Not checked" (in place but unproven, or unknown). A game that's waiting, for instance, is in none of them.
+
+## Non-Steam games
+
+Shortcuts you added to Steam work too, with less:
+
+- **Graphics and measuring**, as in any other game, if SweetSpot finds its settings file and your handheld reports the figures.
+- **FPS limit**: not available. Steam has no per-game settings for them that SweetSpot can write.
+- **Power limit**: only if the Panel de Control plugin sets it, or SweetSpot's helper on some ASUS
+  handhelds. Not through Steam.
+- **If you change what a shortcut opens**, SweetSpot treats it as another game: what it knew of the one before isn't shown as the new one's. While it
+  can't tell which game it is, it stays in the list as "Not checked" and nothing else is said of it.
+
+## The diagnosis
+
+"See the diagnosis", at the end of "Your games", shows on your screen what SweetSpot knows as a whole: its version, the console's model, how many games
+are in each state, what can be set and measured, and the middle values of your sessions. "Exact content" is the same, as SweetSpot reads it. It's
+prepared only when you press it. Like the summary, it still has to be checked on a real handheld.
+
+What to bear in mind when reading it:
+
+- It has **no game names, paths or accounts**. With very few games or sessions, though, a figure may still say something of one of them, so
+  look before you show or paste it.
+- It covers up to 1000 games and your last 1000 sessions. With fewer than 5 sessions it gives no middle value, only how many there are.
+- It counts and summarises; it doesn't find the cause of a problem or change anything. "In doubt, not used" and "Unknown data, or left aside" are
+  what it couldn't count on, not faults.
+- **A non-Steam shortcut that may open another game by now is left out**, with its sessions: only how many they were is counted, among the "Unknown data, or
+  left aside". Open that game's panel, and once it's clear whose the data are, the next diagnosis counts it again, with its own data.
+
+**Copying it.** Seeing it doesn't copy anything. For that there's a second button, "Copy the diagnosis", at the end of the text:
+
+- It copies exactly the text under "Exact content", and nothing else. It isn't kept in a file or sent: where you paste it is up to you.
+- **It replaces what's in the clipboard**, and SweetSpot can't bring that back.
+- Once copied, other programs can read it, and the desktop may keep a history of what's copied.
+- **It may not work.** If the clipboard can't be used or doesn't allow it, SweetSpot says that it isn't copied. If it can't tell whether it was copied, it says so too:
+  the clipboard may have changed, so check when you paste it.
+- Whether Steam lets SweetSpot use the clipboard still has to be checked on a real handheld.
+
 ## Screenshots
+
+These are from before the summary, so the "Optimize" tab doesn't show it yet.
 
 <table>
   <tr>
@@ -156,6 +253,9 @@ SweetSpot doesn't send your data anywhere. It only looks up:
 - **ProtonDB** (`protondb.com`), for each game's compatibility rating;
 - **GitHub releases**, when SweetSpot starts or when you check, to tell you about new versions of SweetSpot. It only reads the
   list of releases; turn it off with "Tell me about new versions" in "Your games".
+
+[The diagnosis](#the-diagnosis) is prepared on the console and shown on your screen: SweetSpot doesn't keep or send it. It only leaves that screen if you
+press "Copy the diagnosis": then it's in the console's clipboard, where other programs may read it.
 
 Where each game stores its settings comes from an index of the [Ludusavi manifest](https://github.com/mtkennerly/ludusavi-manifest)
 (MIT licence) bundled in the package when it is built: SweetSpot doesn't download it. Without it SweetSpot still
