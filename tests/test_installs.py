@@ -1417,17 +1417,20 @@ def many_reading_at_once():
                     both.wait()
                 return tuple.__ne__(self, other)
 
-        def notes(_):
-            i._noted(Read(("one", "read")))
-            return i._seen[1]
-        i._seen = (None, object())
-        with concurrent.futures.ThreadPoolExecutor(2) as pool:
-            one, two = pool.map(notes, range(2))
-        eq(one is two, True, "one mark for what both read")
+        i._seen, marks = (None, object()), []
+        i.object = lambda: marks.append(object()) or marks[-1]  # (each mark that's made)
+        try:
+            with concurrent.futures.ThreadPoolExecutor(2) as pool:
+                list(pool.map(lambda _: i._noted(Read(("one", "read"))), range(2)))
+        finally:
+            del i.object
+        eq([len(marks), i._seen[1] is marks[0]], [1, True], "one mark for what both read")
         done, mixed = threading.Event(), []
 
         def reads(_):
-            for _ in range(150):
+            for n in range(20000):
+                if n >= 150 and mixed:  # (till it has changed while somebody read it)
+                    break
                 was = i.written(STEAM)
                 got = [(i.shortcuts(STEAM).get(a) or {}).get("exe") for _ in range(4)]
                 if len(set(got)) > 1:
