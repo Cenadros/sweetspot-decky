@@ -853,7 +853,6 @@ function Content() {
       if (o.refused() !== null) sayRefused(o);
       else if (bad.length) sayResult(bad, appName(appid)); // what works shows by itself in the card
     } finally {
-      tries.begin(); // (its time is its answer's: applying it may have taken longer)
       setBusy(false);
       try {
         await reload(appid);
