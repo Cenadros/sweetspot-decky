@@ -1966,6 +1966,60 @@ def the_panel_opened_after_changing_a_shortcut_in_play():
 
 
 @test
+def the_label_and_the_list_are_of_one_game():
+    """The shortcut is made to open Bravo while SweetSpot looks at Alfa for the game's page or for the list: Alfa's state is never told as Bravo's."""
+    p, real = m.Plugin(), m._game_eval
+    for n, how in enumerate(("game_status", "list_games")):
+        for times in (0, 1, 99):  # (99: it won't stay the same one)
+            a, other = 3100015250 + 10 * n + min(times, 2), 3100015280 + 10 * n + min(times, 2)
+            put(user(a) / "AppData/Local/Atajo/settings.ini")
+            alfa, bravo, fixed = (put(HOME / f"Juegos/{how}{times}/{x}.exe", PE) for x in ("alfa", "bravo", "fijo"))
+
+            def opens(exe, a=a, other=other, fixed=fixed):
+                shortcuts([(a, "Atajo", exe), (other, "Otro", fixed)])
+
+            def told(x):
+                r = run(p.game_status(x)) if how == "game_status" else next((g for g in run(p.list_games()) if g["appid"] == x), None)
+                return r and [r["gfx_optimized"], r["eval"] and [r["eval"]["goal"], r["eval"]["perf"]["target"]]]
+            opens(alfa)
+            look(a)
+            assert run(p.apply_graphics(a, "equilibrado"))["ok"]
+            run(p.set_game_goal(a, "equilibrado"))
+            run(p.set_fps_target(a, 41))
+            opens(bravo)
+            look(a)
+            run(p.set_game_goal(a, "calidad"))
+            run(p.set_fps_target(a, 33))
+            opens(alfa)
+            look(a)
+            look(other)
+            run(p.set_game_goal(other, "bateria"))
+            run(p.set_fps_target(other, 44))
+            eq(told(a), ["equilibrado", ["equilibrado", 41]], (how, times))
+            left = [times]
+
+            def slow(x, *k, **kk):
+                out = real(x, *k, **kk)
+                if x == a and left[0]:
+                    left[0] -= 1
+                    opens(bravo if left[0] % 2 == 0 else alfa)
+                return out
+            m._game_eval = slow
+            try:
+                got = told(a)
+            finally:
+                m._game_eval = real
+            if times == 1:
+                eq([got[1], told(a)], [["calidad", 33], got], (how, "Bravo's own"))
+            elif times:
+                assert got in (None, [None, None]), (how, got)
+                assert left[0] >= 99 - m.READ_TRIES - 1, "nor is it looked at for ever"
+            else:
+                eq(got, ["equilibrado", ["equilibrado", 41]], (how, "nothing changed"))
+            eq(told(other)[1], ["bateria", 44], (how, "the other shortcut's is its own all along"))
+
+
+@test
 def data_from_before_is_tied_to_its_program_at_start():
     """An earlier version noted no owner, and the panel isn't opened before the shortcut changes."""
     a, p = 3100015300, m.Plugin()

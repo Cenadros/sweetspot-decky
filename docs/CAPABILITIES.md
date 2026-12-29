@@ -364,7 +364,11 @@ the precedence table resolves to the higher one. The known defects `can_apply_me
   ("2 sessions measured at this priority and 40 FPS"), not "with this configuration": the rest of the context is
   block 03's.
 - Without the backend's answer (it failed), the panel, the list and the library label fall back to the old reading
-  but never say "Optimized": at most "Applied · not checked".
+  but never say "Optimized": at most "Applied · not checked". Nor does the list's counter have it: it's among the ones not checked, with the games
+  that say so.
+- The label on a game's page and the list are of one game: a shortcut that becomes another one while it's read is read again (as `get_game` is), and
+  if it won't stay the same nothing's told of it. The label drops an older answer that comes late and what was said of the game before, and the FPS
+  next to "Optimized" are the ones it was judged at.
 - An incomplete application lives in its own file (`applied/<appid>.op.json`), outside the game's records, so a
   failed write still leaves those exactly as they were (block 00B). `apply_graphics` sets and clears the graphics
   part; `record_apply` the power and FPS parts the panel applies; a Restore clears it.

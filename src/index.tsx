@@ -2010,7 +2010,7 @@ function GameList() {
           line: [goalName(e.goal), stateLines(e)[0] ?? ""].filter(Boolean).join(" · ") };
       }
       // Never looked at in the panel: only the graphics are known, so it isn't called optimized (power and FPS unchecked)
-      const st = p?.state ?? "unchecked";
+      const st = p?.state === "optimized" ? "applied" : p?.state ?? "unchecked"; // (nor is it counted as optimized: nobody says it holds its target)
       const goal = goalName(p?.goal ?? x.gfx_optimized ?? x.goal);
       const line =
         st === "learning"
@@ -2021,7 +2021,7 @@ function GameList() {
           ? x.gfx_optimized
             ? t("list.gfxOnly", { goal: goalName(x.gfx_optimized) })
             : t("list.open")
-          : st === "optimized"
+          : st === "applied"
           ? [goal, p?.fps ? `${p.fps} FPS${p.auto ? " auto" : ""}` : "", p && p.total > p.known ? t("list.known", { k: p.known, t: p.total }) : ""].filter(Boolean).join(" · ")
           : [goal, p ? t(p.todo === 1 ? "v8.line.todo.one" : "v8.line.todo.other", { n: p.todo }) : t("list.open")]
               .filter(Boolean)
@@ -2052,7 +2052,7 @@ function GameList() {
             <Stat k={t("list.optimized")} v={String(count("optimized"))} />
             <Stat k={t("list.attention")} v={String(count("incomplete", "goal_missed"))} />
             <Stat k={t("list.notOptimized")} v={String(count("not_optimized", "improve"))} />
-            <Stat k={t("list.notChecked")} v={String(count("applied", "configured"))} />
+            <Stat k={t("list.notChecked")} v={String(count("applied", "configured", "unchecked"))} />
           </div>
           <div className="aa-note">{t("list.hint")}</div>
           <Focusable className="aa-card aa-pane" flow-children="column">
@@ -2086,14 +2086,14 @@ const TONE: Record<string, Tone> = {
   to_learn: "info",
   learning: "info",
   unchecked: "muted",
-  optimized: "info", // a list from before U1, without the backend's answer: never green without evidence
+  applied: "info", // without the backend's answer: never green without evidence
 };
 const STATE_KEY: Record<string, string> = {
   not_optimized: "v8.state.notOptimized",
   improve: "v8.state.improve",
   to_learn: "v8.state.toLearn",
   learning: "v8.state.learning",
-  optimized: "caps.state.applied",
+  applied: "caps.state.applied",
   unchecked: "list.unchecked",
 };
 
@@ -3021,7 +3021,8 @@ function onAllyEvent(kind: string, appid: number, detail: string) {
     else if (d.kind === "status") {
       void (async () => {
         let w: number | null = d.watts ?? null;
-        if (w == null) w = await pdcTdp(appid).then((p) => (p?.own ? p.watts : null)).catch(() => null);
+        // (without them if Power Control takes long: it's the notice of the game that has just opened)
+        if (w == null) w = await Promise.race([pdcTdp(appid).then((p) => (p?.own ? p.watts : null)).catch(() => null), new Promise<null>((ok) => setTimeout(() => ok(null), 2000))]);
         const goal = d.preset ? PRESET_LABEL[d.preset as PresetKey] ?? d.preset : null;
         const parts = [d.fps ? `${d.fps} FPS` : null, w ? `${w} W` : null].filter(Boolean).join(" · ");
         // the backend's state, the same as the panel's; without it, never "optimized"
@@ -3246,13 +3247,20 @@ function openAllyTab() {
 // ------------------------------------------------- button on the game page
 
 function LibraryButton({ appid }: { appid: number }) {
-  const [st, setSt] = useState<Awaited<ReturnType<typeof gameStatus>> | null>(null);
+  const [got, setGot] = useState<{ appid: number; r: Awaited<ReturnType<typeof gameStatus>> } | null>(null);
+  const st = got?.appid === appid ? got.r : null; // (Steam may go from one game's page to another's with this same button)
   useEffect(() => {
-    let alive = true;
-    const load = () =>
+    let alive = true, asked = 0, told = 0;
+    const load = () => {
+      const k = ++asked;
       gameStatus(appid)
-        .then((r) => alive && setSt(r))
+        .then((r) => {
+          if (!alive || k < told) return; // a newer look has already answered
+          told = k;
+          setGot({ appid, r });
+        })
         .catch(() => {});
+    };
     load();
     // the panel saved a new state for this game (e.g. after Optimize from the side menu)
     const f = (e: Event) => (e as CustomEvent).detail === appid && load();
@@ -3265,9 +3273,10 @@ function LibraryButton({ appid }: { appid: number }) {
   const ps = (st as any)?.panel as PanelState | undefined;
   const gfxOk = (st as any)?.gfx_optimized as string | undefined;
   const e = st?.eval;
+  const judged = (e?.perf as { target?: number | null } | undefined)?.target; // the FPS it holds, not the ones of the panel's last look
   // The backend's state, the same as the panel's
   const label = e
-    ? stateLabel(e.state.code) + (e.state.code === "optimized" && ps?.fps ? ` · ${ps.fps} FPS` : "")
+    ? stateLabel(e.state.code) + (e.state.code === "optimized" && judged ? ` · ${judged} FPS` : "")
     : ps?.state === "optimized" // without the backend's answer: applied, never "optimized" without evidence
       ? `${t("caps.state.applied")} · ${ps.fps ? `${ps.fps} FPS` : PRESET_LABEL[ps.goal as PresetKey] ?? ps.goal}`
       : ps?.state === "improve"

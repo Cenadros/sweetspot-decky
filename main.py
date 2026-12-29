@@ -8108,7 +8108,12 @@ class Plugin:
                 jobs.pop(appid)
 
     async def game_status(self, appid: int) -> dict:
-        """Lightweight status for the game page button (no network or searches)."""
+        """Lightweight status for the game page button (no network or searches), all of one game: of a shortcut that won't stay the same one while
+        it's read, nothing's told."""
+        got = await self._read_of_one(appid, lambda: self._read_status(appid))
+        return got[0] if got else {"has_profile": False, "last_applied": {}, "panel": None, "gfx_optimized": None, "eval": None}
+
+    async def _read_status(self, appid: int) -> dict:
         profile = await asyncio.to_thread(_load_profile, appid)
         last = _get_last(appid) or {}
         panel = last.get("panel")
@@ -8121,29 +8126,38 @@ class Plugin:
 
     async def list_games(self) -> list:
         """The games SweetSpot knows (applied, played or with a profile), with their state: the panel's list when no
-        game is chosen."""
+        game is chosen. A shortcut that became another game meanwhile is read again by itself; one that won't stay the same isn't there."""
         backend = await asyncio.to_thread(self._power_backend)
         running = set(getattr(self, "_sessions", {}))
         self._settle_installs()
 
+        def one(a, every=None) -> dict | None:
+            last = _get_last(a) or {}
+            if not last and not _load_profile(a):
+                return None
+            panel = last.get("panel")
+            gfx, checkable = _optimized_preset(a, (panel or {}).get("goal") or last.get("goal_key"))
+            panel = _panel_now(a, panel, gfx, checkable)
+            try:
+                ev = _game_eval(a, backend, a in running, light=True, sessions_all=every)
+            except Exception as e:  # noqa: BLE001
+                decky.logger.error(f"Capabilities {a}: {e}")
+                ev = None
+            return {"appid": a, "panel": panel, "gfx_optimized": gfx, "has_goals": _has_goals(a),
+                    "goal": last.get("goal_key") or last.get("preset"), "eval": ev}
+
         def run():
-            every, out = _sessions_all(), []
-            for a in _game_ids(every):
-                last = _get_last(a) or {}
-                if not last and not _load_profile(a):
-                    continue
-                panel = last.get("panel")
-                gfx, checkable = _optimized_preset(a, (panel or {}).get("goal") or last.get("goal_key"))
-                panel = _panel_now(a, panel, gfx, checkable)
-                try:
-                    ev = _game_eval(a, backend, a in running, light=True, sessions_all=every)
-                except Exception as e:  # noqa: BLE001
-                    decky.logger.error(f"Capabilities {a}: {e}")
-                    ev = None
-                out.append({"appid": a, "panel": panel, "gfx_optimized": gfx, "has_goals": _has_goals(a),
-                            "goal": last.get("goal_key") or last.get("preset"), "eval": ev})
-            return out
-        return await asyncio.to_thread(run)
+            every = _sessions_all()
+            return {a: one(a, every) for a in _game_ids(every)}
+        shortcuts = await asyncio.to_thread(lambda: [a for a in _game_ids(_sessions_all()) if a >= STEAM_SHORTCUT_MIN])
+        was = {a: _held(a) for a in shortcuts}  # (before anything of theirs is read)
+        out = await asyncio.to_thread(run)
+        for a in [a for a in out if a >= STEAM_SHORTCUT_MIN]:
+            if a not in was or was[a] != _held(a) or _not_its_own(a):
+                await self._settle_first(a)
+                got = await self._read_of_one(a, lambda a=a: asyncio.to_thread(one, a))
+                out[a] = got[0] if got else None
+        return [x for x in out.values() if x]
 
     async def diagnosis_preview(self) -> dict:
         """The diagnosis (advisor/diagnostics.py), for the player to see it, when they ask for it: {"ok": True, "text": the document itself}. It only reads. It isn't kept, written nor sent, and none of it goes to the log (what looking at a game says there, as for the list of games, does).
