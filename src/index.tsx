@@ -1112,13 +1112,16 @@ function Content() {
       : capTodo
       ? `${t("v8.fps.limit")}: ${(info as any).fps_cap?.value ?? "—"} → ${recFps}`
       : "";
-  // The target missed: what it does reach (the learning note's average, else the last sessions')
+  // The FPS of the sessions the backend judged at this target, the last two at most: a priority's average (sesNow) mixes every target it was played at
+  const seenFps = evNow?.perf?.seen?.fps;
+  const judged = seenFps?.length && seenFps.every((x) => typeof x === "number") ? (seenFps as number[]).reduce((a, b) => a + b, 0) / seenFps.length : null;
+  // The target missed: what it does reach (the learning note's average, else those sessions')
   const reachAvg = live
     ? live.near ? Math.min(live.avg, live.near - 1) : live.avg // 59.8 isn't "reaches 60": the card says it doesn't hold it
     : note && (pendingCause || note.kind === "cant_reach") && note.avg
       ? note.avg
-      : sesNow && recFps && sesNow.fps < recFps * 0.98 // performance.MEDIAN_PCT: what "Goal not reached" goes by
-      ? sesNow.fps
+      : judged != null && recFps && judged < recFps * 0.98 // performance.MEDIAN_PCT: what "Goal not reached" goes by
+      ? judged
       : null;
   const reachText = reachAvg != null ? t("v9.reaches", { n: Math.round(reachAvg) }) : "";
   const stateLine = evStale
@@ -1362,10 +1365,10 @@ function Content() {
                 </>
               );
             })()}
-            {optimizedNow && sesNow && (evNow?.perf?.verdict || sesNow.w != null || charge) && (
+            {optimizedNow && sesNow && ((evNow?.perf?.verdict && judged != null) || sesNow.w != null || charge) && (
               <div className="aa-stats">
-                {/* (next to the target only once the backend has judged it: these sessions may be of another one) */}
-                {evNow?.perf?.verdict && <Stat k={t("v8.stat.fps", { t: recFps })} v={dec(sesNow.fps)} />}
+                {/* (next to the target only once the backend has judged it) */}
+                {evNow?.perf?.verdict && judged != null && <Stat k={t("v8.stat.fps", { t: recFps })} v={dec(judged)} />}
                 <Stat k={t("v8.stat.w")} v={sesNow.w != null ? `${dec(sesNow.w)} W` : "—"} />
                 {charge && <Stat k={t("v8.stat.hours")} v={`≈ ${hoursText(charge.hours)}`} />}
               </div>
@@ -1569,7 +1572,7 @@ function Content() {
                   : t("energy.noPdc", { w: recTdp })}
               </div>
             )}
-            {recTdp == null && !power.theirs && <div className="aa-note">{t("v8.power.unknown")}</div>}
+            {recTdp == null && !power.theirs && <div className="aa-note">{power.known ? t("v8.power.unknown") : `${t("fs.unchecked")}.`}</div>}
           </div>
 
           {ev?.state.actions.some((a) => a.id === "recheck") && (

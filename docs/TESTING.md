@@ -88,9 +88,10 @@ there: the refresh rate the panel announces, and a target kept above the screen'
 
 What the panel says of the state by itself, when the backend's evaluation isn't there or is of another game, priority or target, is
 `tests/frontend/panel_state.test.ts`'s: the header, the graphics' and the limits' cards and the figures, drawn with the panel's own lines in both
-languages, from the backend's answers `tests/test_panel_state.py` keeps in `tests/frontend/fixtures/panel_state.json` (verified, missed, only
-applied, waiting for the game to open, something left to change, only measured). Nothing's told there as applied, optimal or held without the evaluation of what's on
-screen. Not covered: the game list's and the library button's own fallback, which still says "Applied · not checked" by the panel's last look, and what Optimize offers while
+languages, from the backend's answers `tests/test_panel_state.py` keeps in `tests/frontend/fixtures/panel_state.json` (verified, missed, missed
+after other sessions at another target, only applied, waiting for the game to open, something left to change, only measured), and the power limit's row with
+`same_proposal.json`'s (Power Control's, the helper's and the player's limits, the game open or closed). Without the evaluation of what's on screen no game is told there as applied or held, nor
+any limit as there; the graphics' table does say what's optimal, as it's compared with the game's own file. Not covered: the tab's mark, the game list's and the library button's own fallback, which still says "Applied · not checked" by the panel's last look, and what Optimize offers while
 an answer's on its way.
 
 ### Block 04: physical validation (pending)

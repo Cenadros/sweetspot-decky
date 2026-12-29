@@ -58,7 +58,20 @@ def waiting():
     a = game()
     w, fps = proposed(a), m._game_fps(a, GOAL)
     m._set_last(a, preset=GOAL, goal_key=GOAL, steam={"fps": 40, "watts": 9}, steam_pending={"fps": fps, "watts": w, "req": 1}, steam_req=1, fps_cap=fps)
-    m.NATIVE_TDP.write_text(json.dumps({str(a): w}))
+    m.NATIVE_TDP.write_text(json.dumps({**(json.loads(m.NATIVE_TDP.read_text()) if m.NATIVE_TDP.exists() else {}), str(a): w}))
+    return a
+
+
+def mixed():
+    """Missed at 60, after longer sessions with the same priority at another target, which it held."""
+    a = game()
+    as_proposed(a)
+    run(h.plugin().set_fps_target(a, 90))
+    for _ in range(3):
+        play(a, 1.02)
+    run(h.plugin().set_fps_target(a, None))
+    as_proposed(a)
+    play(a, 0.8), play(a, 0.8)
     return a
 
 
@@ -78,7 +91,7 @@ def only_measured():
     return a
 
 
-MADE = {"verified": verified, "missed": missed, "applied": applied, "waiting": waiting, "something left": something_left, "only measured": only_measured}
+MADE = {"verified": verified, "missed": missed, "mixed": mixed, "applied": applied, "waiting": waiting, "something left": something_left, "only measured": only_measured}
 READ = ("goal", "state", "config")
 
 
@@ -93,7 +106,7 @@ def answer(name) -> dict:
     out["native"] = run(p.native_tdp_state(a))
     out["sessions"] = run(p.get_sessions(a))["presets"]
     ev = info["eval"]
-    out["eval"] = {**{k: ev[k] for k in READ}, "perf": {k: ev["perf"].get(k) for k in ("target", "verdict")}, "proposal": {GOAL: {"parts": {"power": ev["proposal"][GOAL]["parts"]["power"]}}}}
+    out["eval"] = {**{k: ev[k] for k in READ}, "perf": {k: ev["perf"].get(k) for k in ("target", "verdict")} | {"seen": ev["perf"].get("seen") and {"fps": ev["perf"]["seen"]["fps"]}}, "proposal": {GOAL: {"parts": {"power": ev["proposal"][GOAL]["parts"]["power"]}}}}
     return json.loads(json.dumps(out, default=str).replace(str(a), "1000000"))
 
 
@@ -103,7 +116,7 @@ SAID = {name: answer(name) for name in MADE}
 @test
 def each_one_is_in_the_state_it_says():
     eq({k: (x["eval"]["state"]["code"], x["eval"]["perf"]["verdict"]) for k, x in SAID.items()},
-       {"verified": ("optimized", "meets"), "missed": ("goal_missed", "misses"), "applied": ("applied", None), "waiting": ("apply_pending", None), "something left": ("not_optimized", None),
+       {"verified": ("optimized", "meets"), "missed": ("goal_missed", "misses"), "mixed": ("goal_missed", "misses"), "applied": ("applied", None), "waiting": ("apply_pending", None), "something left": ("not_optimized", None),
         "only measured": ("measure_only", None)})
 
 
