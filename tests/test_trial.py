@@ -1461,6 +1461,16 @@ def records_from_before_games_were_noted():
 
 
 @test
+def the_reading_at_the_edge_of_the_window():
+    """Readings are noted in whole seconds and the window starts at a fraction of one. Read every 10 s for 14 minutes from 240 s, if they fall a second later from
+    some moment on, there's a reading less: that minute's last one goes to the next, and so on, and the very last one is out of it. As many minutes all the same."""
+    for late, then in ((0, 6), (0.6, 5)):
+        at = [240 + 10 * i + 0.02 + (late if i > 40 else 0) for i in range(85)]
+        win = T.window([], [[round(t), 11.0] for t in at], at[0], at[-1])
+        eq([win["min"], [m[4] for m in win["b"]]], [14, [6] * 6 + [then] + [6] * 7], late)
+
+
+@test
 def equivalent_windows_and_linking_by_trial_id():
     def ses(tid, n, limit, mins, w, fps=40.0):
         b = [[fps, fps - 5, w, 2, 12] for _ in range(mins)]
