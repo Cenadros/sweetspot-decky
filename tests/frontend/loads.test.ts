@@ -121,7 +121,7 @@ await test("one reload per event; unrelated events reload nothing; a busy game r
 await test("the panel uses this path, and the research card does not reload on events", () => {
   const index = readFileSync(new URL("../../src/index.tsx", import.meta.url), "utf8");
   const ui = readFileSync(new URL("../../src/researchui.tsx", import.meta.url), "utf8");
-  ok(/const reload = \(id: number, fresh = false\) =>\s*loadGame\(loads,/.test(index), "Content.reload is loadGame");
+  ok(/const reload = \(id: number, fresh = false, attempt = tries\.now\(\), goals = tries\.telling\(id\)\) =>\s*loadGame\(loads,/.test(index), "Content.reload is loadGame");
   ok(/useRef\(perGame\(\)\)/.test(index), "one loader for the panel's life");
   eq((index.match(/researchListeners\.add\(f\)/g) || []).length, 1, "one research listener in Content");
   ok(!/useResearchChanges\(\(a\)[^)]*reload/.test(ui) && /useResearchChanges\(\(\) => \{\}, \[appid\]\)/.test(ui),
@@ -172,7 +172,8 @@ function rest(whose?: string) {
   const seen: Record<string, any> = {}, told: unknown[] = [], shownWhose = { current: whose };
   const asked: { id: number; say: string; other: boolean; at: string | null; go: () => void }[] = [];
   let next = { say: "", other: false, at: null as string | null }; // what the reads of the next load answer, and which of them waits
-  const env: Record<string, unknown> = { shownWhose, Another, readsOf, useRef: (current: unknown) => ({ current }), currentAppId: () => on, strayed: { met: (...a: unknown[]) => told.push(a) } };
+  const env: Record<string, unknown> = { shownWhose, Another, readsOf, useRef: (current: unknown) => ({ current }), currentAppId: () => on, strayed: { met: (...a: unknown[]) => told.push(a) }, tries: { game: () => { games++; } } };
+  let games = 0;
   for (const m of REST.matchAll(/\bset[A-Z]\w*/g)) env[m[0]] = (v: any) => { const k = m[0].slice(3); seen[k] = typeof v === "function" ? v(seen[k]) : v; };
   let mine: any;
   const held = (name: string, v: unknown) => { const a = mine; return a.at === name ? new Promise((ok) => (a.go = () => ok(v))) : Promise.resolve(v); };
@@ -183,7 +184,7 @@ function rest(whose?: string) {
   env.look = async (_id: number, _whose: unknown, name: string) => (mine.other ? { done: false } : { done: true, out: await held(name, { of: mine.say }) });
   const made = new Function(...Object.keys(env), `${REST}\nreturn { forgetGame, reloadPdc };`)(...Object.values(env));
   return {
-    seen, told, asked, forget: made.forgetGame as () => void, on: (id: number, w?: string) => { on = id; shownWhose.current = w; },
+    seen, told, asked, games: () => games, forget: made.forgetGame as () => void, on: (id: number, w?: string) => { on = id; shownWhose.current = w; },
     load: (id: number, say: string, at: string | null = null, other = false) => { next = { say, other, at }; return made.reloadPdc(id) as Promise<void>; },
     shows: () => [seen.PdcLoaded, seen.Pdc?.of, seen.PdcPending?.of, seen.PdcTokens?.[0], seen.Measured?.of, seen.Battery?.of, seen.Ses?.of, seen.Crashes?.of],
   };
@@ -242,6 +243,7 @@ await test("the rest, from a game to another and back: the first visit's never s
     p.asked[0].go(), p.asked[1].go();
     await Promise.all([first, between]);
     eq(p.shows(), all(1, "back"), `${at} ${early}`);
+    eq(p.games(), 2, "and each change of game is told to attempts.ts");
   }
 });
 

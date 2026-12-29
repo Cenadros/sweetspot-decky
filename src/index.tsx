@@ -44,7 +44,7 @@ import { readFps } from "./lab";
 import { fullCharge, hoursText, type Battery } from "./battery";
 import { claim, liveLimit, powerOrder, powerView } from "./power";
 import { lang, locale, setDynamic, t, tx } from "./i18n";
-import { CAPS_CSS, CapsCard, Eval, optimizeLabel, partList, stateLabel, stateLines } from "./caps";
+import { CAPS_CSS, CapsCard, Eval, heldParts, optimizeLabel, partList, stateLabel, stateLines } from "./caps";
 import { applyFpsCap, FpsOutcome } from "./fpscap";
 import * as O from "./optimize";
 import { UPDATE_CSS, UpdateCard, UpdateFooter, UpdateToggle, checkUpdates } from "./updates";
@@ -60,6 +60,8 @@ import { Another, another, looks, readsOf, orUnsteady, steady, strays } from "./
 import { order } from "./order";
 import { refusedText } from "./refused";
 import { improveCard } from "./improve";
+import { attempts } from "./attempts";
+import { firstScreen, ofThis, wattsFrom, type Said } from "./firstscreen";
 import { lowerTo } from "./lower";
 import { ordersOn, orElse, Refused, type Orders } from "./orders";
 import { steamGameId } from "./gameid";
@@ -404,7 +406,14 @@ function Content() {
   const panelSent = useRef("");
   const sendLook = useRef(looks()).current;
   const shownWhose = useRef<string | undefined>(undefined); // whose data are on screen
-  const [panelToSend, setPanelToSend] = useState<{ appid: number; whose?: string; s: PanelState; obs: Obs; epoch: number } | null>(null);
+  const [panelToSend, setPanelToSend] = useState<{ appid: number; whose?: string; s: PanelState; obs: Obs; epoch: number; attempt: number } | null>(null);
+  // Each pick of a priority or a target is an attempt: what's asked or loaded in an earlier one isn't shown (attempts.ts)
+  const [, redraw] = useState(0);
+  const tries = useRef(attempts(() => redraw((x) => x + 1))).current;
+  const unanswered = useRef<string | null>(null); // what this drawing has on screen with no answer of its own
+  unanswered.current = null;
+  useEffect(() => tries.see(unanswered.current));
+  useEffect(() => tries.stop, []);
   const [ev, setEv] = useState<Eval | null>(null); // the backend's answer for the game on screen
   useEffect(() => {
     if (!panelToSend) return;
@@ -413,11 +422,12 @@ function Content() {
     panelSent.current = k;
     const id = panelToSend.appid;
     const whose = panelToSend.whose;
+    const attempt = panelToSend.attempt;
     // (an answer that comes late, or that's of the game the shortcut opened before, shows and announces nothing: looks.ts)
     void sendLook({ appid: id, whose }, () => setPanelState(id, { ...panelToSend.s, whose }), () => gameStateCall(id, { ...panelToSend.obs, whose }), {
       current: currentAppId,
       shown: () => shownWhose.current,
-      ev: setEv,
+      ev: (e) => { if (tries.is(attempt)) setEv(e); },
       saved: (a) => window.dispatchEvent(new CustomEvent(PANEL_SAVED, { detail: a })),
       again: (a) => reload(a),
     });
@@ -452,6 +462,8 @@ function Content() {
   const [fpsDraft, setFpsDraft] = useState<number | null | undefined>(undefined);
   const fpsTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const fpsSeq = useRef(0);
+  const fpsHold = useRef(0); // the slider's, in attempts.ts
+  const fpsKept = useRef(0); // the last move known to be kept, or that no older one may undo
   const dropFpsDraft = () => {
     clearTimeout(fpsTimer.current); // another game: a draft of the previous one is dropped
     fpsSeq.current++;
@@ -464,6 +476,7 @@ function Content() {
     setNUnknown(0);
     setTdpDraft(null);
     setUserPicked(false); // the profile choice belonged to the previous game
+    tries.game();
     // Panel, battery and measurement data belong to the previous game: clear them until the new ones arrive
     setPdc(null);
     setPdcLoaded(null);
@@ -508,10 +521,10 @@ function Content() {
   // proposal discarded, switching games and back) never brings back what was there before
   const loads = useRef(perGame()).current;
   const [unsteady, setUnsteady] = useState<string | null>(null); // it can't be told which game it is
-  const reload = (id: number, fresh = false) =>
+  const reload = (id: number, fresh = false, attempt = tries.now(), goals = tries.telling(id)) =>
     loadGame(loads, { game: (a, f) => steady(() => getGame(a, f), () => pause(1000)), details: getAppDetails, tools: listCustomTools, saved: hasLaunchOriginal },
       currentAppId, id, fresh, // fresh ("Check again"): no look reused
-      ({ g, d, tools, saved }) => applyGame(id, fresh, g, d, tools, saved))
+      ({ g, d, tools, saved }) => applyGame(id, fresh, g, d, tools, saved, attempt, goals))
       // (whoever asked goes on: what was on screen stays; with nothing on it, it's said instead of waiting for ever)
       .catch(orUnsteady((why) => currentAppId() === id && setUnsteady(why || t("common.error"))));
   const reloadRef = useRef(reload);
@@ -519,7 +532,7 @@ function Content() {
   const [cameBack, setCameBack] = useState(0); // loaded again because something was another game's: the rest is read again too
   const strayed = useRef(strays((a) => reloadRef.current(a), (a, whose) => currentAppId() === a && shownWhose.current === whose,
     () => setCameBack((n) => n + 1))).current;
-  const applyGame = (id: number, fresh: boolean, g: GameInfo, d: Awaited<ReturnType<typeof getAppDetails>>, tools: string[], saved: boolean) => {
+  const applyGame = (id: number, fresh: boolean, g: GameInfo, d: Awaited<ReturnType<typeof getAppDetails>>, tools: string[], saved: boolean, attempt: number, goals: number) => {
     const other = another(shownWhose.current, g.whose); // the same id, and another game since
     if (other) {
       forgetGame();
@@ -530,9 +543,10 @@ function Content() {
     setDynamic(g.i18n);
     setInfo(g);
     shownWhose.current = g.whose;
-    setEv(g.eval ?? null);
+    if (other || tries.is(attempt)) setEv(g.eval ?? null); // (looked at before the last pick: that one's own answer is on its way)
     panelSent.current = ""; // the backend looks again with the panel's next observation
-    if (!userPicked || fresh || other) {
+    // (userPicked is the one there was when the load began: a pick since then is told by tries, and no load from before it moves the selector, asked anew or not)
+    if (other || ((!userPicked || fresh) && tries.mayTell(id, goals))) {
       // The game's priority (remembered; the first time from the situation). An old "Performance" is Battery now.
       const gk = (GOALS.includes(g.goal as PresetKey) ? g.goal : g.goal === "rendimiento" ? "bateria" : "equilibrado") as PresetKey;
       setPresetIdx(PRESETS.indexOf(gk));
@@ -713,7 +727,7 @@ function Content() {
   // apply_graphics keeps a copy of the game's settings first.
   // Only what the backend says can run now; the result names what was applied, what waits and what failed
   const doOptimize = () => oneAtATime(appid, async () => {
-    if (fpsDraft !== undefined) return; // a new FPS target is being saved: what's on screen isn't for it yet
+    if (fpsDraft !== undefined || unloaded) return; // a new FPS target is being saved, or its data are on their way: what's on screen isn't for it yet
     setBusy(true);
     const parts = ev?.state.actions.find((a) => a.id === "optimize")?.parts ??
       ([...(info.can_apply_graphics && nChanged > 0 ? ["graphics"] : []), ...(tdpTodo ? ["power"] : []),
@@ -751,14 +765,20 @@ function Content() {
     setUserPicked(true);
     setPresetIdx(PRESETS.indexOf(k));
     const o = ordersOn(order, info.whose);
-    const kept = await o<boolean>("set_game_goal")(appid, k).catch(() => false);
-    if (o.refused() !== null) {
-      sayRefused(o);
-      setPresetIdx(was.idx); // it wasn't kept: the one there was, or the game's own once its data come
-      setUserPicked(was.picked);
-      return void (await reload(appid, true));
-    }
-    if (!kept) toaster.toast({ title: "SweetSpot", body: t("common.error") });
+    await tries.pick({
+      game: appid,
+      save: () => o<boolean>("set_game_goal")(appid, k),
+      refused: () => o.refused() !== null,
+      here: () => currentAppId() === appid && shownWhose.current === info.whose,
+      say: () => (o.refused() !== null ? sayRefused(o) : void toaster.toast({ title: "SweetSpot", body: t("common.error") })),
+      undo: () => {
+        setPresetIdx(was.idx); // it wasn't kept: the one there was, or the game's own once its data come
+        setUserPicked(was.picked);
+        return reload(appid, true);
+      },
+      back: () => currentAppId() === appid && shownWhose.current === undefined,
+      look: () => reload(appid, true),
+    });
     // Graphics or limits accepted for the previous priority are only written if the player goes back to it before then
     // (the backend checks it when it writes them); Optimize accepts this one's
   };
@@ -767,14 +787,39 @@ function Content() {
     clearTimeout(fpsTimer.current);
     const seq = ++fpsSeq.current;
     const id = appid;
+    const was = fpsHold.current;
+    const whose = info.whose;
+    const settled = () => { if (fpsSeq.current === seq) setFpsDraft(undefined); }; // a newer move keeps its own draft
+    const hold = (fpsHold.current = tries.hold(() => {
+      if (fpsSeq.current !== seq) return;
+      settled(); // it was never told whether it was kept: the one that is, once it's loaded
+      toaster.toast({ title: "SweetSpot", body: t("common.error") });
+      void reload(id);
+    }));
+    tries.release(was); // (a newer move is the one waited for)
+    tries.begin();
     const o = ordersOn(order, info.whose);
     // the slider moves one FPS at a time: saved once it stops
     fpsTimer.current = setTimeout(async () => {
       const saved = await o<boolean>("set_fps_target")(id, fps).catch(() => false);
       if (o.refused() !== null) sayRefused(o);
       else if (!saved) toaster.toast({ title: "SweetSpot", body: t("common.error") }); // the control goes back to the one kept
-      await reload(id);
-      if (fpsSeq.current === seq) setFpsDraft(undefined); // a newer move keeps its own draft
+      else if (seq > fpsKept.current) {
+        // Kept: it's the game's target from now on, and no longer a draft, however long its data take. What was known is of the one before (unloaded)
+        fpsKept.current = seq;
+        setInfo((i) => (i && currentAppId() === id && shownWhose.current === whose && i.whose === whose ? { ...i, fps_target: fps, unloaded: true } as GameInfo : i));
+        if (fpsSeq.current === seq) {
+          settled();
+          tries.begin();
+          tries.release(hold);
+        }
+      }
+      try {
+        await reload(id);
+      } finally {
+        settled();
+        tries.release(hold);
+      }
     }, fps == null ? 0 : 600);
   };
   // "Lower to N FPS" from a card: target and the game's FPS limit at once, no debounce (no window where they differ).
@@ -785,6 +830,10 @@ function Content() {
     clearTimeout(fpsTimer.current);
     const seq = ++fpsSeq.current;
     setFpsDraft(fps);
+    fpsKept.current = seq;
+    const hold = tries.hold();
+    tries.release(fpsHold.current); // (the slider's, dropped)
+    tries.begin();
     setBusy(true);
     try {
       // (the priority too: it's the one on screen the limits are accepted for, and an old game may have none saved)
@@ -806,8 +855,12 @@ function Content() {
       else if (bad.length) sayResult(bad, appName(appid)); // what works shows by itself in the card
     } finally {
       setBusy(false);
-      await reload(appid);
-      if (fpsSeq.current === seq) setFpsDraft(undefined);
+      try {
+        await reload(appid);
+      } finally {
+        if (fpsSeq.current === seq) setFpsDraft(undefined);
+        tries.release(hold);
+      }
     }
   });
   // After a restore the FPS limit of SweetSpot's goes too: said if it couldn't be asked
@@ -1012,14 +1065,25 @@ function Content() {
   // Everything left to change was just learned from the player's sessions: an improvement, not a fault
   const improve =
     !optimizedNow && nTodo > 0 && !gfxQueued && !capTodo && gTodo.every((r) => r.tuned) && (!tdpTodo || !!pr?.tdp_new);
-  const note = info.tune?.[preset]?.note;
+  // The target's kept, but the game's data (its graphics, what was learned) are still of the one before, though the backend's answer may not be: nothing's
+  // applied nor offered by them till they're loaded, now or as the menu is opened again
+  const unloaded = !!(info as any).unloaded;
+  const note = unloaded ? undefined : info.tune?.[preset]?.note;
   // it missed its target and why isn't known ("cpu_limited": the same note as kept by earlier versions)
   const pendingCause = note?.kind === "cause_pending" || note?.kind === "cpu_limited";
   const tuneDir = info.tune?.[preset]?.dir;
   const improving = improveCard({ only: tdpTodo && !gTodo.length, dir: tuneDir, note, fps: recFps, watts: recTdp, now: curW, dec });
   const live = info.live?.kind === "fps" ? info.live : null;
-  const stateChip: [string, Tone] = live && optimizedNow
-    ? [t("v10.live.chip", { fps: live.target }), "warn"]
+  const liveHere = live && live.target === recFps ? live : null; // (the session may be of another priority)
+  // what the backend said of another priority or target isn't said of this one while its own answer comes
+  const evStale = !!ev && (fpsDraft !== undefined || unloaded || !ofThis(ev, info.whose, preset, recFps));
+  const onView = [appid, info.whose, preset, recFps, fpsDraft].join("|");
+  if (evStale) unanswered.current = onView;
+  const late = evStale && tries.late(onView);
+  const stateChip: [string, Tone] = evStale
+    ? [t(late && !working ? "fs.unchecked" : "caps.state.analysing"), "muted"]
+    : liveHere && optimizedNow
+    ? [t("v10.live.chip", { fps: liveHere.target }), "warn"]
     : ev
     ? [stateLabel(ev.state.code) + (ev.state.code === "optimized" ? ` · ${PRESET_LABEL[preset]} ${recFps ?? ""}`.trimEnd() : ""),
        ev.state.tone as Tone]
@@ -1068,6 +1132,20 @@ function Content() {
       ]
         .filter(Boolean)
         .join(" · ");
+
+  // ===== The first screen's summary (src/firstscreen.ts, plan block 08): the goal, the state, what's next and why
+  const evNow = fpsDraft === undefined && !unloaded ? ofThis(ev, info.whose, preset, recFps) : null; // of what's on screen: another priority's or target's isn't
+  const lower = !live && optimizedNow && (pendingCause || note?.kind === "cant_reach") ? note?.fps ?? null : null;
+  const first = firstScreen({
+    ev: unloaded ? null : ev, whose: info.whose, goal: preset, fps: recFps, saving: fpsDraft !== undefined, live: liveHere, only: oneTodo, lower, dec, late, working,
+    button: evNow && optimizeLabel(evNow), copies: info.backups.length > 0, running: !!info.running,
+  });
+  const saidOf = (x: Said) => t(x.key as any, x.vars);
+  // the details' second part: what isn't changed here, what's the player's own, and the rest of what's known
+  const held = evNow ? heldParts(evNow) : [];
+  const yours = [pr?.overridden ? t("editor.changedByYou", { n: pr.overridden }) : "", gManual.length ? t("fs.yours.manual", { list: gManual.map((r) => tx(r.label)).join(", ") }) : ""].filter(Boolean);
+  const rest = [...(evNow ? stateLines(evNow, ["external", "read_only", "pending", "not_checked"]) : []), knownText ? `${cap1(knownText)}.` : ""].filter(Boolean);
+  const from = wattsFrom(((evNow as any)?.proposal)?.[preset]?.parts.power);
 
   const panelState: PanelState = {
     state: optimizedNow ? "optimized" : improve ? "improve" : gState === "learning" ? "learning" : gState === "learn" && !gManualOnly ? "to_learn" : "not_optimized",
@@ -1123,9 +1201,11 @@ function Content() {
   };
   // sent again when the backend's epoch moves: what the panel saw before is old (the power limit may have changed)
   const epoch = ev?.obs_epoch ?? 0;
-  if (pdcLoaded === appid && !(info.gfx_pending && !info.running) &&
-      (!panelToSend || JSON.stringify(panelToSend) !== JSON.stringify({ appid, whose: info.whose, s: panelState, obs, epoch })))
-    setTimeout(() => setPanelToSend({ appid, whose: info.whose, s: panelState, obs, epoch }), 0);
+  // (not while a pick is being saved: it would still answer for the one before)
+  const attempt = tries.now();
+  if (pdcLoaded === appid && !(info.gfx_pending && !info.running) && !tries.saving() &&
+      (!panelToSend || JSON.stringify(panelToSend) !== JSON.stringify({ appid, whose: info.whose, s: panelState, obs, epoch, attempt })))
+    setTimeout(() => setPanelToSend({ appid, whose: info.whose, s: panelState, obs, epoch, attempt }), 0);
 
   return (
     <div className="aa-root">
@@ -1146,7 +1226,8 @@ function Content() {
         {tab === "medir" && tr.m?.line ? (
           <div className="aa-state-line">{tt(tr.m.line, appName(appid))}</div>
         ) : (
-          stateLine && <div className="aa-state-line">{stateLine}</div>
+          // (in Optimize, the summary says it)
+          stateLine && !(tab === "perfil" && ev) && <div className="aa-state-line">{stateLine}</div>
         )}
       </div>
 
@@ -1156,6 +1237,67 @@ function Content() {
 
       {tab === "perfil" && (
         <>
+          {ev && (
+            <div className="aa-card aa-pane aa-first">
+              <div className="aa-sub">{t("fs.title")}</div>
+              <div className="aa-first-kv">
+                <span>{t("fs.goal")}</span>
+                <span>{[PRESET_LABEL[preset], recFps ? t(fpsUser == null ? "fs.goal.auto" : "fs.goal.fps", { fps: recFps }) : ""].filter(Boolean).join(" · ")}</span>
+                <span>{t("fs.state")}</span>
+                <span>{stateChip[0]}</span>
+                <span>{t("fs.next")}</span>
+                <b>{saidOf(first.next)}</b>
+                <span>{t("fs.why")}</span>
+                <span>{first.why.map(saidOf).join(" ")}</span>
+              </div>
+              <Fold id="datos" title={t("fs.details")} open={open} setOpen={setOpen}>
+                {first.checking || !evNow ? (
+                  <div className="aa-note">{first.why.map(saidOf).join(" ")}</div>
+                ) : (
+                  <>
+                  {/* (two stops for the pad: a tall one would be passed over in a small window) */}
+                  <Focusable className="aa-first-kv aa-first-stop" onActivate={() => {}}>
+                    <span>{t("fs.measured")}</span>
+                    <span>{first.measured ? `${saidOf(first.measured)} ${t("fs.measured.how", { min: first.seen!.min })}` : t("fs.measured.none")}</span>
+                    {first.measured && (
+                      <>
+                        <span>{t("fs.source")}</span>
+                        <span>{t(first.seen!.as_now ? "fs.source.now" : "fs.source.unsure")}</span>
+                        <span>{t("fs.age")}</span>
+                        <span>{first.seen!.at ? sesDate(first.seen!.at) : t("fs.age.unknown")}</span>
+                      </>
+                    )}
+                    {from && (
+                      <>
+                        <span>{t("fs.watts")}</span>
+                        <span>{saidOf(from)}</span>
+                      </>
+                    )}
+                  </Focusable>
+                  {(held.length > 0 || yours.length > 0 || rest.length > 0) && (
+                  <Focusable className="aa-first-kv aa-first-stop" onActivate={() => {}}>
+                    {held.map(([k, v]) => (
+                      <Fragment key={k}>
+                        <span>{t("fs.held", { part: k })}</span>
+                        <span>{v}</span>
+                      </Fragment>
+                    ))}
+                    {yours.length > 0 && (
+                      <>
+                        <span>{t("fs.yours")}</span>
+                        <span>{yours.join(". ")}</span>
+                      </>
+                    )}
+                    {rest.map((s) => (
+                      <span key={s} className="aa-first-all">{s}</span>
+                    ))}
+                  </Focusable>
+                  )}
+                  </>
+                )}
+              </Fold>
+            </div>
+          )}
           {ev && <CapsCard e={ev} open={open} setOpen={setOpen} />}
           <div className="aa-card aa-pane">
             <div className="aa-goal-h">
@@ -1231,7 +1373,7 @@ function Content() {
             )}
           </div>
 
-          {improve && (
+          {improve && !unloaded && (
             <div className="aa-card aa-pane aa-improve">
               <span className="aa-sub">{t(improving.title.key, improving.title.vars)}</span>
               <div className="aa-note">
@@ -1433,7 +1575,7 @@ function Content() {
           )}
           {(ev ? !!optimizeLabel(ev) : !optimizedNow) && (
             <div className="aa-card aa-pane">
-              <DialogButton className="aa-primary" disabled={working || fpsDraft !== undefined || (!ev && nTodo === 0)} onClick={doOptimize}>
+              <DialogButton className="aa-primary" disabled={working || fpsDraft !== undefined || unloaded || (!ev && nTodo === 0)} onClick={doOptimize}>
                 {busy
                   ? t("profile.applying")
                   : ev
@@ -2823,6 +2965,11 @@ const CSS = UPDATE_CSS + `
 .aa-goalbtn span{font-size:10.5px;color:#8b929a}
 .aa-goalbtn.aa-on{border-color:#1a9fff;background:#1a2d40}
 .aa-goalbtn.gpfocus{border-color:#4cb4ff}
+.aa-first-kv{display:grid;grid-template-columns:minmax(0,76px) minmax(0,1fr);gap:5px 8px;font-size:13px;line-height:1.35;color:#d5d9df;overflow-wrap:anywhere}
+.aa-first-kv>span:nth-child(odd):not(.aa-first-all){font-size:12px;color:#a9b0b8}
+.aa-first-stop{padding:4px 0}
+.aa-first-stop.gpfocus{background:#2a2f38;border-radius:4px}
+.aa-first-all{grid-column:1/-1;font-size:12px;color:#a9b0b8}
 .aa-fold{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid #2f333c;font-size:12px;color:#b8bcbf}
 .aa-fold.gpfocus{background:#2a2f38}
 .aa-fold-body{padding-bottom:4px}

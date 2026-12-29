@@ -3,6 +3,7 @@
 // here, so the panel, the game list, the library label and the launch notice can't disagree.
 import { Focusable } from "@decky/ui";
 import { t } from "./i18n";
+import type { Seen } from "./firstscreen";
 
 export type CapStatus = "ready" | "pending" | "read_only" | "external" | "unavailable" | "unknown" | "failed";
 export type Cap = { status: CapStatus; reason: string | null; next: string | null; source: string | null };
@@ -25,7 +26,7 @@ export type Eval = {
   state: { code: StateCode; tone: "ok" | "warn" | "bad" | "info" | "muted"; actions: Action[]; lines: Line[];
     summary: { can_change: Part[]; can_measure: string[]; later: Part[]; unknown_measure: boolean } };
   folded: boolean;
-  perf: { sessions: number; verdict: "meets" | "misses" | null };
+  perf: { sessions: number; verdict: "meets" | "misses" | null; target?: number | null; evidence?: string | null; seen?: Seen | null };
 };
 
 const PARTS: Part[] = ["graphics", "power", "fps_limit"];
@@ -40,10 +41,11 @@ export function partList(parts: string[], key = "caps.part."): string {
   return w.length <= 1 ? w.join("") : `${w.slice(0, -1).join(", ")} ${t("caps.and")} ${w[w.length - 1]}`;
 }
 
-/** The lines under the state: what was applied, what waits, what failed, who else owns what. */
-export function stateLines(e: Eval): string[] {
+/** The lines under the state: what was applied, what waits, what failed, who else owns what. without: the ones told elsewhere, by their code. */
+export function stateLines(e: Eval, without: string[] = []): string[] {
   const out: string[] = [];
   for (const l of e.state.lines) {
+    if (without.includes(l.code)) continue;
     if (l.code === "applied" && l.parts?.length) out.push(t("caps.line.applied", { parts: partList(l.parts) }));
     else if (l.code === "waiting" && l.parts?.length)
       out.push(t(("caps.line.waiting." + l.when) as any, { parts: partList(l.parts) }));
@@ -101,6 +103,15 @@ function why(part: string, c: Cap): string {
   const specific = `caps.why.${part}.${c.reason}`;
   const s = t(specific as any);
   return s !== specific ? s : t(("caps.why." + c.reason) as any);
+}
+
+/** What SweetSpot doesn't change here, and why: whose it is, or what's missing (what it will once the game has been opened isn't one) */
+export function heldParts(e: Eval): [string, string][] {
+  return PARTS.filter((p) => !["ready", "unknown", "pending"].includes(e.caps[p].status)).map((p) => {
+    const own = e.state.lines.filter((l) => l.code === "external" && l.part === p);
+    const said = own.length ? stateLines({ ...e, state: { ...e.state, lines: own } }).join(" ") : "";
+    return [t(("caps.name." + p) as any), said || why(p, e.caps[p]) || word(p, e.caps[p])];
+  });
 }
 
 const ICON: Record<CapStatus, string> = { ready: "✓", pending: "◷", read_only: "◉", external: "↗", unavailable: "–", unknown: "?", failed: "✕" };

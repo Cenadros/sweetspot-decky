@@ -1,0 +1,1053 @@
+{
+ "meets": {
+  "caps": {
+   "fps_limit": {
+    "exists": true,
+    "next": null,
+    "readable": true,
+    "reason": null,
+    "source": "steam",
+    "status": "ready",
+    "verifiable": true,
+    "writable": true
+   },
+   "graphics": {
+    "exists": true,
+    "next": null,
+    "readable": true,
+    "reason": null,
+    "source": "profile",
+    "status": "ready",
+    "verifiable": true,
+    "writable": true
+   },
+   "measure": {
+    "apu_w": {
+     "exists": true,
+     "next": null,
+     "readable": true,
+     "reason": null,
+     "source": "device",
+     "status": "ready",
+     "verifiable": null,
+     "writable": null
+    },
+    "battery": {
+     "exists": true,
+     "next": null,
+     "readable": true,
+     "reason": null,
+     "source": "device",
+     "status": "ready",
+     "verifiable": null,
+     "writable": null
+    },
+    "fps": {
+     "exists": true,
+     "next": null,
+     "readable": true,
+     "reason": null,
+     "source": "device",
+     "status": "ready",
+     "verifiable": null,
+     "writable": null
+    },
+    "gpu": {
+     "exists": true,
+     "next": null,
+     "readable": true,
+     "reason": null,
+     "source": "device",
+     "status": "ready",
+     "verifiable": null,
+     "writable": null
+    },
+    "stability": {
+     "exists": true,
+     "next": null,
+     "readable": true,
+     "reason": null,
+     "source": "device",
+     "status": "ready",
+     "verifiable": null,
+     "writable": null
+    },
+    "temp": {
+     "exists": false,
+     "next": null,
+     "readable": null,
+     "reason": "no_sensor",
+     "source": "device",
+     "status": "unavailable",
+     "verifiable": null,
+     "writable": null
+    }
+   },
+   "power": {
+    "exists": true,
+    "next": null,
+    "readable": true,
+    "reason": null,
+    "source": "steamos-manager",
+    "status": "ready",
+    "verifiable": true,
+    "writable": true
+   }
+  },
+  "config": {
+   "fps_limit": {
+    "applied": true,
+    "current": 60,
+    "matches": true,
+    "recommended": 60
+   },
+   "graphics": {
+    "applied": true,
+    "known": 2,
+    "matches": true,
+    "no_recommendation": false,
+    "todo": 0
+   },
+   "power": {
+    "applied": true,
+    "current": 15,
+    "matches": true,
+    "recommended": 15
+   }
+  },
+  "goal": "equilibrado",
+  "perf": {
+   "evidence": null,
+   "proof": "verified",
+   "seen": {
+    "as_now": true,
+    "at": "2026-01-02 00:08",
+    "fps": [
+     61,
+     61
+    ],
+    "min": 24,
+    "n": 4
+   },
+   "sessions": 4,
+   "target": 60,
+   "verdict": "meets"
+  },
+  "state": {
+   "actions": [],
+   "code": "optimized",
+   "install": "applied",
+   "lines": [
+    {
+     "code": "applied",
+     "parts": [
+      "graphics",
+      "power",
+      "fps_limit"
+     ]
+    }
+   ],
+   "summary": {
+    "can_change": [
+     "graphics",
+     "power",
+     "fps_limit"
+    ],
+    "can_measure": [
+     "fps",
+     "stability",
+     "apu_w",
+     "battery",
+     "gpu"
+    ],
+    "later": [],
+    "unknown_measure": false
+   },
+   "tone": "ok"
+  }
+ },
+ "misses": {
+  "caps": {
+   "fps_limit": {
+    "exists": true,
+    "next": null,
+    "readable": true,
+    "reason": null,
+    "source": "steam",
+    "status": "ready",
+    "verifiable": true,
+    "writable": true
+   },
+   "graphics": {
+    "exists": true,
+    "next": null,
+    "readable": true,
+    "reason": null,
+    "source": "profile",
+    "status": "ready",
+    "verifiable": true,
+    "writable": true
+   },
+   "measure": {
+    "apu_w": {
+     "exists": true,
+     "next": null,
+     "readable": true,
+     "reason": null,
+     "source": "device",
+     "status": "ready",
+     "verifiable": null,
+     "writable": null
+    },
+    "battery": {
+     "exists": true,
+     "next": null,
+     "readable": true,
+     "reason": null,
+     "source": "device",
+     "status": "ready",
+     "verifiable": null,
+     "writable": null
+    },
+    "fps": {
+     "exists": true,
+     "next": null,
+     "readable": true,
+     "reason": null,
+     "source": "device",
+     "status": "ready",
+     "verifiable": null,
+     "writable": null
+    },
+    "gpu": {
+     "exists": true,
+     "next": null,
+     "readable": true,
+     "reason": null,
+     "source": "device",
+     "status": "ready",
+     "verifiable": null,
+     "writable": null
+    },
+    "stability": {
+     "exists": true,
+     "next": null,
+     "readable": true,
+     "reason": null,
+     "source": "device",
+     "status": "ready",
+     "verifiable": null,
+     "writable": null
+    },
+    "temp": {
+     "exists": false,
+     "next": null,
+     "readable": null,
+     "reason": "no_sensor",
+     "source": "device",
+     "status": "unavailable",
+     "verifiable": null,
+     "writable": null
+    }
+   },
+   "power": {
+    "exists": true,
+    "next": null,
+    "readable": true,
+    "reason": null,
+    "source": "steamos-manager",
+    "status": "ready",
+    "verifiable": true,
+    "writable": true
+   }
+  },
+  "config": {
+   "fps_limit": {
+    "applied": true,
+    "current": 60,
+    "matches": true,
+    "recommended": 60
+   },
+   "graphics": {
+    "applied": true,
+    "known": 2,
+    "matches": true,
+    "no_recommendation": false,
+    "todo": 0
+   },
+   "power": {
+    "applied": true,
+    "current": 15,
+    "matches": true,
+    "recommended": 15
+   }
+  },
+  "goal": "equilibrado",
+  "perf": {
+   "evidence": null,
+   "proof": "below",
+   "seen": {
+    "as_now": true,
+    "at": "2026-01-02 00:04",
+    "fps": [
+     54,
+     55
+    ],
+    "min": 24,
+    "n": 2
+   },
+   "sessions": 2,
+   "target": 60,
+   "verdict": "misses"
+  },
+  "state": {
+   "actions": [],
+   "code": "goal_missed",
+   "install": "applied",
+   "lines": [
+    {
+     "code": "applied",
+     "parts": [
+      "graphics",
+      "power",
+      "fps_limit"
+     ]
+    },
+    {
+     "at": {
+      "fps": 60,
+      "measured": false,
+      "watts": 15
+     },
+     "code": "first",
+     "fps": 60,
+     "from": "no_device",
+     "watts": 15
+    }
+   ],
+   "summary": {
+    "can_change": [
+     "graphics",
+     "power",
+     "fps_limit"
+    ],
+    "can_measure": [
+     "fps",
+     "stability",
+     "apu_w",
+     "battery",
+     "gpu"
+    ],
+    "later": [],
+    "unknown_measure": false
+   },
+   "tone": "bad"
+  }
+ },
+ "nothing": {
+  "caps": {
+   "fps_limit": {
+    "exists": true,
+    "next": null,
+    "readable": true,
+    "reason": null,
+    "source": "steam",
+    "status": "ready",
+    "verifiable": true,
+    "writable": true
+   },
+   "graphics": {
+    "exists": true,
+    "next": null,
+    "readable": true,
+    "reason": null,
+    "source": "profile",
+    "status": "ready",
+    "verifiable": true,
+    "writable": true
+   },
+   "measure": {
+    "apu_w": {
+     "exists": null,
+     "next": "play",
+     "readable": null,
+     "reason": "no_session_yet",
+     "source": null,
+     "status": "unknown",
+     "verifiable": null,
+     "writable": null
+    },
+    "battery": {
+     "exists": null,
+     "next": "play",
+     "readable": null,
+     "reason": "no_session_yet",
+     "source": null,
+     "status": "unknown",
+     "verifiable": null,
+     "writable": null
+    },
+    "fps": {
+     "exists": null,
+     "next": "play",
+     "readable": null,
+     "reason": "no_session_yet",
+     "source": null,
+     "status": "unknown",
+     "verifiable": null,
+     "writable": null
+    },
+    "gpu": {
+     "exists": null,
+     "next": "play",
+     "readable": null,
+     "reason": "no_session_yet",
+     "source": null,
+     "status": "unknown",
+     "verifiable": null,
+     "writable": null
+    },
+    "stability": {
+     "exists": null,
+     "next": "play",
+     "readable": null,
+     "reason": "no_session_yet",
+     "source": null,
+     "status": "unknown",
+     "verifiable": null,
+     "writable": null
+    },
+    "temp": {
+     "exists": null,
+     "next": "play",
+     "readable": null,
+     "reason": "no_session_yet",
+     "source": null,
+     "status": "unknown",
+     "verifiable": null,
+     "writable": null
+    }
+   },
+   "power": {
+    "exists": true,
+    "next": null,
+    "readable": true,
+    "reason": null,
+    "source": "steamos-manager",
+    "status": "ready",
+    "verifiable": true,
+    "writable": true
+   }
+  },
+  "config": {
+   "fps_limit": {
+    "applied": true,
+    "current": 60,
+    "matches": true,
+    "recommended": 60
+   },
+   "graphics": {
+    "applied": true,
+    "known": 2,
+    "matches": true,
+    "no_recommendation": false,
+    "todo": 0
+   },
+   "power": {
+    "applied": false,
+    "current": null,
+    "matches": false,
+    "recommended": 15
+   }
+  },
+  "goal": "equilibrado",
+  "perf": {
+   "evidence": "no_session_yet",
+   "proof": "unmeasured",
+   "seen": null,
+   "sessions": 0,
+   "target": 60,
+   "verdict": null
+  },
+  "state": {
+   "actions": [
+    {
+     "id": "optimize",
+     "parts": [
+      "power"
+     ]
+    }
+   ],
+   "code": "not_optimized",
+   "install": "partial",
+   "lines": [
+    {
+     "code": "applied",
+     "parts": [
+      "graphics",
+      "fps_limit"
+     ]
+    },
+    {
+     "at": {
+      "fps": 60,
+      "measured": false,
+      "watts": 15
+     },
+     "code": "first",
+     "fps": 60,
+     "from": "no_device",
+     "watts": 15
+    }
+   ],
+   "summary": {
+    "can_change": [
+     "graphics",
+     "power",
+     "fps_limit"
+    ],
+    "can_measure": [],
+    "later": [],
+    "unknown_measure": true
+   },
+   "tone": "muted"
+  }
+ },
+ "one": {
+  "caps": {
+   "fps_limit": {
+    "exists": true,
+    "next": null,
+    "readable": true,
+    "reason": null,
+    "source": "steam",
+    "status": "ready",
+    "verifiable": true,
+    "writable": true
+   },
+   "graphics": {
+    "exists": true,
+    "next": null,
+    "readable": true,
+    "reason": null,
+    "source": "profile",
+    "status": "ready",
+    "verifiable": true,
+    "writable": true
+   },
+   "measure": {
+    "apu_w": {
+     "exists": true,
+     "next": null,
+     "readable": true,
+     "reason": null,
+     "source": "device",
+     "status": "ready",
+     "verifiable": null,
+     "writable": null
+    },
+    "battery": {
+     "exists": true,
+     "next": null,
+     "readable": true,
+     "reason": null,
+     "source": "device",
+     "status": "ready",
+     "verifiable": null,
+     "writable": null
+    },
+    "fps": {
+     "exists": true,
+     "next": null,
+     "readable": true,
+     "reason": null,
+     "source": "device",
+     "status": "ready",
+     "verifiable": null,
+     "writable": null
+    },
+    "gpu": {
+     "exists": true,
+     "next": null,
+     "readable": true,
+     "reason": null,
+     "source": "device",
+     "status": "ready",
+     "verifiable": null,
+     "writable": null
+    },
+    "stability": {
+     "exists": true,
+     "next": null,
+     "readable": true,
+     "reason": null,
+     "source": "device",
+     "status": "ready",
+     "verifiable": null,
+     "writable": null
+    },
+    "temp": {
+     "exists": false,
+     "next": null,
+     "readable": null,
+     "reason": "no_sensor",
+     "source": "device",
+     "status": "unavailable",
+     "verifiable": null,
+     "writable": null
+    }
+   },
+   "power": {
+    "exists": true,
+    "next": null,
+    "readable": true,
+    "reason": null,
+    "source": "steamos-manager",
+    "status": "ready",
+    "verifiable": true,
+    "writable": true
+   }
+  },
+  "config": {
+   "fps_limit": {
+    "applied": true,
+    "current": 60,
+    "matches": true,
+    "recommended": 60
+   },
+   "graphics": {
+    "applied": true,
+    "known": 2,
+    "matches": true,
+    "no_recommendation": false,
+    "todo": 0
+   },
+   "power": {
+    "applied": true,
+    "current": 15,
+    "matches": true,
+    "recommended": 15
+   }
+  },
+  "goal": "equilibrado",
+  "perf": {
+   "evidence": "not_enough_sessions",
+   "proof": "measuring",
+   "seen": {
+    "as_now": true,
+    "at": "2026-01-02 00:02",
+    "fps": [
+     54
+    ],
+    "min": 12,
+    "n": 1
+   },
+   "sessions": 1,
+   "target": 60,
+   "verdict": null
+  },
+  "state": {
+   "actions": [],
+   "code": "applied",
+   "install": "applied",
+   "lines": [
+    {
+     "code": "applied",
+     "parts": [
+      "graphics",
+      "power",
+      "fps_limit"
+     ]
+    },
+    {
+     "code": "not_checked",
+     "fps": 60,
+     "sessions": 1
+    },
+    {
+     "at": {
+      "fps": 60,
+      "measured": false,
+      "watts": 15
+     },
+     "code": "first",
+     "fps": 60,
+     "from": "no_device",
+     "watts": 15
+    }
+   ],
+   "summary": {
+    "can_change": [
+     "graphics",
+     "power",
+     "fps_limit"
+    ],
+    "can_measure": [
+     "fps",
+     "stability",
+     "apu_w",
+     "battery",
+     "gpu"
+    ],
+    "later": [],
+    "unknown_measure": false
+   },
+   "tone": "info"
+  }
+ },
+ "other_graphics": {
+  "caps": {
+   "fps_limit": {
+    "exists": true,
+    "next": null,
+    "readable": true,
+    "reason": null,
+    "source": "steam",
+    "status": "ready",
+    "verifiable": true,
+    "writable": true
+   },
+   "graphics": {
+    "exists": true,
+    "next": null,
+    "readable": true,
+    "reason": null,
+    "source": "profile",
+    "status": "ready",
+    "verifiable": true,
+    "writable": true
+   },
+   "measure": {
+    "apu_w": {
+     "exists": true,
+     "next": null,
+     "readable": true,
+     "reason": null,
+     "source": "device",
+     "status": "ready",
+     "verifiable": null,
+     "writable": null
+    },
+    "battery": {
+     "exists": true,
+     "next": null,
+     "readable": true,
+     "reason": null,
+     "source": "device",
+     "status": "ready",
+     "verifiable": null,
+     "writable": null
+    },
+    "fps": {
+     "exists": true,
+     "next": null,
+     "readable": true,
+     "reason": null,
+     "source": "device",
+     "status": "ready",
+     "verifiable": null,
+     "writable": null
+    },
+    "gpu": {
+     "exists": true,
+     "next": null,
+     "readable": true,
+     "reason": null,
+     "source": "device",
+     "status": "ready",
+     "verifiable": null,
+     "writable": null
+    },
+    "stability": {
+     "exists": true,
+     "next": null,
+     "readable": true,
+     "reason": null,
+     "source": "device",
+     "status": "ready",
+     "verifiable": null,
+     "writable": null
+    },
+    "temp": {
+     "exists": false,
+     "next": null,
+     "readable": null,
+     "reason": "no_sensor",
+     "source": "device",
+     "status": "unavailable",
+     "verifiable": null,
+     "writable": null
+    }
+   },
+   "power": {
+    "exists": true,
+    "next": null,
+    "readable": true,
+    "reason": null,
+    "source": "steamos-manager",
+    "status": "ready",
+    "verifiable": true,
+    "writable": true
+   }
+  },
+  "config": {
+   "fps_limit": {
+    "applied": true,
+    "current": 60,
+    "matches": true,
+    "recommended": 60
+   },
+   "graphics": {
+    "applied": false,
+    "known": 2,
+    "matches": false,
+    "no_recommendation": false,
+    "todo": 1
+   },
+   "power": {
+    "applied": false,
+    "current": null,
+    "matches": false,
+    "recommended": 15
+   }
+  },
+  "goal": "equilibrado",
+  "perf": {
+   "evidence": "no_session_yet",
+   "proof": "unmeasured",
+   "seen": null,
+   "sessions": 2,
+   "target": 60,
+   "verdict": null
+  },
+  "state": {
+   "actions": [
+    {
+     "id": "optimize",
+     "parts": [
+      "graphics",
+      "power"
+     ]
+    }
+   ],
+   "code": "not_optimized",
+   "install": "partial",
+   "lines": [
+    {
+     "code": "applied",
+     "parts": [
+      "fps_limit"
+     ]
+    },
+    {
+     "at": {
+      "fps": 60,
+      "measured": false,
+      "watts": 15
+     },
+     "code": "first",
+     "fps": 60,
+     "from": "no_device",
+     "watts": 15
+    }
+   ],
+   "summary": {
+    "can_change": [
+     "graphics",
+     "power",
+     "fps_limit"
+    ],
+    "can_measure": [
+     "fps",
+     "stability",
+     "apu_w",
+     "battery",
+     "gpu"
+    ],
+    "later": [],
+    "unknown_measure": false
+   },
+   "tone": "muted"
+  }
+ },
+ "unknown": {
+  "caps": {
+   "fps_limit": {
+    "exists": true,
+    "next": null,
+    "readable": true,
+    "reason": null,
+    "source": "steam",
+    "status": "ready",
+    "verifiable": true,
+    "writable": true
+   },
+   "graphics": {
+    "exists": false,
+    "next": "open_once",
+    "readable": null,
+    "reason": "file_missing",
+    "source": "profile",
+    "status": "pending",
+    "verifiable": null,
+    "writable": null
+   },
+   "measure": {
+    "apu_w": {
+     "exists": true,
+     "next": null,
+     "readable": true,
+     "reason": null,
+     "source": "device",
+     "status": "ready",
+     "verifiable": null,
+     "writable": null
+    },
+    "battery": {
+     "exists": true,
+     "next": null,
+     "readable": true,
+     "reason": null,
+     "source": "device",
+     "status": "ready",
+     "verifiable": null,
+     "writable": null
+    },
+    "fps": {
+     "exists": true,
+     "next": null,
+     "readable": true,
+     "reason": null,
+     "source": "device",
+     "status": "ready",
+     "verifiable": null,
+     "writable": null
+    },
+    "gpu": {
+     "exists": true,
+     "next": null,
+     "readable": true,
+     "reason": null,
+     "source": "device",
+     "status": "ready",
+     "verifiable": null,
+     "writable": null
+    },
+    "stability": {
+     "exists": true,
+     "next": null,
+     "readable": true,
+     "reason": null,
+     "source": "device",
+     "status": "ready",
+     "verifiable": null,
+     "writable": null
+    },
+    "temp": {
+     "exists": false,
+     "next": null,
+     "readable": null,
+     "reason": "no_sensor",
+     "source": "device",
+     "status": "unavailable",
+     "verifiable": null,
+     "writable": null
+    }
+   },
+   "power": {
+    "exists": true,
+    "next": null,
+    "readable": true,
+    "reason": null,
+    "source": "steamos-manager",
+    "status": "ready",
+    "verifiable": true,
+    "writable": true
+   }
+  },
+  "config": {
+   "fps_limit": {
+    "applied": true,
+    "current": 60,
+    "matches": true,
+    "recommended": 60
+   },
+   "power": {
+    "applied": true,
+    "current": 15,
+    "matches": true,
+    "recommended": 15
+   }
+  },
+  "goal": "equilibrado",
+  "perf": {
+   "evidence": "graphics_unknown",
+   "proof": "unknown",
+   "seen": {
+    "as_now": false,
+    "at": "2026-01-02 00:16",
+    "fps": [
+     61,
+     61
+    ],
+    "min": 24,
+    "n": 2
+   },
+   "sessions": 2,
+   "target": 60,
+   "verdict": null
+  },
+  "state": {
+   "actions": [
+    {
+     "id": "open_once"
+    }
+   ],
+   "code": "not_optimized",
+   "install": "partial",
+   "lines": [
+    {
+     "code": "applied",
+     "parts": [
+      "power",
+      "fps_limit"
+     ]
+    },
+    {
+     "code": "pending",
+     "part": "graphics",
+     "reason": "file_missing"
+    },
+    {
+     "at": {
+      "fps": 60,
+      "measured": false,
+      "watts": 15
+     },
+     "code": "first",
+     "fps": 60,
+     "from": "no_device",
+     "watts": 15
+    }
+   ],
+   "summary": {
+    "can_change": [
+     "power",
+     "fps_limit"
+    ],
+    "can_measure": [
+     "fps",
+     "stability",
+     "apu_w",
+     "battery",
+     "gpu"
+    ],
+    "later": [
+     "graphics"
+    ],
+    "unknown_measure": false
+   },
+   "tone": "muted"
+  }
+ }
+}

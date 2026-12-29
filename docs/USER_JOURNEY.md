@@ -130,6 +130,14 @@ and FPS change now and graphics when it closes. I keep a copy of your settings f
 | **Optimized** | Every row matches | The rows collapsed under "✓ 11 already optimal", the last measured session, no primary button |
 | **Graphics not editable** | The game keeps its settings where SweetSpot can't write them | Only the power and FPS rows, plus "This game's graphics can't be changed from here" |
 
+**The first screen's summary** (Dec 29, plan block 08; a provisional design decision, taken under delegated supervision: its place and texts are still to be
+validated). Optimize opens with four lines: the goal, the state (the chip's own), what's next, and why, with the FPS measured when there are any
+("54 and 55 FPS of 60 in the last two sessions measured with this setup. It misses the target."). What's next only names a button that's on the screen, or something the player does:
+it applies nothing. It says that the target is held only with the backend's verdict (two sessions that agree, played as the game is set up now), and while the
+answer for another game, priority or target comes it says it's being checked; if it doesn't come in 15 seconds, that it couldn't be. Each pick has its own 15 seconds, though it goes back to the one
+before, and what comes late for an earlier pick is dropped. "See the data" has the measurement, its source, when the last session was, where
+the recommended watts come from, and what SweetSpot doesn't change here, each with why.
+
 The panel saves the state it computed, so the library label, the game list and the launch notice say the same as the
 panel. The panel's tabs are Optimize, Measure (read-only since Dec 18: no power controls; watts and FPS are set by
 Optimize, or by hand in Steam's Performance menu) and Compatibility.
