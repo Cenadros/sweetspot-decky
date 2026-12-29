@@ -69,6 +69,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Optimize offers only what can be applied now, is named after it ("Apply power and FPS"), and afterwards says what
   was applied and what wasn't. A part that couldn't be applied stays shown until it is.
 - The panel, the game list, the label on the game's page and the notice when a game opens always show the same state.
+- "Your games" counts as optimized only the games that say so, and the label on a game's page never shows the state of the game you were at before,
+  nor of the one a shortcut opened before if you change it while SweetSpot looks at it. The notice when a game opens no longer waits for Power Control if it doesn't answer.
 - If a game's data are read twice in a row, or you go to another game and back, a late answer from the first read no
   longer puts older power, battery or session data back in the panel.
 - The Quality priority is called Quality everywhere (it was "Image" in places).
@@ -254,6 +256,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Optimizar ofrece solo lo que se puede aplicar ahora, se llama como lo que hace («Aplicar potencia y FPS») y después
   dice qué se aplicó y qué no. Lo que no se pudo aplicar sigue a la vista hasta que se aplique.
 - El panel, la lista de juegos, la etiqueta de la página del juego y el aviso al abrirlo dicen siempre el mismo estado.
+- «Tus juegos» cuenta como optimizados solo los juegos que lo dicen, y la etiqueta de la página de un juego nunca muestra el estado del que mirabas
+  antes, ni del que abría antes un acceso directo si lo cambias mientras SweetSpot lo mira. El aviso al abrir un juego ya no espera a Panel de Control si no responde.
 - Si los datos de un juego se leen dos veces seguidas, o pasas a otro juego y vuelves, una respuesta tardía de la
   primera lectura ya no devuelve al panel datos anteriores de potencia, batería o sesiones.
 - La prioridad Calidad se llama Calidad en todas partes (en algunos sitios ponía «Imagen»).

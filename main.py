@@ -8118,7 +8118,12 @@ class Plugin:
                 jobs.pop(appid)
 
     async def game_status(self, appid: int) -> dict:
-        """Lightweight status for the game page button (no network or searches)."""
+        """Lightweight status for the game page button (no network or searches), all of one game: of a shortcut that won't stay the same one while
+        it's read, nothing's told."""
+        got = await self._read_of_one(appid, lambda: self._read_status(appid))
+        return got[0] if got else {"has_profile": False, "last_applied": {}, "panel": None, "gfx_optimized": None, "eval": None}
+
+    async def _read_status(self, appid: int) -> dict:
         profile = await asyncio.to_thread(_load_profile, appid)
         last = _get_last(appid) or {}
         panel = last.get("panel")
@@ -8131,29 +8136,55 @@ class Plugin:
 
     async def list_games(self) -> list:
         """The games SweetSpot knows (applied, played or with a profile), with their state: the panel's list when no
-        game is chosen."""
+        game is chosen. A shortcut that became another game meanwhile is read again; of one that won't stay the same, or whose data can't be told apart now, nothing's told but that it's there ("unsettled")."""
         backend = await asyncio.to_thread(self._power_backend)
         running = set(getattr(self, "_sessions", {}))
         self._settle_installs()
 
-        def run():
-            every, out = _sessions_all(), []
-            for a in _game_ids(every):
-                last = _get_last(a) or {}
-                if not last and not _load_profile(a):
-                    continue
-                panel = last.get("panel")
-                gfx, checkable = _optimized_preset(a, (panel or {}).get("goal") or last.get("goal_key"))
-                panel = _panel_now(a, panel, gfx, checkable)
+        def one(a, every=None) -> dict | None:
+            last = _get_last(a) or {}
+            if not last and not _load_profile(a):
+                return None
+            panel = last.get("panel")
+            gfx, checkable = _optimized_preset(a, (panel or {}).get("goal") or last.get("goal_key"))
+            panel = _panel_now(a, panel, gfx, checkable)
+            try:
+                ev = _game_eval(a, backend, a in running, light=True, sessions_all=every)
+            except Exception as e:  # noqa: BLE001
+                decky.logger.error(f"Capabilities {a}: {e}")
+                ev = None
+            return {"appid": a, "panel": panel, "gfx_optimized": gfx, "has_goals": _has_goals(a),
+                    "goal": last.get("goal_key") or last.get("preset"), "eval": ev}
+
+        def run(only=None) -> tuple:
+            """({game: its row}, {shortcut: _held from before it was read})"""
+            was = {a: _held(a) for a in (_game_ids(_sessions_all()) if only is None else only) if a >= STEAM_SHORTCUT_MIN}  # (before anything of theirs is read)
+            every = _sessions_all()
+            rows = {a: one(a, every) for a in (_game_ids(every) if only is None else only)}
+            return rows, was
+        out, left = {}, None
+        for i in range(READ_TRIES):
+            for a in left or ():
+                lock = self.__dict__.setdefault("_file_locks", {}).get(a)
+                if lock and lock.locked():
+                    continue  # its files are being written: the list doesn't wait for that
                 try:
-                    ev = _game_eval(a, backend, a in running, light=True, sessions_all=every)
+                    self._settle_install(a)
                 except Exception as e:  # noqa: BLE001
-                    decky.logger.error(f"Capabilities {a}: {e}")
-                    ev = None
-                out.append({"appid": a, "panel": panel, "gfx_optimized": gfx, "has_goals": _has_goals(a),
-                            "goal": last.get("goal_key") or last.get("preset"), "eval": ev})
-            return out
-        return await asyncio.to_thread(run)
+                    decky.logger.error(f"What belongs to {a}'s program: {e}")
+            rows, was = await asyncio.to_thread(run, left)
+            out.update(rows)
+            left = []
+            for a in rows:
+                if a >= STEAM_SHORTCUT_MIN:
+                    if a not in was or was[a] != _held(a) or _not_its_own(a):  # (both now, with no pause in between: another call may settle it)
+                        left.append(a)
+                    await asyncio.sleep(0)  # (with many of them, whatever else is waiting goes in between)
+            if not left:
+                break
+        for a in left:  # it's there, and that's all that's said of it
+            out[a] = {"appid": a, "panel": None, "gfx_optimized": None, "has_goals": False, "goal": None, "eval": None, "unsettled": True}
+        return [x for x in out.values() if x]
 
     async def diagnosis_preview(self) -> dict:
         """The diagnosis (advisor/diagnostics.py), for the player to see it, when they ask for it: {"ok": True, "text": the document itself}. It only reads. It isn't kept, written nor sent, and none of it goes to the log (what looking at a game says there, as for the list of games, does).

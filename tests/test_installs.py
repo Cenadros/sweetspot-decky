@@ -82,6 +82,20 @@ def put(path, data=INI, mtime=None):
     return path
 
 
+def anew(path, data):
+    """Written as another file in its place, for what goes by a write being noticed: with the same contents and size, only its times would tell, and two writes may have
+    the same ones. Those before are kept, so that none gets the inode of one there was."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    before = sorted(path.parent.glob(f"{path.name}.was-*"))
+    if path.exists():
+        os.link(path, path.with_name(f"{path.name}.was-{len(before):04d}"))
+    new = path.with_name(f"{path.name}.new")
+    new.write_bytes(data)
+    assert new.stat().st_ino not in {f.stat().st_ino for f in path.parent.glob(f"{path.name}.was-*")}
+    os.replace(new, path)
+    return path
+
+
 def steam(name, files=None, installdir=None, prefix=False, appid=None):
     """A Steam game: (app id, install folder). files: {relative path: contents}."""
     if appid is None:
@@ -102,15 +116,15 @@ def user(appid):
     return STEAM / f"steamapps/compatdata/{appid}/pfx/drive_c/users/steamuser"
 
 
-def shortcuts(rows, account="1"):
-    """shortcuts.vdf as Steam writes it: [(app id, name, exe[, launch options])]."""
+def shortcuts(rows, account="1", write=put):
+    """shortcuts.vdf as Steam writes it: [(app id, name, exe[, launch options])]. write: put, in place, or anew."""
     b = b"\0shortcuts\0"
     for i, (a, name, exe, *options) in enumerate(rows):
         b += b"\0" + str(i).encode() + b"\0" + b"\x02appid\0" + struct.pack("<I", a)
         for k, v in (("AppName", name), ("Exe", f'"{exe}"'), ("StartDir", f'"{Path(str(exe)).parent}"'), ("LaunchOptions", "".join(options))):
             b += b"\x01" + k.encode() + b"\0" + str(v).encode() + b"\0"
         b += b"\x02IsHidden\0" + struct.pack("<I", 0) + b"\0tags\0\x08\x08"
-    put(STEAM / f"userdata/{account}/config/shortcuts.vdf", b + b"\x08\x08")
+    write(STEAM / f"userdata/{account}/config/shortcuts.vdf", b + b"\x08\x08")
 
 
 def run(coro):
@@ -2109,6 +2123,107 @@ def the_panel_opened_after_changing_a_shortcut_in_play():
     look(a)
     eq(m._sessions_all().get(str(a)), None)
     assert run(p.restore_backup(a, stamp))["ok"]
+
+
+@test
+def the_label_and_the_list_are_of_one_game():
+    """The shortcut is made to open Bravo while SweetSpot looks at Alfa for the game's page or for the list: Alfa's state is never told as Bravo's."""
+    p, real = m.Plugin(), m._game_eval
+    for n, how in enumerate(("game_status", "list_games")):
+        for times in (0, 1, 99):  # (99: it won't stay the same one)
+            a, other = 3100015250 + 10 * n + min(times, 2), 3100015280 + 10 * n + min(times, 2)
+            put(user(a) / "AppData/Local/Atajo/settings.ini")
+            alfa, bravo, fixed = (put(HOME / f"Juegos/{how}{times}/{x}.exe", PE) for x in ("alfa", "bravo", "fijo"))
+
+            def opens(exe, a=a, other=other, fixed=fixed):
+                shortcuts([(a, "Atajo", exe), (other, "Otro", fixed)], write=anew)
+
+            def told(x):
+                r = run(p.game_status(x)) if how == "game_status" else next((g for g in run(p.list_games()) if g["appid"] == x), None)
+                return r and [r["gfx_optimized"], r["eval"] and [r["eval"]["goal"], r["eval"]["perf"]["target"]]]
+            opens(alfa)
+            look(a)
+            assert run(p.apply_graphics(a, "equilibrado"))["ok"]
+            run(p.set_game_goal(a, "equilibrado"))
+            run(p.set_fps_target(a, 41))
+            opens(bravo)
+            look(a)
+            run(p.set_game_goal(a, "calidad"))
+            run(p.set_fps_target(a, 33))
+            opens(alfa)
+            look(a)
+            look(other)
+            run(p.set_game_goal(other, "bateria"))
+            run(p.set_fps_target(other, 44))
+            eq(told(a), ["equilibrado", ["equilibrado", 41]], (how, times))
+            left = [times]
+
+            def slow(x, *k, **kk):
+                out = real(x, *k, **kk)
+                if x == a and left[0]:
+                    left[0] -= 1
+                    opens(bravo if left[0] % 2 == 0 else alfa)
+                return out
+            m._game_eval = slow
+            try:
+                got = told(a)
+            finally:
+                m._game_eval = real
+            if times == 1:
+                eq([got[1], told(a)], [["calidad", 33], got], (how, "Bravo's own"))
+            elif times:
+                eq(got, [None, None], (how, "it's there, and nothing's said of it"))
+                assert left[0] >= 99 - m.READ_TRIES - 1, "nor is it looked at for ever"
+            else:
+                eq(got, ["equilibrado", ["equilibrado", 41]], (how, "nothing changed"))
+            eq(told(other)[1], ["bateria", 44], (how, "the other shortcut's is its own all along"))
+            if times:
+                continue
+            seen = []
+
+            def there_and_back(x, *k, **kk):
+                if x != a:
+                    return real(x, *k, **kk)
+                seen.append(x)
+                if len(seen) > 1:
+                    return real(x, *k, **kk)
+                opens(bravo)
+                try:
+                    return {**(real(x, *k, **kk) or {}), "goal": "of Bravo"}
+                finally:
+                    opens(alfa)
+            m._game_eval = there_and_back
+            try:
+                eq([told(a), len(seen)], [["equilibrado", ["equilibrado", 41]], 2], (how, "Alfa's again by the end: what was read halfway isn't told"))
+            finally:
+                m._game_eval = real
+            if how != "list_games":
+                continue
+            thread, moved = asyncio.to_thread, []
+
+            async def and_then(f, *k, **kk):
+                out = await thread(f, *k, **kk)
+                if not moved and isinstance(out, tuple) and a in (out[0] or {}):  # (its row's just been read)
+                    moved.append(a)
+                    opens(bravo)
+                    p._settle_install(a)  # another call saw to it: its data are Bravo's already
+                return out
+            asyncio.to_thread = and_then
+            try:
+                eq([told(a)[1], moved], [["calidad", 33], [a]], "changed, and settled by another call, just after it was read")
+            finally:
+                asyncio.to_thread = thread
+            opens(alfa)
+            eq(told(a), ["equilibrado", ["equilibrado", 41]])
+
+            async def busy():  # Alfa's files are being written as the shortcut changes: the list doesn't wait, nor tells one's as the other's
+                async with p.__dict__.setdefault("_file_locks", {}).setdefault(a, asyncio.Lock()):
+                    opens(bravo)
+                    return await asyncio.wait_for(p.list_games(), 20)
+            rows = {g["appid"]: g for g in run(busy())}
+            eq([rows[a].get("unsettled"), rows[a]["eval"], rows[a]["panel"], rows[a]["goal"], rows[other]["eval"]["perf"]["target"]], [True, None, None, None, 44])
+            p.__dict__["_file_locks"].pop(a)  # (it was of that loop)
+            eq(told(a)[1], ["calidad", 33], "and once they are")
 
 
 @test

@@ -1,0 +1,258 @@
+// The game list, the label on a game's page and the notice as a game opens: they say what the backend said of that very game, and nothing's
+// counted as optimized without it. GameList, LibraryButton and onAllyEvent are src/index.tsx's, compiled on the spot as they're written there,
+// drawn by a React of the test's own (state, effects and what each drawing keeps) with made-up games, in both languages.
+// Run: node --experimental-strip-types tests/frontend/library.test.ts (CI: frontend job).
+import { readFileSync, realpathSync } from "node:fs";
+import { createRequire } from "node:module";
+import { en } from "../../src/i18n/en.ts";
+import { es } from "../../src/i18n/es.ts";
+
+const ts = createRequire(realpathSync(new URL("../../node_modules/@decky/rollup/package.json", import.meta.url)))("typescript");
+let passed = 0, failed = 0;
+async function test(name: string, f: () => Promise<void> | void) {
+  try { await f(); passed++; console.log(`ok    ${name}`); } catch (e) { failed++; console.log(`FAIL  ${name}\n${(e as Error).stack}`); }
+}
+function eq(a: unknown, b: unknown, msg = "") {
+  if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${msg}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`);
+}
+const src = (f: string) => readFileSync(new URL(`../../src/${f}`, import.meta.url), "utf8");
+/** What's between those two, once: if the panel's code moves, this stops instead of testing something else */
+function piece(text: string, from: string, to: string) {
+  const i = text.indexOf(from), j = text.indexOf(to, i);
+  if (i < 0 || j < 0 || text.indexOf(from, i + 1) >= 0) throw new Error(`not found, or twice: ${from}`);
+  return text.slice(i, j);
+}
+const index = src("index.tsx");
+const CODE = [
+  piece(src("i18n/index.ts"), "export function t(", "// Spanish display text"),
+  piece(src("caps.tsx"), "const PARTS: Part[]", "/** What Optimize would apply now"),
+  piece(index, "const PANEL_SAVED = ", "const steamPerfReady"),
+  piece(index, "function GameList() {", "/** A collapsed list inside a card"),
+  piece(index, "function Chip({", "function Row({"),
+  piece(index, "function LibraryButton({", "function patchLibraryApp("),
+  piece(index, "function onAllyEvent(", "  if (kind === \"learn_cmd\")") + "}",
+].join("\n").replace(/^export /gm, "");
+const js = ts.transpileModule(CODE, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None, jsx: ts.JsxEmit.React, jsxFactory: "h", jsxFragmentFactory: "Fragment" } }).outputText;
+const settle = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); };
+type Held = { of: number; ok: (x: any) => void; no: () => void };
+type Node = { type: any; props: any; children: any[] };
+
+const PRESET = { es: { bateria: "Batería", equilibrado: "Equilibrado", calidad: "Calidad" }, en: { bateria: "Battery", equilibrado: "Balanced", calidad: "Quality" } } as Record<string, Record<string, string>>;
+/** The backend's answer about a game (get_game's "eval"), of what these places read */
+const evalOf = (code: string, tone: string, goal = "equilibrado", target = 60) => ({ goal, state: { code, tone, lines: [], actions: [] }, perf: { sessions: 2, verdict: code === "optimized" ? "meets" : null, target } });
+
+function console_(lang: "es" | "en") {
+  let now = 0, id = 0;
+  const timers = new Map<number, [number, () => void]>();
+  const pass = async (ms: number) => {
+    now += ms;
+    for (const [k, [at, f]] of [...timers].sort((a, b) => a[1][0] - b[1][0])) if (at <= now && timers.delete(k)) { f(); await settle(); }
+    await settle();
+  };
+  const status: Held[] = [], lists: Held[] = [], watts: Held[] = [], toasts: any[] = [], went: string[] = [], events = new Map<string, Set<(e: any) => void>>();
+  const ask = (to: Held[]) => (of = 0) => new Promise<any>((ok, no) => to.push({ of, ok, no: () => no(new Error("made up")) }));
+  let hooks: any[] = [], at = 0, dirty = false;
+  const useState = (first: any) => {
+    const me = hooks, k = at++;
+    if (!(k in me)) me[k] = { v: typeof first === "function" ? first() : first };
+    return [me[k].v, (x: any) => { me[k].v = typeof x === "function" ? x(me[k].v) : x; dirty = true; }];
+  };
+  const useRef = (v: any) => useState(() => ({ current: v }))[0];
+  const useEffect = (f: () => any, deps?: any[]) => {
+    const k = at++, was = hooks[k];
+    if (was && deps && was.deps.every((x: any, i: number) => Object.is(x, deps[i]))) return;
+    hooks[k] = { deps, f, off: was?.off, go: true };
+  };
+  const none = () => null;
+  const env: Record<string, unknown> = {
+    dict: lang === "es" ? es : en, es, useState, useRef, useEffect, h: (type: any, props: any, ...children: any[]): Node => ({ type, props: props ?? {}, children }), Fragment: "fragment",
+    listGames: ask(lists), gameStatus: ask(status), pdcTdp: ask(watts), PRESET_LABEL: PRESET[lang], appName: (a: number) => `Game ${a}`, openAllyTab: () => went.push("panel"),
+    Navigation: { Navigate: (x: string) => went.push(x) }, toaster: { toast: (x: any) => toasts.push(x) }, CSS: "", RS_CSS: "", Focusable: "Focusable", DialogButton: "DialogButton", Spinner: "Spinner", AllyIcon: "icon",
+    UpdateCard: none, AdvancedSettings: none, DiagnosisRow: none, UpdateFooter: none, UpdateToggle: none, lastTab: "", steamPerfWant: none, steamPerfTrial: none, trialEvent: none,
+    window: { appStore: { GetAppOverviewByAppID: () => ({ installed: true }) }, addEventListener: (n: string, f: any) => void (events.get(n) ?? events.set(n, new Set()).get(n)!).add(f), removeEventListener: (n: string, f: any) => void events.get(n)?.delete(f) },
+    setTimeout: (f: () => void, ms: number) => (timers.set(++id, [now + ms, f]), id), clearTimeout: (k: number) => void timers.delete(k),
+  };
+  const made = new Function(...Object.keys(env), `${js}\nreturn { GameList, LibraryButton, onAllyEvent, PANEL_SAVED };`)(...Object.values(env));
+  /** One of them on screen, drawn again as its state changes */
+  const show = (C: (p: any) => Node, first: any = {}) => {
+    const mine: any[] = [];
+    const drawings: string[] = [];
+    let props = first, tree!: Node;
+    const draw = () => {
+      do {
+        dirty = false, hooks = mine, at = 0;
+        tree = C(props);
+        drawings.push(text(tree)); // (what's seen before the effects run)
+        for (const x of mine) if (x?.go) { x.go = false; x.off?.(); x.off = x.f(); }
+      } while (dirty);
+    };
+    const all = (n: any, out: Node[] = []): Node[] => {
+      if (Array.isArray(n)) n.forEach((x) => all(x, out));
+      else if (n && typeof n === "object") typeof n.type === "function" ? all(n.type({ ...n.props, children: n.children }), out) : (out.push(n), all(n.children, out));
+      return out;
+    };
+    const text = (n: any): string => (Array.isArray(n) ? n.map(text).join("") : n && typeof n === "object" ? (typeof n.type === "function" ? text(n.type({ ...n.props, children: n.children })) : text(n.children)) : n == null || typeof n === "boolean" ? "" : String(n));
+    draw();
+    return {
+      drawings,
+      /** What has arrived is drawn */
+      drawn: async () => { await settle(); if (dirty) draw(); return tree; },
+      goes: async (next: any) => { props = next; draw(); await settle(); },
+      text: () => text(tree), nodes: (pick: (n: Node) => boolean) => all(tree).filter(pick), textOf: text,
+      close: () => mine.forEach((x) => x?.off?.()),
+    };
+  };
+  return { made, show, status, lists, watts, toasts, went, pass, timers, fire: (n: string, detail: unknown) => events.get(n)?.forEach((f) => f({ detail })) };
+}
+const LANGS = ["es", "en"] as const;
+const dict = { es, en } as Record<string, Record<string, string>>;
+
+/** The list with those games on it: its counters by name, its rows' chips, and the rows */
+async function listed(lang: "es" | "en", games: any[]) {
+  const c = console_(lang), v = c.show(c.made.GameList);
+  c.lists[0].ok(games.map((g, i) => ({ appid: i + 1, panel: null, gfx_optimized: null, has_goals: true, goal: null, ...g })));
+  await v.drawn();
+  const at = (cls: string) => v.nodes((n) => typeof n.props.className === "string" && n.props.className.split(" ").includes(cls));
+  const counts = Object.fromEntries(at("aa-stat").map((n) => [v.textOf(n.children[0]), Number(v.textOf(n.children[1]))]));
+  return { c, v, counts, chips: at("aa-chip").map((n) => [v.textOf(n), n.props.className]), rows: v.nodes((n) => n.props.className === "aa-game") };
+}
+
+await test("the counter of optimized games has only the ones the backend says are", async () => {
+  for (const lang of LANGS) {
+    const d = dict[lang], old = { state: "optimized", goal: "equilibrado", fps: 60, todo: 0, known: 3, total: 3 };
+    const { counts, chips } = await listed(lang, [{ eval: evalOf("optimized", "ok") }, { eval: null, panel: old }, { eval: evalOf("applied", "info"), panel: old }, { eval: evalOf("goal_missed", "bad"), panel: old }]);
+    eq(counts, { [d["list.optimized"]]: 1, [d["list.attention"]]: 1, [d["list.notOptimized"]]: 0, [d["list.notChecked"]]: 2 }, lang);
+    eq(chips.filter(([x]) => x === d["caps.state.optimized"]).length, 1, "as many as say so");
+  }
+});
+
+await test("a game that says it isn't checked is among the ones not checked", async () => {
+  for (const lang of LANGS) {
+    const d = dict[lang];
+    const { counts, chips } = await listed(lang, [{ gfx_optimized: "bateria" }, { eval: null }, { has_goals: false, unsettled: true }, { has_goals: false }]); // (the last one has nothing to be told)
+    eq([chips.map(([x]) => x), counts[d["list.notChecked"]]], [[d["list.unchecked"], d["list.unchecked"], d["list.unchecked"]], 3], lang);
+  }
+});
+
+await test("a game's label is never the one of the game before", async () => {
+  for (const lang of LANGS) for (const how of ["waiting", "failed", "late"]) {
+    const d = dict[lang], c = console_(lang), v = c.show(c.made.LibraryButton, { appid: 1 });
+    c.status[0].ok({ eval: evalOf("optimized", "ok"), panel: { state: "optimized", goal: "equilibrado", fps: 60 } });
+    await v.drawn();
+    eq(v.text(), `${d["caps.state.optimized"]} · 60 FPS`);
+    await v.goes({ appid: 2 });
+    if (how === "failed") c.status[1].no();
+    await v.drawn();
+    eq(v.text(), "SweetSpot", `${lang} ${how}: nothing's known of this one yet`);
+    if (how === "late") {
+      c.status[1].ok({ eval: evalOf("not_optimized", "muted"), panel: null });
+      await v.drawn();
+      eq(v.text(), d["caps.state.not_optimized"]);
+    }
+  }
+});
+
+await test("back at a shortcut, its label isn't the one of the visit before: it may be another game's by now", async () => {
+  const A = 3000000001, B = 2;
+  for (const lang of LANGS) for (const how of ["waiting", "failed", "late", "answered"]) {
+    const d = dict[lang], c = console_(lang), v = c.show(c.made.LibraryButton, { appid: A }), what = `${lang} ${how}`;
+    c.status[0].ok({ eval: evalOf("optimized", "ok"), panel: { state: "optimized", goal: "equilibrado", fps: 60 } });
+    await v.drawn();
+    eq(v.text(), `${d["caps.state.optimized"]} · 60 FPS`);
+    c.fire(c.made.PANEL_SAVED, A); // a look of the first visit that's still on its way when it ends
+    const button = () => v.nodes((n) => n.type === "DialogButton").map((n) => [n.props.key ?? null, n.props.disabled ?? false]);
+    const first = button(), from = v.drawings.length;
+    await v.goes({ appid: B });
+    await v.goes({ appid: A });
+    eq(c.status.map((x) => x.of), [A, A, B, A], what);
+    if (how === "failed") c.status[3].no();
+    if (how === "late") c.status[2].ok({ eval: evalOf("incomplete", "warn"), panel: null }); // B's, once at A
+    c.status[1].ok({ eval: evalOf("optimized", "ok"), panel: null }); // and the first visit's
+    await v.drawn();
+    eq([...new Set(v.drawings.slice(from))], ["SweetSpot"], `${what}: not for a moment`);
+    eq(button(), first, `${what}: the same button, with the focus it had`);
+    if (how !== "answered") continue;
+    c.status[3].ok({ eval: evalOf("applied", "info"), panel: null });
+    await v.drawn();
+    eq(v.text(), d["caps.state.applied"], what);
+    const then = v.drawings.length;
+    c.fire(c.made.PANEL_SAVED, A), await v.goes({ appid: A }); // the same visit, asked again and drawn again
+    c.status[4].no(), await v.drawn();
+    c.fire(c.made.PANEL_SAVED, A), await v.drawn();
+    eq([c.status.length, v.text(), [...new Set(v.drawings.slice(then))]], [6, d["caps.state.applied"], [d["caps.state.applied"]]], `${what}: what's known of it stays meanwhile, and if that fails`);
+    c.status[5].ok({ eval: evalOf("optimized", "ok", "bateria", 40), panel: null }), await v.drawn();
+    eq(v.text(), `${d["caps.state.optimized"]} · 40 FPS`, what);
+  }
+});
+
+await test("the label stays at the newest answer, whichever comes last", async () => {
+  for (const lang of LANGS) for (const lost of [false, true]) {
+    const d = dict[lang], c = console_(lang), v = c.show(c.made.LibraryButton, { appid: 1 });
+    c.fire(c.made.PANEL_SAVED, 1); // (Optimize's, with the first look still on its way)
+    c.fire(c.made.PANEL_SAVED, 2); // another game's
+    eq(c.status.map((x) => x.of), [1, 1]);
+    if (lost) c.status[1].no();
+    else c.status[1].ok({ eval: evalOf("applied", "info"), panel: null });
+    await v.drawn();
+    c.status[0].ok({ eval: evalOf("not_optimized", "muted"), panel: null });
+    await v.drawn();
+    eq(v.text(), d[`caps.state.${lost ? "not_optimized" : "applied"}`], `${lang}: ${lost ? "the only one there is" : "the newest"}`);
+    v.close();
+    c.fire(c.made.PANEL_SAVED, 1);
+    eq(c.status.length, 2, "nor is it asked once it's gone");
+  }
+});
+
+await test("the FPS on the label are the ones it was judged at", async () => {
+  for (const lang of LANGS) {
+    const d = dict[lang], c = console_(lang), v = c.show(c.made.LibraryButton, { appid: 1 });
+    c.status[0].ok({ eval: evalOf("optimized", "ok", "bateria", 40), panel: { state: "optimized", goal: "equilibrado", fps: 60 } }); // the panel's last look was at another target
+    await v.drawn();
+    eq(v.text(), `${d["caps.state.optimized"]} · 40 FPS`, lang);
+  }
+});
+
+await test("with the gamepad: every game of the list can be gone to, and the label stays the same button as it's told something else", async () => {
+  for (const lang of LANGS) {
+    const { c, v, rows } = await listed(lang, [{ eval: null, panel: { state: "optimized", goal: "calidad", fps: 60, todo: 0, known: 1, total: 1 } }, { eval: evalOf("incomplete", "warn") }, { gfx_optimized: "bateria" }]);
+    eq(rows.map((n) => [n.type, v.textOf(n.children[0].children[0]), typeof n.props.onActivate, n.props.onActivate.toString() === n.props.onClick.toString()]),
+      [["Focusable", "Game 2", "function", true], ["Focusable", "Game 3", "function", true], ["Focusable", "Game 1", "function", true]], "what needs attention first");
+    rows[2].props.onActivate(), await c.pass(400);
+    eq(c.went, ["/library/app/1", "panel"]);
+    const b = console_(lang), l = b.show(b.made.LibraryButton, { appid: 1 });
+    const button = () => l.nodes((n) => n.type === "DialogButton").map((n) => [n.props.key ?? null, n.props.disabled ?? false, typeof n.props.onClick]);
+    const first = button();
+    eq(first, [[null, false, "function"]], "it's there before anything's known");
+    b.status[0].ok({ eval: evalOf("optimized", "ok"), panel: null }), await l.drawn();
+    eq(button(), first);
+    await l.goes({ appid: 2 });
+    eq(button(), first);
+  }
+});
+
+await test("a shortcut nothing can be told of now says nothing of the game it opened before", async () => {
+  for (const lang of LANGS) {
+    const c = console_(lang), v = c.show(c.made.LibraryButton, { appid: 3000000001 });
+    c.status[0].ok({ eval: evalOf("optimized", "ok"), panel: null }), await v.drawn();
+    c.fire(c.made.PANEL_SAVED, 3000000001);
+    c.status[1].ok({ has_profile: false, last_applied: {}, panel: null, gfx_optimized: null, eval: null }), await v.drawn(); // (game_status, when it won't stay the same one)
+    eq(v.text(), "SweetSpot");
+  }
+});
+
+await test("the notice as a game opens doesn't wait for its watts till it's another moment", async () => {
+  for (const lang of LANGS) {
+    const d = dict[lang], c = console_(lang), told = JSON.stringify({ kind: "status", preset: "bateria", state: "applied", fps: 40, watts: null });
+    c.made.onAllyEvent("notice", 1, told);
+    await c.pass(500), c.watts[0].ok({ own: true, watts: 12 }), await settle();
+    eq(c.toasts.map((x) => [x.title, x.body]), [[`Game 1 · ${d["caps.state.applied"]}`, `${PRESET[lang].bateria} · 40 FPS · 12 W`]], "in time");
+    c.made.onAllyEvent("notice", 1, told);
+    await c.pass(3000);
+    eq(c.toasts.map((x) => x.body).slice(1), [`${PRESET[lang].bateria} · 40 FPS`], `${lang}: told without them`);
+    c.watts[1].ok({ own: true, watts: 12 }), await c.pass(60000);
+    eq(c.toasts.length, 2, "and once");
+  }
+});
+
+console.log(`\n${passed}/${passed + failed} passed`);
+if (failed) process.exit(1);
