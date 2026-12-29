@@ -1,0 +1,47 @@
+{
+ "SweetSpot's": {
+  "applied": true,
+  "asks": false,
+  "available": true,
+  "hz": 50,
+  "matches": true,
+  "shown": 25,
+  "wait": null
+ },
+ "none": {
+  "applied": false,
+  "asks": true,
+  "available": true,
+  "hz": null,
+  "matches": false,
+  "shown": 25,
+  "wait": null
+ },
+ "the player's": {
+  "applied": false,
+  "asks": false,
+  "available": true,
+  "hz": 60,
+  "matches": true,
+  "shown": 25,
+  "wait": null
+ },
+ "the player's, another": {
+  "applied": false,
+  "asks": true,
+  "available": true,
+  "hz": 60,
+  "matches": false,
+  "shown": 25,
+  "wait": null
+ },
+ "waiting": {
+  "applied": false,
+  "asks": false,
+  "available": true,
+  "hz": 60,
+  "matches": false,
+  "shown": 25,
+  "wait": "open"
+ }
+}

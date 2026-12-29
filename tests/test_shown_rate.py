@@ -1,7 +1,7 @@
 """The FPS target and the refresh rate that the panel shows are the ones the backend goes by (plan blocks 04 and 08), on every screen it knows and one it doesn't: a target
 kept on a faster screen, and back on it; whole multiples; screens with variable refresh rate; and a game that Steam has no FPS limit for. Made-up games and consoles
-(test_session_ids.py's folder): no hardware, no Steam. tests/frontend/fixtures/shown_rate.json is what the backend asks of Steam for each target, for
-tests/frontend/shown_rate.test.ts to put next to what the panel says; made again with SWEETSPOT_FIXTURES=1.  Usage: python3 tests/test_shown_rate.py"""
+(test_session_ids.py's folder): no hardware, no Steam. tests/frontend/fixtures/shown_rate.json is what the backend asks of Steam for each target, and
+shown_rate_ways.json how the limit may be, for tests/frontend/shown_rate.test.ts to put next to what the panel says; made again with SWEETSPOT_FIXTURES=1.  Usage: python3 tests/test_shown_rate.py"""
 import json
 import os
 import sys
@@ -12,6 +12,7 @@ import test_session_ids as h  # noqa: E402
 
 m, eq, run, GOAL = h.m, h.eq, h.run, h.GOAL
 FIXTURE = Path(__file__).parent / "frontend" / "fixtures" / "shown_rate.json"
+WAYS = FIXTURE.with_name("shown_rate_ways.json")
 CONSOLES = {
     "rog_ally_x": {"sys_vendor": "ASUSTeK COMPUTER INC.", "board_name": "RC72LA"},
     "rog_ally": {"sys_vendor": "ASUSTeK COMPUTER INC.", "board_name": "RC71L"},
@@ -124,6 +125,33 @@ def the_rate_that_steam_is_asked_for():
     if os.environ.get("SWEETSPOT_FIXTURES"):
         FIXTURE.write_text(json.dumps(asked, indent=1, sort_keys=True) + "\n")
     eq(json.loads(FIXTURE.read_text()), asked)
+
+
+@test
+def the_rate_thats_there_may_be_another():
+    """Every way the limit of 25 FPS may be in on a screen that would suit at 50 Hz: SweetSpot's, waiting, or the player's own. The panel's note is told in all of them (they're
+    in the fixture), so it can't say what the screen has or will have."""
+    on("steam_deck_lcd")
+    ways = {
+        "the player's": dict(steam={"fps": 25, "refresh": 60}, steam_player={"fps": True}, steam_pending={}),
+        "the player's, another": dict(steam={"fps": 40, "refresh": 60}, steam_player={"fps": True}, steam_pending={}),
+        "waiting": dict(steam={"fps": 60, "refresh": 60}, steam_pending={"fps": 25, "refresh": 50, "req": 1}, steam_req=1, fps_cap=25),
+        "SweetSpot's": dict(steam={"fps": 25, "refresh": 50}, steam_pending={}, fps_cap=25),
+        "none": {},
+    }
+    out = {}
+    for name, x in ways.items():
+        a = h.game()
+        m._set_last(a, goal_key=GOAL, fps_target=25, **x)
+        info = looked(a)
+        cfg, last = info["eval"]["config"]["fps_limit"], m._get_last(a)
+        out[name] = {"available": info["fps_cap"]["available"], "shown": info["fps_target"], "matches": cfg["matches"], "applied": cfg["applied"], "wait": cfg.get("wait"),
+                     "asks": any("fps_limit" in (x.get("parts") or []) for x in info["eval"]["state"]["actions"]), "hz": (last.get("steam") or {}).get("refresh")}
+    eq(out["the player's"], {"available": True, "shown": 25, "matches": True, "applied": False, "wait": None, "asks": False, "hz": 60}, "nothing's asked, and the screen stays at 60")
+    eq([out["waiting"]["wait"], out["waiting"]["hz"], out["SweetSpot's"]["applied"], out["SweetSpot's"]["hz"]], ["open", 60, True, 50])
+    if os.environ.get("SWEETSPOT_FIXTURES"):
+        WAYS.write_text(json.dumps(out, indent=1, sort_keys=True) + "\n")
+    eq(json.loads(WAYS.read_text()), out)
 
 
 @test

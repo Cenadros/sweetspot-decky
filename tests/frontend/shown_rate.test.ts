@@ -1,4 +1,4 @@
-// What the panel says of the screen's refresh rate is what the backend asks of Steam (src/rate.ts; plan blocks 04 and 08). The backend's own answers, for every target of every
+// The refresh rate that the panel says suits a target is the one the backend would ask of Steam, and it's never said to be set (src/rate.ts; plan blocks 04 and 08). The backend's own answers, for every target of every
 // console: fixtures/shown_rate.json, written by tests/test_shown_rate.py. Run: node --experimental-strip-types tests/frontend/shown_rate.test.ts (CI: frontend job).
 import { readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -18,7 +18,7 @@ type One = { dev: Screen; rates: Record<string, number | null> | null };
 const all: Record<string, One> = JSON.parse(readFileSync(new URL("./fixtures/shown_rate.json", import.meta.url), "utf8"));
 const LCD = all.steam_deck_lcd.dev, OLED = all.steam_deck_oled.dev;
 
-test("what's announced is what Steam's asked for, at every target", () => {
+test("the one that suits is what Steam would be asked for, at every target", () => {
   let hz = 0, stutters: string[] = [];
   for (const [name, { dev, rates }] of Object.entries(all))
     for (const [f, asked] of Object.entries(rates ?? {})) {
@@ -73,8 +73,8 @@ function draw(words: Record<string, string>, o: { fps: number; dev: Screen | nul
 }
 
 test("drawn, in both languages: the note, the slider's ends, and nothing's kept by showing it", () => {
-  eq(draw(en, { fps: 25, dev: LCD }), { value: 25, min: 20, max: 60, notes: ["The screen will run at 50 Hz so it plays smoothly."], moved: [] });
-  eq(draw(es, { fps: 40, dev: OLED }), { value: 40, min: 20, max: 90, notes: ["La pantalla irá a 80 Hz para que vaya fluido."], moved: [] });
+  eq(draw(en, { fps: 25, dev: LCD }), { value: 25, min: 20, max: 60, notes: ["At these FPS, this screen can look smooth at 50 Hz."], moved: [] });
+  eq(draw(es, { fps: 40, dev: OLED }), { value: 40, min: 20, max: 90, notes: ["Con estos FPS, esta pantalla puede verse fluida a 80 Hz."], moved: [] });
   eq(draw(en, { fps: 35, dev: LCD }).notes, [en["v9.fps.deckStutter"].replace("{min}", "40")]);
   eq(draw(es, { fps: 60, dev: LCD }).notes, []);
   eq(draw(en, { fps: 60, dev: LCD, learned: true }).notes, [en["v9.fps.inherit"]], "what was learned is told when there's nothing of the rate");
@@ -83,6 +83,21 @@ test("drawn, in both languages: the note, the slider's ends, and nothing's kept 
   // an Auto-TDP the player has at 60: it stays unless Optimize has a limit to write
   eq([draw(en, { fps: 25, dev: LCD, autoNow: 60 }).notes, draw(en, { fps: 25, dev: LCD, autoNow: 60, rec: 9 }).notes.length], [[], 1]);
   eq(draw(en, { fps: 25, dev: LCD, autoNow: 60, rec: 9, writable: false }).notes, [], "nor can it be moved if Power Control can't be written");
+});
+
+test("however the limit is, what's said is a possibility, and the same", () => {
+  const ways: Record<string, any> = JSON.parse(readFileSync(new URL("./fixtures/shown_rate_ways.json", import.meta.url), "utf8"));
+  // one with the screen at another rate and nothing asked: the player's own limit
+  eq(Object.values(ways).some((x) => x.available && x.matches && !x.applied && !x.asks && x.hz === 60), true);
+  for (const [words, may, sure] of [[en, /\bcan\b/, /\bwill\b|\bruns?\b|\bis set\b|'ll\b/i], [es, /\bpuede\b/, /(^|\s)(irá|va|irán|van|queda|quedará|pone|pondrá)(\s|$)/i]] as [Record<string, string>, RegExp, RegExp][]) {
+    for (const [name, x] of Object.entries(ways)) {
+      const [note, ...more] = draw(words, { fps: x.shown, dev: LCD, capOk: x.available }).notes;
+      eq([note.includes("50 Hz"), may.test(note), sure.test(note), more], [true, true, false, []], `${name}: ${note}`);
+    }
+    // the 30 or 40 FPS that it offers are at a rate too
+    const last = draw(words, { fps: 35, dev: LCD }).notes[0].split(". ").at(-1)!;
+    eq([last.includes("30") && last.includes("40"), may.test(last), sure.test(last)], [true, true, false], last);
+  }
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

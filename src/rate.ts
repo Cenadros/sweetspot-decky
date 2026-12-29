@@ -1,4 +1,5 @@
-/** What the panel says of the screen's refresh rate beside the FPS target. Only a screen without variable refresh rate (refresh_min) has it set by SweetSpot, along with
+/** What the panel says of the screen's refresh rate beside the FPS target: which one suits it, never that it's set or will be. The limit may be waiting, or be the
+ * player's own, with the rate they have: then nothing's asked of Steam. Only a screen without variable refresh rate (refresh_min) has it set by SweetSpot, along with
  * Steam's FPS limit, to a whole multiple of it: the same one the backend asks for (main.py, _even_refresh; tests/test_shown_rate.py). */
 export type Screen = { max_hz: number; refresh_min?: number | null };
 
