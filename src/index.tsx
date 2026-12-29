@@ -793,13 +793,18 @@ function Content() {
   };
   const doFpsTarget = (fps: number | null) => {
     setFpsDraft(fps);
-    const was = fpsHold.current;
-    const hold = (fpsHold.current = tries.hold());
-    tries.release(was); // (a newer move is the one waited for)
-    tries.begin();
     clearTimeout(fpsTimer.current);
     const seq = ++fpsSeq.current;
     const id = appid;
+    const was = fpsHold.current;
+    const hold = (fpsHold.current = tries.hold(() => {
+      if (fpsSeq.current !== seq) return;
+      setFpsDraft(undefined); // it was never told whether it was kept: the one that is, once it's loaded
+      toaster.toast({ title: "SweetSpot", body: t("common.error") });
+      void reload(id);
+    }));
+    tries.release(was); // (a newer move is the one waited for)
+    tries.begin();
     const o = ordersOn(order, info.whose);
     // the slider moves one FPS at a time: saved once it stops
     fpsTimer.current = setTimeout(async () => {
@@ -822,8 +827,8 @@ function Content() {
     clearTimeout(fpsTimer.current);
     const seq = ++fpsSeq.current;
     setFpsDraft(fps);
-    tries.release(fpsHold.current); // (the slider's, dropped)
     const hold = tries.hold();
+    tries.release(fpsHold.current); // (the slider's, dropped)
     tries.begin();
     setBusy(true);
     try {
@@ -1070,7 +1075,7 @@ function Content() {
   if (evStale) unanswered.current = onView;
   const late = evStale && tries.late(onView);
   const stateChip: [string, Tone] = evStale
-    ? [t(late ? "fs.unchecked" : "caps.state.analysing"), "muted"]
+    ? [t(late && !working ? "fs.unchecked" : "caps.state.analysing"), "muted"]
     : liveHere && optimizedNow
     ? [t("v10.live.chip", { fps: liveHere.target }), "warn"]
     : ev

@@ -40,10 +40,11 @@ export function attempts(redraw: () => void, clock: Clock = REAL) {
     held.delete(id);
     if (!held.size) redraw();
   };
-  /** Something is being saved: nothing's asked till it's released, or till its time is over (it may never be told, and the answer says what's kept) */
-  const hold = (): number => {
+  /** Something is being saved: nothing's asked till it's released, or till its time is over (it may never be told, and the answer says what's kept).
+   * over: what to do then, before anything's asked */
+  const hold = (over?: () => void): number => {
     const id = ++ids;
-    held.set(id, clock.set(() => release(id), LATE_MS));
+    held.set(id, clock.set(() => (over?.(), release(id)), LATE_MS));
     return id;
   };
   const free = () => {

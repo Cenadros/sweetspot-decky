@@ -227,16 +227,29 @@ await test("a target being saved: asked once it's kept, and not for each move of
   eq([p.screen(), p.asked.length, p.tries.saving(), p.timers.size], [HOLDS, n + 1, false, 0]);
 });
 
-await test("a target that's never told whether it was kept: said in its time, asked anyway, and right once it's told", async () => {
+await test("a target that's never told whether it was kept: the one that is, once its time is over", async () => {
+  for (const kept of [60, 40]) {
+    const p = panel();
+    await p.start();
+    const n = p.asked.length;
+    await p.slide(40), await p.pass(LATE_MS - 1);
+    eq([p.screen(), p.asked.length, p.s.draft], [WAITING, n, 40]);
+    await p.pass(1);
+    eq([p.s.draft, p.tries.saving(), p.toasts, p.gets.length], [undefined, false, ["error"], 1], "nothing's being saved any more, and it's said");
+    await p.load(0, 1, "equilibrado", kept);
+    eq([p.screen(), p.s.target], [HOLDS, kept]);
+    await p.save(0, true), await p.load(1, 1, "equilibrado", 40); // told at last
+    eq([p.screen(), p.s.target, p.toasts.length], [HOLDS, 40, 1]);
+  }
+});
+
+await test("one that ran out doesn't touch a newer move, nor another game", async () => {
   const p = panel();
   await p.start();
-  const n = p.asked.length;
-  await p.slide(40), await p.pass(LATE_MS - 1);
-  eq([p.screen(), p.asked.length], [WAITING, n]);
-  await p.pass(1);
-  eq([p.screen(), p.asked.length], [LATE, n + 1]);
-  await p.save(0, true), await p.load(0, 1, "equilibrado", 40);
-  eq([p.screen(), p.s.draft], [HOLDS, undefined]);
+  await p.slide(50), await p.pass(LATE_MS - 1000), await p.slide(40), await p.pass(2000);
+  eq([p.s.draft, p.toasts], [40, []]);
+  await p.other(), await p.noticed(), await p.pass(LATE_MS * 2);
+  eq([p.toasts, p.gets.length], [[], 0]);
 });
 
 await test("a target whose data can't be loaded isn't being saved for ever", async () => {

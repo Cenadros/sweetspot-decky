@@ -62,6 +62,7 @@ test("another game's, priority's or target's answer says nothing of this one", (
     eq([said(facts(ev, over)), r.checking, r.measured, r.seen], [wait, true, null, null], JSON.stringify(over));
   }
   eq(said(facts(ev, { whose: "a", fps: 40, late: true })), ["Cierra este menú y vuelve a abrirlo.", "No he podido comprobarlo."], "not for ever");
+  eq(said(facts(ev, { whose: "a", fps: 40, late: true, working: true })), wait, "nor while something's being applied");
   eq(said(facts(ev, { whose: "a", late: true }))[0], "Nada: puedes jugar así.", "late only counts with no answer for this");
   eq(F.ofThis({ ...ev, goal: "rendimiento" }, "a", "bateria", 60)?.whose, "a", "an old Performance is Battery");
 });
