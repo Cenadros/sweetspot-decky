@@ -239,6 +239,10 @@ test("in other hands it says whose, and what's known stays", () => {
   eq(M.limitsView(LIM.manual)!.head, M.limitsView(LIM.stable)!.head);
 });
 
+test("a row's watts are never told apart from their unit, however long what's beside them", () => {
+  for (const lang of ["es", "en"] as const) eq(say(lang, { key: "m3.pl.row", vars: { w: 17 } }), "17\u00a0W", lang);
+});
+
 test("every text it can give is in both languages", () => {
   const t0 = { limit: 9, met: 1, missed: 1 };
   for (const state of ["stable", "measured", "unconfirmed", "short", "out_of_reach", "contradiction", "unverified", "nothing", "context_unknown", "generated", "fps_pending"])

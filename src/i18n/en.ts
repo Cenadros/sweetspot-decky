@@ -845,7 +845,7 @@ export const en: Record<keyof typeof es, string> = {
   "m3.pl.generated": "The game has frame generation on, or I can't rule it out: I can't tell the FPS it really draws, so I don't compare limits.",
   "m3.pl.fps_pending": "There's an FPS limit waiting to be applied: until it's set I don't compare power limits.",
   "m3.pl.err": "I couldn't work this out right now. Your sessions are still saved and I haven't changed anything.",
-  "m3.pl.row": "{w} W",
+  "m3.pl.row": "{w}\u00a0W",
   "m3.pl.r.holds": "held the target ({m} of {n})",
   "m3.pl.r.fails": "fell short ({m} of {n})",
   "m3.pl.r.held_once": "held it once, needs repeating",

@@ -843,7 +843,7 @@ export const es = {
   "m3.pl.generated": "El juego tiene activada la generación de fotogramas, o no puedo descartarla: así no sé qué FPS dibuja de verdad, y no comparo límites.",
   "m3.pl.fps_pending": "Hay un límite de FPS pendiente de aplicarse: hasta que esté puesto no comparo límites de potencia.",
   "m3.pl.err": "No he podido calcularlo ahora. Tus partidas siguen guardadas y no he cambiado nada.",
-  "m3.pl.row": "{w} W",
+  "m3.pl.row": "{w}\u00a0W",
   "m3.pl.r.holds": "mantuvo el objetivo ({m} de {n})",
   "m3.pl.r.fails": "se quedó corto ({m} de {n})",
   "m3.pl.r.held_once": "lo mantuvo una vez, falta repetir",
