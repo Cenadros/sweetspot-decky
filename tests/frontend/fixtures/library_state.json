@@ -349,6 +349,132 @@
    }
   }
  },
+ "setting changed": {
+  "evaluated": {
+   "page": {
+    "eval": {
+     "goal": "equilibrado",
+     "perf": {
+      "target": 60,
+      "verdict": null
+     },
+     "state": {
+      "code": "not_optimized",
+      "lines": [
+       {
+        "code": "applied",
+        "parts": [
+         "power",
+         "fps_limit"
+        ]
+       },
+       {
+        "at": {
+         "fps": 60,
+         "measured": false,
+         "watts": 15
+        },
+        "code": "first",
+        "fps": 60,
+        "from": "no_device",
+        "watts": 15
+       }
+      ],
+      "tone": "muted"
+     }
+    },
+    "gfx_optimized": null,
+    "has_profile": true,
+    "panel": {
+     "auto": true,
+     "fps": 60,
+     "goal": "equilibrado",
+     "known": 2,
+     "state": "not_optimized",
+     "todo": 0,
+     "total": 2
+    }
+   },
+   "row": {
+    "appid": 1000000,
+    "eval": {
+     "goal": "equilibrado",
+     "perf": {
+      "target": 60,
+      "verdict": null
+     },
+     "state": {
+      "code": "not_optimized",
+      "lines": [
+       {
+        "code": "applied",
+        "parts": [
+         "power",
+         "fps_limit"
+        ]
+       },
+       {
+        "at": {
+         "fps": 60,
+         "measured": false,
+         "watts": 15
+        },
+        "code": "first",
+        "fps": 60,
+        "from": "no_device",
+        "watts": 15
+       }
+      ],
+      "tone": "muted"
+     }
+    },
+    "gfx_optimized": null,
+    "goal": "equilibrado",
+    "has_goals": true,
+    "panel": {
+     "auto": true,
+     "fps": 60,
+     "goal": "equilibrado",
+     "known": 2,
+     "state": "not_optimized",
+     "todo": 0,
+     "total": 2
+    }
+   }
+  },
+  "failed": {
+   "page": {
+    "eval": null,
+    "gfx_optimized": null,
+    "has_profile": true,
+    "panel": {
+     "auto": true,
+     "fps": 60,
+     "goal": "equilibrado",
+     "known": 2,
+     "state": "not_optimized",
+     "todo": 0,
+     "total": 2
+    }
+   },
+   "row": {
+    "appid": 1000000,
+    "eval": null,
+    "gfx_optimized": null,
+    "goal": "equilibrado",
+    "has_goals": true,
+    "panel": {
+     "auto": true,
+     "fps": 60,
+     "goal": "equilibrado",
+     "known": 2,
+     "state": "not_optimized",
+     "todo": 0,
+     "total": 2
+    }
+   }
+  }
+ },
  "verified": {
   "evaluated": {
    "page": {

@@ -1,5 +1,5 @@
 """What the game list and a game's page are told when the panel's last look left nothing to change ("optimized"), with the evaluation and without it, that failed (plan block 08):
-verified, only applied, waiting for the game to open, only measured, and with the power limit now of another owner. Made-up games (watch_bench.py's folder): no hardware, no Steam.
+verified, only applied, waiting for the game to open, only measured, with the power limit now of another owner, and with a setting changed since. Made-up games (watch_bench.py's folder): no hardware, no Steam.
 tests/frontend/fixtures/library_state.json is those answers, for tests/frontend/library.test.ts to draw them with the list's and the button's own code; made again with
 SWEETSPOT_FIXTURES=1.  Usage: python3 tests/test_library_state.py"""
 import json
@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_session_ids as h  # noqa: E402
 from test_first_screen import limit  # noqa: E402
-from watch_bench import GOAL, game, m, play  # noqa: E402
+from watch_bench import GOAL, game, m, play, settings  # noqa: E402
 
 eq, run, TESTS = h.eq, h.run, []
 FIXTURE = Path(__file__).parent / "frontend" / "fixtures" / "library_state.json"
@@ -53,7 +53,17 @@ def waiting():
 def another_owner():
     """Applied, and since then the power limit is Power Control's, that has another one."""
     a = applied()
-    m._set_last(a, obs={"power": {"backend": "panel", "writable": False, "owner": "panel", "current": 9, "own": True, "auto": False}})
+    m._set_last(a, obs={"power": {"backend": "panel", "writable": False, "owner": "panel", "current": 9, "own": True, "auto": False, "ctx": m._obs_ctx(m._get_last(a))}})
+    return a
+
+
+def setting_changed():
+    """Applied, and since then the game's own file has another setting."""
+    a = applied()
+    f = settings(a)
+    before = f.read_text()
+    f.write_text(before.replace("ShadowQuality=3", "ShadowQuality=1"))
+    assert f.read_text() != before
     return a
 
 
@@ -66,13 +76,15 @@ def only_measured():
     return a
 
 
-MADE = {"verified": verified, "applied": applied, "waiting": waiting, "another owner": another_owner, "only measured": only_measured}
+MADE = {"verified": verified, "applied": applied, "waiting": waiting, "another owner": another_owner, "only measured": only_measured, "setting changed": setting_changed}
 
 
 def told(name) -> dict:
     a, p = MADE[name](), h.plugin()
-    by = {"another owner": "panel", "only measured": None}.get(name, "steamos-manager")
-    p._power_backend = lambda: by
+    p._power_backend = lambda: None if name == "only measured" else "steamos-manager"
+    active = m._panel_active
+    if name == "another owner":
+        m._panel_active = lambda: True  # Power Control was turned on since
     known = 0 if name == "only measured" else 2
     assert run(p.set_panel_state(a, {**LOOKED, "known": known, "total": known, "whose": m._whose(a)}))
 
@@ -94,7 +106,7 @@ def told(name) -> dict:
     try:
         out["failed"] = answers()
     finally:
-        m._game_eval = real
+        m._game_eval, m._panel_active = real, active
     return json.loads(json.dumps(out).replace(str(a), "1000000"))
 
 
@@ -104,10 +116,10 @@ TOLD = {name: told(name) for name in MADE}
 @test
 def the_panels_last_look_is_the_same_for_all_of_them_and_only_the_evaluation_tells_them_apart():
     eq({k: x["evaluated"]["row"]["eval"]["state"]["code"] for k, x in TOLD.items()},
-       {"verified": "optimized", "applied": "applied", "waiting": "apply_pending", "another owner": "applied", "only measured": "measure_only"})
+       {"verified": "optimized", "applied": "applied", "waiting": "apply_pending", "another owner": "applied", "only measured": "measure_only", "setting changed": "not_optimized"})
     for k, x in TOLD.items():
         for where in ("row", "page"):
-            eq((x["failed"][where]["eval"], x["failed"][where]["panel"]["state"]), (None, "optimized"), f"{k}, {where}")
+            eq((x["failed"][where]["eval"], x["failed"][where]["panel"]["state"]), (None, "not_optimized" if k == "setting changed" else "optimized"), f"{k}, {where}")
             eq(x["evaluated"][where]["eval"], x["evaluated"]["row"]["eval"], f"{k}, {where}")
 
 

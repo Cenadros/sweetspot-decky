@@ -2158,15 +2158,13 @@ function GameList() {
           ? t("list.learning")
           : st === "to_learn"
           ? [goal, t("list.toLearn")].filter(Boolean).join(" · ")
-          : p && st === "unchecked" // (what it was looked at for)
-          ? [goal, p.fps ? `${p.fps} FPS${p.auto ? " auto" : ""}` : "", p.total > p.known ? t("list.known", { k: p.known, t: p.total }) : ""].filter(Boolean).join(" · ")
           : st === "unchecked"
           ? x.gfx_optimized
             ? t("list.gfxOnly", { goal: goalName(x.gfx_optimized) })
             : t("list.open")
-          : [goal, p ? t(p.todo === 1 ? "v8.line.todo.one" : "v8.line.todo.other", { n: p.todo }) : t("list.open")]
+          : [goal, p?.todo ? t(p.todo === 1 ? "v8.line.todo.one" : "v8.line.todo.other", { n: p.todo }) : t("list.open")]
               .filter(Boolean)
-              .join(" · ");
+              .join(" · "); // (none left when it was looked at, and it isn't there any more: how many isn't known)
       return { ...x, st, line, tone: TONE[st], label: t(STATE_KEY[st] as any) };
     })
     .sort((a, b) => (ORDER[a.st] ?? 9) - (ORDER[b.st] ?? 9) || appName(a.appid).localeCompare(appName(b.appid)));

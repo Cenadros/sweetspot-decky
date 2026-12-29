@@ -34,8 +34,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   proposal you asked for. Before, a profile's file could say it was one of those, and it was believed.
 - When two of a game's settings paths lead to the same file (a linked folder or file), SweetSpot changes nothing and tells you why. Before, one
   change could undo the other, or a link could be replaced.
-- When SweetSpot can't work out how a game is, "Your games" and the button on the game's page say "Not checked". They could say "Applied" for a game with
-  nothing applied, or with its limits still waiting.
+- When SweetSpot can't work out how a game is and its last look found nothing left to change, "Your games" and the button on the game's page say "Not checked".
+  They said "Applied · not checked", also with nothing applied or with its limits still waiting. The list no longer says "0 settings to change" either.
 - If a game's settings file is a link, it stays one: SweetSpot writes the file it leads to, and Restore goes back to it. If the link
   leads elsewhere since the copy was made, or nowhere, nothing is touched and the copy is kept.
 - If writing the graphics is cut short and can't be undone, the game stays as "Incomplete" until that file is known to be right: also if
@@ -223,8 +223,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   propuesta de la IA que pediste. Antes, el archivo de un perfil podía decir que era uno de esos, y se le creía.
 - Si dos rutas de ajustes de un juego llevan al mismo archivo (una carpeta o un archivo enlazado), SweetSpot no cambia nada y te
   dice por qué. Antes un cambio podía deshacer el otro, o sustituirse el enlace.
-- Cuando SweetSpot no puede averiguar cómo está un juego, «Tus juegos» y el botón de su página dicen «Sin revisar». Podían decir «Aplicado» de un juego
-  sin nada aplicado, o con sus límites aún en espera.
+- Cuando SweetSpot no puede averiguar cómo está un juego y la última vez no quedaba nada por cambiar, «Tus juegos» y el botón de su página dicen «Sin revisar».
+  Decían «Aplicado · sin comprobar», también sin nada aplicado o con sus límites aún en espera. La lista tampoco dice ya «0 ajustes por cambiar».
 - Si el archivo de ajustes de un juego es un enlace, lo sigue siendo: SweetSpot escribe en el archivo al que lleva y Restaurar vuelve a él.
   Si desde la copia el enlace lleva a otro sitio, o a ninguno, no se toca nada y la copia se conserva.
 - Si una escritura de los gráficos se corta y no se puede deshacer, el juego sigue como «Aplicación incompleta» hasta

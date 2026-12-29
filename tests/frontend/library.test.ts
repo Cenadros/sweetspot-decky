@@ -145,12 +145,12 @@ const SUCCESS = { es: /Aplicado|Optimizado|Ya configurado/, en: /Applied|Optimiz
 
 await test("the panel's last look, with no evaluation, isn't told as applied: only measured, waiting, or the power limit another's by now", async () => {
   for (const lang of LANGS) {
-    const d = dict[lang], names = Object.keys(TOLD);
+    const d = dict[lang], names = Object.keys(TOLD).filter((n) => n !== "setting changed");
     for (const n of names) {
       const { row, page: at } = TOLD[n].failed, { chips, counts, v, rows } = await listed(lang, [row]), what = `${lang}, ${n}`;
       eq([row.eval, row.panel.state], [null, "optimized"], what);
       eq(chips, [[d["list.unchecked"], "aa-chip aa-muted"]], what);
-      eq(v.textOf(rows[0].children[0].children[1]), `${PRESET[lang].equilibrado} · 60 FPS auto`, `${what}: what it was looked at for`);
+      eq(v.textOf(rows[0].children[0].children[1]), n === "only measured" ? d["list.open"] : d["list.gfxOnly"].replace("{goal}", PRESET[lang].equilibrado), `${what}: what's known now, and what to do; not a target that reads as a result`);
       eq(counts, { [d["list.optimized"]]: 0, [d["list.attention"]]: 0, [d["list.notOptimized"]]: 0, [d["list.notChecked"]]: 1 }, what);
       const { v: b } = await page(lang, at);
       eq(b.text(), d["list.unchecked"], what);
@@ -163,7 +163,7 @@ await test("the panel's last look, with no evaluation, isn't told as applied: on
 
 await test("with the evaluation, the list and the label say the backend's state, and each one's counted by it", async () => {
   for (const lang of LANGS) {
-    const d = dict[lang], states = { verified: "optimized", applied: "applied", waiting: "apply_pending", "another owner": "applied", "only measured": "measure_only" } as Record<string, string>;
+    const d = dict[lang], states = { verified: "optimized", applied: "applied", waiting: "apply_pending", "another owner": "applied", "only measured": "measure_only", "setting changed": "not_optimized" } as Record<string, string>;
     eq(Object.keys(TOLD).sort(), Object.keys(states).sort());
     for (const [n, code] of Object.entries(states)) {
       const { row, page: at } = TOLD[n].evaluated, { chips, counts } = await listed(lang, [row]), what = `${lang}, ${n}`;
@@ -171,6 +171,17 @@ await test("with the evaluation, the list and the label say the backend's state,
       eq([counts[d["list.optimized"]], counts[d["list.notChecked"]]], [+(code === "optimized"), +(code === "applied")], what);
       eq((await page(lang, at)).v.text(), d[`caps.state.${code}`] + (code === "optimized" ? " · 60 FPS" : ""), what);
     }
+  }
+});
+
+await test("a setting changed since the panel's last look, and no evaluation: not optimized, and never with \"0 settings to change\"", async () => {
+  for (const lang of LANGS) {
+    const d = dict[lang], { row, page: at } = TOLD["setting changed"].failed, { chips, counts, v, rows } = await listed(lang, [row, { ...row, panel: { ...row.panel, todo: 2 } }]);
+    eq([row.panel.state, row.panel.todo], ["not_optimized", 0]);
+    eq(chips.map(([x]) => x), Array(2).fill(d["v8.state.notOptimized"]), lang);
+    eq(rows.map((x) => v.textOf(x.children[0].children[1])), [d["list.open"], d["v8.line.todo.other"].replace("{n}", "2")].map((x) => `${PRESET[lang].equilibrado} · ${x}`), lang);
+    eq([counts[d["list.notOptimized"]], counts[d["list.notChecked"]]], [2, 0], lang);
+    eq(SUCCESS[lang].test((await page(lang, at)).v.text()), false, lang);
   }
 });
 
