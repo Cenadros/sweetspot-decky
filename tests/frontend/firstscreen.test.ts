@@ -34,7 +34,7 @@ test("the backend's answers, as they're told", () => {
   eq(said(facts(REAL.unknown)), ["Abre el juego una vez y ciérralo.", "Su archivo de ajustes ya no está: lo vuelve a crear al abrirse."]);
   eq(F.figures({ ...REAL.meets.perf.seen, as_now: false }, 60, String)!.key, "fs.fps.same.goal", "not known to be played as now: not said");
   eq(said(facts(but("meets", {}, { verdict: null, evidence: "not_enough_sessions" })))[1].endsWith("No dieron el mismo resultado, así que no lo doy por comprobado."), true, "the same FPS, one of them unsteady");
-  eq(said(facts(but("one", {}, { evidence: null, seen: null })))[1], "No he podido comprobarlo.", "it failed: not that they were short");
+  eq(said(facts(but("one", {}, { evidence: null, seen: null }))), ["Cierra este menú y vuelve a abrirlo.", "No he podido comprobarlo."], "it failed: not that they were short");
 });
 
 test("it's never said to hold without the backend's verdict", () => {
@@ -80,6 +80,7 @@ test("what comes next is a button that's there", () => {
     if (!said(facts(but("nothing", { code: "apply_pending", actions: [], lines: [{ code: "waiting", when, parts: ["power"] }] })))[0].includes(has)) throw new Error(when);
   const live = { avg: 48.6, target: 60, fps: 50 };
   eq(said(facts(REAL.meets, { live })), ["Elige más abajo: bajar a 50 FPS o dejarlo así.", "Esta partida va a unos 49 FPS de 60."], "what's happening now comes before what was proven");
+  eq(said(facts(REAL.meets, { live, working: true }))[0], "Nada: espera un momento.", "its buttons wait too");
 });
 
 test("the watts are said to be proven only when they are", () => {

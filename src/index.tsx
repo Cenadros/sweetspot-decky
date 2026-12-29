@@ -437,7 +437,7 @@ function Content() {
       again: (a) => reload(a),
     });
   }, [panelToSend]); // settings SweetSpot doesn't know how to optimize yet (OptimalExtras)
-  const [late, setLate] = useState(false); // see below: no answer for what's on screen in a good while
+  const [lateFor, setLateFor] = useState<unknown[] | null>(null); // what was on screen when a good while went by with nothing new
   const [open, setOpen] = useState<string | null>("cambios");
   const [userPicked, setUserPicked] = useState(false);
   const [pdc, setPdc] = useState<PdcTdp | null>(null);
@@ -467,10 +467,11 @@ function Content() {
   // The FPS target while it is being saved: a number, null (Automatic FPS) or undefined (nothing pending)
   const [fpsDraft, setFpsDraft] = useState<number | null | undefined>(undefined);
   useEffect(() => {
-    setLate(false);
-    const h = setTimeout(() => setLate(true), 15000); // only told if what there is by then isn't for what's on screen
+    const h = setTimeout(() => setLateFor([appid, ev, presetIdx, fpsDraft]), 15000); // only told if what there is by then isn't for what's on screen
     return () => clearTimeout(h);
   }, [appid, ev, presetIdx, fpsDraft]);
+  const late = !!lateFor && [appid, ev, presetIdx, fpsDraft].every((x, i) => x === lateFor[i]); // (not a moment longer once any of it changes)
+  const goalSeq = useRef(0);
   const fpsTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const fpsSeq = useRef(0);
   const dropFpsDraft = () => {
@@ -769,6 +770,7 @@ function Content() {
   });
   const doPickGoal = async (k: PresetKey) => {
     const was = { idx: presetIdx, picked: userPicked };
+    const seq = ++goalSeq.current;
     setUserPicked(true);
     setPresetIdx(PRESETS.indexOf(k));
     const o = ordersOn(order, info.whose);
@@ -776,6 +778,7 @@ function Content() {
     if (o.refused() !== null || !kept) {
       if (o.refused() !== null) sayRefused(o);
       else toaster.toast({ title: "SweetSpot", body: t("common.error") });
+      if (goalSeq.current !== seq || onScreen.appid !== appid || onScreen.whose !== info.whose) return; // another game's, or a later pick: not this one's to undo
       setPresetIdx(was.idx); // it wasn't kept: the one there was, or the game's own once its data come
       setUserPicked(was.picked);
       return void (await reload(appid, true));

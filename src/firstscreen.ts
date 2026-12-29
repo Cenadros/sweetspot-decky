@@ -55,7 +55,7 @@ function proof(ev: Eval, target: number | null, dec: Facts["dec"]): { said: Said
   if (ev.caps.measure.fps?.status === "unavailable") return { said: [{ key: "fs.why.noFps" }], again: { key: "fs.next.cant" } };
   if (p.verdict === "meets") return { said: [...lead, { key: "fs.why.meets" }], again: { key: "fs.next.none" } };
   if (p.verdict === "misses") return { said: [...lead, { key: "fs.why.misses" }], again: { key: "fs.next.playOn" } };
-  if (!p.evidence) return { said: [{ key: "fs.why.failed" }], again: more }; // it couldn't be worked out
+  if (!p.evidence) return { said: [{ key: "fs.why.failed" }], again: { key: "fs.next.reopen" } }; // it couldn't be worked out
   const cant = CANT[p.evidence ?? ""];
   if (cant) return { said: [...lead, { key: cant[0] }], again: { key: cant[1] } };
   if (p.evidence === "unstable") return { said: [...lead, { key: "fs.why.unstable" }], again: more };
@@ -83,7 +83,7 @@ export function firstScreen(x: Facts): First {
   if (code === "incomplete")
     return out(press ?? (x.copies ? { key: x.running ? "fs.next.closeRestore" : "fs.next.restore" } : { key: "fs.next.cant" }), { key: "fs.why.incomplete" });
   if (x.live)
-    return out(x.live.fps ? { key: "fs.next.live", vars: { fps: x.live.fps } } : { key: "fs.next.leave" },
+    return out(x.working ? { key: "fs.next.wait" } : x.live.fps ? { key: "fs.next.live", vars: { fps: x.live.fps } } : { key: "fs.next.leave" },
       { key: x.live.near ? "fs.why.liveNear" : "fs.why.live", vars: { a: Math.round(x.live.avg), t: x.live.target } });
   if (code === "no_functions") return out(has("recheck") ? { key: "fs.next.recheck" } : { key: "fs.next.cant" }, { key: "fs.why.noFunctions" });
   if (code === "analysing") return out({ key: "fs.next.wait" }, { key: "fs.why.checking" });

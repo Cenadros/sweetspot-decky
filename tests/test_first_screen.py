@@ -102,6 +102,15 @@ def its_settings_cant_be_read():
 
 
 @test
+def the_watts_in_force_arent_known():
+    a = game()
+    m._set_last(a, preset=GOAL, steam={"fps": m._game_fps(a, GOAL)})
+    m.NATIVE_TDP.write_text("{}")
+    play(a, 1.02), play(a, 1.02)
+    eq(seen(a), ("meets", [[61, 61], 2, False]), "proven with those it was played with, that may not be the ones there are now")
+
+
+@test
 def a_damaged_figure_isnt_one():
     s = m._seen([{"fps": "x", "target": 60, "min": None, "perf": {"state": "met", "fps": float("nan")}}], True)
     eq([s["fps"], s["min"], s["at"], m._seen([], True)], [["x"], 0, None, None])
