@@ -776,6 +776,7 @@ function Content() {
       },
       back: () => currentAppId() === appid && shownWhose.current === undefined,
       look: () => reload(appid, true),
+      unasked: () => !!info.gfx_pending && !info.running, // (as panelToSend: the graphics that wait are looked at by the load)
     });
     // Graphics or limits accepted for the previous priority are only written if the player goes back to it before then
     // (the backend checks it when it writes them); Optimize accepts this one's
@@ -1588,7 +1589,7 @@ function Content() {
                   : t("v8.optimizePowerOnly")}
               </DialogButton>
               <div className="aa-status">
-                {evStale
+                {evStale && !busy
                   ? t(late && !working ? "fs.next.reopen" : "fs.why.checking")
                   : gfxQueued
                   ? t("v8.pendingClose")

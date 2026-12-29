@@ -116,7 +116,7 @@ function panel() {
     getGame: (a: number) => new Promise((ok, no) => gets.push({ of: String(a), ok: (g) => ok({ whose: a === 1 ? "A" : "B", fps_target: g.target, ...g }), no: () => no(new Error("made up")) })),
     getAppDetails: async () => null, listCustomTools: async () => [], hasLaunchOriginal: async () => false };
   const content = new Function(...Object.keys(names), "presetIdx", "userPicked", "info", "appid", `${LOAD}${PICK}; return { reload, doPickGoal, doFpsTarget };`);
-  const render = () => content(...Object.values(names), s.idx, s.picked, { whose: s.whose }, s.appid) as { reload: (id: number, fresh?: boolean) => Promise<unknown>; doPickGoal: (k: string) => Promise<void>; doFpsTarget: (n: number) => void };
+  const render = () => content(...Object.values(names), s.idx, s.picked, { whose: s.whose, gfx_pending: s.waiting ? "equilibrado" : null, running: false }, s.appid) as { reload: (id: number, fresh?: boolean) => Promise<unknown>; doPickGoal: (k: string) => Promise<void>; doFpsTarget: (n: number) => void };
   let view = render();
   const reload = (a: number, fresh = false) => view.reload(a, fresh);
   const pick = async (goal: string) => {
@@ -183,7 +183,7 @@ function panel() {
     ready: () => !s.busy && !once.busy(s.appid) && s.draft === undefined && !unloaded(),
     goal: () => PRESETS[s.idx],
     shown: () => (s.draft !== undefined ? s.draft : s.target),
-    lower, applied, did, button, time: () => now,
+    lower, applied, did, button, draw, time: () => now,
     /** The second game as Content comes to it: nothing of it is there till its data are loaded. waiting: it's closed and has graphics to be applied, so it isn't asked about */
     comes: (waiting = false) => comes(2, waiting),
     /** And back to the first one */
@@ -784,6 +784,32 @@ await test("picking a priority: Optimize waits from the pick till its own answer
   }
 });
 
+await test("with the game closed and graphics waiting, nothing's asked by itself: once a priority's kept its evaluation is loaded, and Optimize comes back", async () => {
+  for (const waiting of [true, false]) {
+    const p = panel();
+    await p.start();
+    Object.assign(p.s, { waiting, ev: offering(p.s.ev, ...ALL3) }), p.draw();
+    await p.pick("calidad");
+    eq(p.gets.length, 0, "not while it's being kept: it would be the one before's");
+    const asked = p.asked.length;
+    await p.save(0, true);
+    eq([p.gets.length, p.asked.length - asked], waiting ? [1, 0] : [0, 1], "asked for once, one way or the other");
+    eq(seenBy(p.button()), CHECKING("en"));
+    if (!waiting) continue;
+    p.gets[0].ok({ goal: "calidad", target: 60, eval: offering(p.answer(1, "calidad"), "power") });
+    await settle();
+    const b = p.button();
+    eq([p.goal(), b.shown, b.on, b.mark], ["calidad", "Apply power", true, true]);
+  }
+  const p = panel(); // one that isn't kept is only put back, and another one picked meanwhile is the one that's asked for
+  await p.start();
+  p.s.waiting = true, p.draw();
+  await p.pick("calidad"), await p.pick("bateria"), await p.save(0, true);
+  eq(p.gets.length, 0);
+  await p.save(1, true);
+  eq(p.gets.length, 1);
+});
+
 await test("a target that's kept: the same, and back once it's answered with nothing left", async () => {
   const p = panel();
   await p.start();
@@ -809,6 +835,7 @@ await test("the priority changes while Optimize is on its way: what's left of it
     const again = p.button();
     await again.press();
     eq([again.on, again.orders], [false, []], "one at a time");
+    eq(again.note, en["v8.optimize.note"]);
     if (goes) p.s.idx = 2;
     await b.goalKept();
     eq(b.orders.filter((x) => /watts|limit/.test(x)), goes ? [] : ["watts 15", "limit 60"]);

@@ -17,6 +17,7 @@ export type Pick = {
   undo: () => Promise<unknown>; // back to the one there was
   back: () => boolean; // or it's the one that's coming to it: its data aren't in yet
   look: () => Promise<unknown>; // they're asked for anew
+  unasked: () => boolean; // its evaluation isn't asked for by itself now
 };
 
 /** One for each panel. redraw: what's told by late() or saving() may have changed. */
@@ -114,6 +115,7 @@ export function attempts(redraw: () => void, clock: Clock = REAL) {
       const undone = !kept && p.here() ? p.undo() : null;
       release(id); // (once it's back to the one there was: nothing's asked of the other)
       await undone;
+      if (kept && p.here() && p.unasked()) await p.look(); // (else what's on screen would go on being of the one before)
     },
     /** The panel closes */
     stop: () => {
