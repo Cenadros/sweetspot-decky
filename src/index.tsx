@@ -424,6 +424,7 @@ function Content() {
   const atHome = steamAppId() === null;
   const lookedAt = useRef<typeof panelToSend>(null);
   const readAnew = useRef<boolean | "asked">(false);
+  const [backTick, setBackTick] = useState(0); // the poll sees the game's back, with that still to be read
   const homes = useRef(0); // moves while it's at Home: a reading that began before then may be of another moment, though it ends with a route
   useEffect(() => {
     if (atHome) homes.current++;
@@ -452,7 +453,7 @@ function Content() {
       saved: (a) => window.dispatchEvent(new CustomEvent(PANEL_SAVED, { detail: a })),
       again: (a) => reload(a),
     });
-  }, [panelToSend, atHome]); // settings SweetSpot doesn't know how to optimize yet (OptimalExtras)
+  }, [panelToSend, atHome, backTick]); // settings SweetSpot doesn't know how to optimize yet (OptimalExtras)
   const [open, setOpen] = useState<string | null>("cambios");
   const [userPicked, setUserPicked] = useState(false);
   const [pdc, setPdc] = useState<PdcTdp | null>(null);
@@ -582,6 +583,8 @@ function Content() {
   infoRef.current = info;
 
   const qamVisible = useQuickAccessVisible();
+  const visibleNow = useRef(qamVisible);
+  visibleNow.current = qamVisible;
   // the controlled trial (block U2.3): its header chip, the Measure card and a refused restore's notice
   const tr = useTrial(appid ?? 0, qamVisible && !!appid && info?.appid === appid, !!info?.running, info?.whose, strayed.met, cameBack);
   // Fallback: the menu visibility notification sometimes does not arrive (e.g. after Steam restarts) and the panel
@@ -592,6 +595,8 @@ function Content() {
       const id = steamAppId();
       if (id && id !== appidRef.current) setSwitchTick((x) => x + 1);
       if (id === null) homes.current++; // (nothing may be drawn there)
+      // (nor as it's back at the same one: only what's drawn asks for it. With the menu closed, it's loaded as it's opened)
+      else if (id === appidRef.current && readAnew.current === true && visibleNow.current) setBackTick((x) => x + 1);
     }, 1500);
     return () => clearInterval(t);
   }, []);
@@ -614,6 +619,7 @@ function Content() {
     if (id !== appid) {
       setInfo(null);
       shownWhose.current = undefined;
+      readAnew.current = false; // (that was the other one's; this one's data are asked for right here)
       forgetGame();
     }
     setUnsteady(null);

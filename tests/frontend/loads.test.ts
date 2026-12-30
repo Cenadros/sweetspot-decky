@@ -506,6 +506,56 @@ await test("the watts go by Home with nothing drawn there, or end there: they're
   }
 });
 
+await test("back at the same game with nothing but the poll to tell: it's read anew, once, and what was read at Home never goes out", async () => {
+  /** Its data and watts read at Home, with the poll there; and the game's open again, with other watts */
+  const back = async () => {
+    const { p } = await onGame();
+    p.seen.length = 0, p.steam.id = null, p.o.watts = 9;
+    void p.api().reload(1);
+    await p.answer(1, "home");
+    await p.poll();
+    eq([p.gets.length, p.orders], [2, []], "at Home");
+    p.steam.id = 1, p.o.watts = 18;
+    return p;
+  };
+  const polls = async (p: ReturnType<typeof content>) => { for (let i = 0; i < 5; i++) await p.poll(); };
+  { // it comes after some polls more, or fails and it isn't insisted on
+    for (const fails of [false, true]) {
+      const p = await back();
+      await polls(p);
+      eq([p.gets.length, p.orders, p.seen], [3, [], []], `asked for once, ${fails}`);
+      if (fails) for (let i = 2; i < 5; i++) p.gets[i].go({ unsteady: true }), await p.settled();
+      else await p.answer(2, "now");
+      const n = p.gets.length;
+      await polls(p);
+      eq([p.gets.length, p.seen, p.orders, p.shown()[1]], [n, ...(fails ? [[], [], ["A", "home"]] : [[18], ["panel 1", "obs 1"], ["A", "now"]])], `and no more, ${fails}`);
+    }
+  }
+  { // with the menu closed nothing's asked for: it is as it's opened
+    const p = await back();
+    p.steam.id = null, p.o.visible = false, await p.draw(), p.steam.id = 1;
+    await polls(p);
+    eq([p.gets.length, p.orders], [2, []], "closed");
+    p.o.visible = true, await p.draw();
+    for (let i = 2; i < p.gets.length; i++) await p.answer(i, "now");
+    await polls(p);
+    eq([p.seen, p.orders, p.shown()[1]], [[18], ["panel 1", "obs 1"], ["A", "now"]], "opened");
+  }
+  { // nothing read at Home, or at another game: the poll asks for nothing of this one
+    const { p } = await onGame();
+    p.steam.id = null, await p.poll(), p.steam.id = 1, await polls(p);
+    eq([p.gets.length, p.orders], [1, []], "nothing read there");
+    const q = await back();
+    q.steam.id = 2, q.kept[2] = { goal: "bateria", isNew: true };
+    await polls(q);
+    eq([q.gets.slice(2).map((x) => x.id), q.orders], [[2], []], "another game");
+    const r = await back(); // on another one that's drawn over before the poll notices, and back
+    r.steam.id = 2, await r.draw(), r.steam.id = 1;
+    await polls(r), await r.answer(2, "now"), await polls(r);
+    eq([r.gets.length, r.seen, r.orders], [3, [18], ["panel 1", "obs 1"]], "another game, not noticed");
+  }
+});
+
 await test("at Home with graphics waiting: a pick is asked for with nothing told of the game, and what isn't of a pick is held, and dropped once it's read anew", async () => {
   for (const pick of [true, false]) {
     const { p } = await onGame();
