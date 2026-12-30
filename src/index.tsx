@@ -1973,7 +1973,7 @@ function Editor({ appid, whose, onStray, cameBack, preset, onChange }: {
     });
   };
   const edit = async (name: string, ...args: unknown[]) => {
-    if (view.current !== here) return; // a menu left open from before: what it was opened on isn't on screen
+    if (!alive.current || view.current !== here) return; // a menu left open from before: what it was opened on isn't on screen
     const o = ordersOn(order, whose);
     await o(name)(appid, preset, ...args).catch((e) => {
       // (it may have been kept or not: what there is is read again. Said only where it was pressed: anywhere else, also once you're back, it'd seem another's)

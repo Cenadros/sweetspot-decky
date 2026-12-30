@@ -372,5 +372,25 @@ await test("a save that fails with the editor closed, or with another owner's in
   eq([f.reads().length, f.toasts], [2, []]);
 });
 
+for (const [name, take] of [["choosing in a menu", (e) => { const f = e.menu(); return () => f("ultra"); }], ["taking back every change", (e) => e.reset()]] as [string, (e: ReturnType<typeof editor>) => () => Promise<void>][])
+  await test(`${name}, kept from before the editor was closed: nothing's sent, read nor told; what had been sent before ends as ever`, async () => {
+    const e = editor();
+    await e.let(0);
+    const late = take(e);
+    e.close();
+    void late(), void late(), await settle(); // (not waited for: what's sent has no answer here)
+    eq([e.orders(), e.reads().length, e.changes(), e.toasts, e.unsaid], [[], 1, 0, [], []], "closed");
+    const f = editor();
+    await f.let(0);
+    const press = take(f), sent = press();
+    await settle();
+    f.close();
+    void press(), await settle();
+    eq([f.orders().length, f.changes()], [1, 0], "only the one from before it was closed");
+    await f.let(1);
+    await sent;
+    eq([f.orders().length, f.reads().length, f.changes(), f.toasts], [1, 1, 1, []], "and the panel's data are loaded again for that one");
+  });
+
 console.log(`\n${passed}/${passed + failed} passed`);
 if (failed) process.exit(1);
