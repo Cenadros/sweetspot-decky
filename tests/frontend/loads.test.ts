@@ -544,14 +544,27 @@ await test("back at the same game with nothing but the poll to tell: it's read a
       p.steam.id = 1, p.o.watts = 18, await polls(p);
       eq([p.gets.length, p.gets[3].id], [4, 1], `the first one again, ${eager}`);
       await p.answer(3, "now"), await polls(p);
-      eq([p.gets.length, p.seen, p.shown().slice(0, 2)], [4, [12, 18], [1, ["A", "now"]]], `${eager}`);
+      eq([p.gets.length, p.seen, p.orders, p.shown().slice(0, 2)], [4, [12, 18], ["panel 2", "obs 2", "panel 1", "obs 1"], [1, ["A", "now"]]], `${eager}`);
     }
+  }
+  { // the other game's data can't be loaded: nothing's looked at, till they can
+    const p = await back();
+    p.kept[2] = { goal: "bateria", isNew: true };
+    p.steam.id = 2, p.o.watts = 12, await polls(p);
+    for (let i = 2; i < 5; i++) p.gets[i].go({ unsteady: true }), await p.settled();
+    await polls(p);
+    eq([p.gets.length, p.orders], [5, []], "it fails");
+    await p.reopen(); // (with none in, it's asked for as it's closed too, and the last one is what counts)
+    for (let i = 5; i < p.gets.length; i++) await p.answer(i, "its own");
+    const n = p.gets.length;
+    await polls(p);
+    eq([p.gets.length, p.gets.slice(5).every((x) => x.id === 2), p.seen, p.orders], [n, true, [12], ["panel 2", "obs 2"]], "opened again");
   }
   { // another owner of the same one by then, and the list in between
     const p = await back();
     p.kept[1] = { goal: "bateria", isNew: true, whose: "B" };
     await polls(p), await p.answer(2, "B's"), await polls(p);
-    eq([p.gets.length, p.seen, p.shown().slice(0, 2)], [3, [18], [1, ["B", "B's"]]], "another owner");
+    eq([p.gets.length, p.seen, p.orders, p.shown().slice(0, 2)], [3, [18], ["panel 1", "obs 1"], [1, ["B", "B's"]]], "another owner");
     const q = await back();
     q.steam.id = null, await q.reopen(), eq(q.shown()[0], null, "the list");
     q.steam.id = 1, await polls(q);
