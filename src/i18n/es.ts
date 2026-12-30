@@ -5,6 +5,7 @@ export const es = {
   "common.cancel": "Cancelar",
   "common.save": "Guardar",
   "common.error": "Error",
+  "common.retrying": "Reintentando…",
 
   // Preset display names
   "preset.bateria": "Batería",
@@ -384,6 +385,7 @@ export const es = {
   "v8.toast.optimized": "{game}: optimizado para {goal}.",
   "v8.toast.queued": "{game}: potencia y FPS aplicados. Los gráficos, en cuanto cierres el juego.",
   "list.title": "Tus juegos",
+  "list.failed": "No he podido leer la lista de tus juegos.",
   "list.optimized": "optimizados",
   "list.notOptimized": "por optimizar",
   "list.learningN": "aprendiendo",

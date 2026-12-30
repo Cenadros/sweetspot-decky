@@ -7,6 +7,7 @@ export const en: Record<keyof typeof es, string> = {
   "common.cancel": "Cancel",
   "common.save": "Save",
   "common.error": "Error",
+  "common.retrying": "Retrying…",
 
   // Preset display names
   "preset.bateria": "Battery",
@@ -386,6 +387,7 @@ export const en: Record<keyof typeof es, string> = {
   "v8.toast.optimized": "{game}: optimized for {goal}.",
   "v8.toast.queued": "{game}: power and FPS set. Graphics as soon as you close the game.",
   "list.title": "Your games",
+  "list.failed": "I couldn't read the list of your games.",
   "list.optimized": "optimized",
   "list.notOptimized": "to optimize",
   "list.learningN": "learning",
