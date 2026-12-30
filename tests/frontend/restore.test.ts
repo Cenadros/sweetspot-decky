@@ -9,6 +9,7 @@ import { es } from "../../src/i18n/es.ts";
 import * as O from "../../src/optimize.ts";
 import { ordersOn, Refused, saidOf } from "../../src/orders.ts";
 import * as launchMerge from "../../src/launch.ts";
+import { once, within } from "../../src/optimize.ts";
 
 // the compiler that builds the panel, @decky/rollup's own (the "typescript" of package.json only checks types from version 7 on)
 const ts = createRequire(realpathSync(new URL("../../node_modules/@decky/rollup/package.json", import.meta.url)))("typescript");
@@ -152,28 +153,36 @@ const LAUNCH = ts.transpileModule([
   piece(src("i18n/index.ts"), "export function t(", "// Spanish display text"),
   piece(src("refused.ts"), "export const refusedText"),
   piece(src("caps.tsx"), "export function partList(", "/** The lines under the state"),
-  piece(index, "const sayRefused = ", "const oneAtATime = "),
-  piece(index, "  const press = async <T,>", "  const doProton = async"),
-  piece(index, "  const doLaunch = async", "  const doCapture = "),
+  piece(index, "const sayRefused = ", "// ----"),
+  piece(index, "  const onLaunch = async", "  const doProton = async"),
+  piece(index, "  const doLaunch = ", "  const doCapture = "),
 ].join("\n").replace(/^export /gm, ""), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None, jsx: ts.JsxEmit.React, jsxFactory: "h", jsxFragmentFactory: "Fragment" } }).outputText;
-/** Steam with those options for the game, and a backend that keeps the first ones it's given and gives them back once (main.py; tests/test_late_clicks.py) */
+/** Steam with those options for the game, and a backend that keeps the first ones it's given until it's told which to drop (main.py; tests/test_late_clicks.py) */
 function steam(words: Record<string, string>, first: string, known: string[], tokens: string[] = []) {
   const kept: { is: string | null } = { is: null }, set: string[] = [], toasts: string[] = [];
-  let now = first, opens: string | null = "A", loads = 0;
+  let now = first, opens: string | null = "A", loads = 0, copies = 0, subs = 0, hook = (_name: string): unknown => undefined;
+  const said = new Set<(d: any) => void>(), busy: boolean[] = [], O = { once, within };
+  let deaf = false;
+  const tell = () => { if (!deaf) for (const f of [...said]) f({ strLaunchOptions: now }); };
   const order = async (_id: number, whose: string | null, name: string, [x]: unknown[]): Promise<any> => {
     if (whose !== opens) return { done: false, why: opens === null ? "unknown" : "changed", maybe: false };
-    if (name === "save_launch_original") return (kept.is ??= x as string), { done: true, out: true };
-    if (name !== "pop_launch_original") throw new Error(name);
-    const out = kept.is;
+    await hook(name);
+    if (whose !== opens) return { done: false, why: opens === null ? "unknown" : "changed", maybe: false };
+    if (name === "save_launch_original") return kept.is === null && (kept.is = x as string, copies++), { done: true, out: true };
+    if (name === "launch_original") return { done: true, out: kept.is === null ? null : { text: kept.is, id: `${copies}` } };
+    if (name !== "drop_launch_original") throw new Error(name);
+    if (kept.is === null || x !== `${copies}`) return { done: true, out: false };
     kept.is = null;
-    return { done: true, out };
+    return { done: true, out: true };
   };
-  const at = (ours: string) => {
-    const env: Record<string, unknown> = { dict: words, es, saidOf, ordersOn, Refused, order, launchMerge, info: { whose: "A" }, appid: 3000000001, details: { launch: now }, recLaunch: ours, knownLaunch: known, pdcTokens: tokens,
-      SteamClient: { Apps: { SetAppLaunchOptions: (_id: number, x: string) => { set.push(x); now = x; } } }, toaster: { toast: (x: any) => toasts.push(x.body) }, reload: async () => { loads++; } };
+  let silent = false, again = async () => {};
+  const at = (ours: string, names = known) => {
+    const env: Record<string, unknown> = { O, setBusy: (x: boolean) => busy.push(x),  dict: words, es, saidOf, ordersOn, Refused, order, launchMerge, info: { whose: "A" }, appid: 3000000001, recLaunch: ours, knownLaunch: names, pdcTokens: tokens,
+      SteamClient: { Apps: { SetAppLaunchOptions: (_id: number, x: string) => { hook("Steam"); set.push(x); now = x; tell(); },
+        RegisterForAppDetails: (_id: number, f: (d: any) => void) => { subs++; said.add(f); if (!silent) f({ strLaunchOptions: now }); return { unregister: () => { subs--; said.delete(f); } }; } } }, toaster: { toast: (x: any) => toasts.push(x.body) }, reload: async () => { loads++; await again(); } };
     return new Function(...Object.keys(env), `${LAUNCH}\nreturn { doLaunch, doRestoreLaunch };`)(...Object.values(env));
   };
-  return { kept, set, toasts, now: () => now, write: (x: string) => { now = x; }, opens: (x: string | null) => { opens = x; }, loads: () => loads,
+  return { kept, set, toasts, busy, deaf: (x: boolean) => { deaf = x; }, silent: (x: boolean) => { silent = x; }, reloads: (f: () => Promise<void>) => { again = f; }, subs: () => subs, at, on: (f: (name: string) => unknown) => { hook = f; }, now: () => now, write: (x: string) => { now = x; tell(); }, opens: (x: string | null) => { opens = x; }, loads: () => loads,
     apply: (ours: string) => at(ours).doLaunch() as Promise<void>, back: () => at(known[0]).doRestoreLaunch() as Promise<void> };
 }
 const OURS = 'MADE=1 WINEDLLOVERRIDES="made=n" wrapmade %command% -made', OTHER = "MADE=2 %command% -other";
@@ -225,6 +234,141 @@ await test("the shortcut opens another game by then, or it can't be told which: 
     p.opens("A"), await p.back();
     eq([means(p.now()), p.kept.is], [means("-novid"), null], l);
   }
+});
+
+/** One press by itself: Steam with `now`, that takes what it's given (`as`: as what; undefined: nothing's heard of it), and a copy of `text` */
+async function press(o: { now?: string | null; text?: string | null; known?: string[]; protect?: string[]; as?: (x: string) => string | null | undefined; looks?: (n: number) => any; drop?: () => any; at?: (n: number, tell: (x: any) => void) => void }) {
+  const did: string[] = [], reads: ((d: any) => void)[] = [];
+  let n = 0;
+  const steam = launchMerge.live((f) => { reads.push(f); if (o.now !== null) f({ strLaunchOptions: o.now ?? "" }); return { unregister: () => {} }; });
+  const tell = (x: any) => reads[0]({ strLaunchOptions: x });
+  const out = await launchMerge.launchBack({
+    copy: async () => { n++; o.at?.(n, tell); return o.looks ? o.looks(n) : o.text == null ? null : { text: o.text, id: "1" }; },
+    drop: async (id) => { did.push(`drop ${id}`); return o.drop ? o.drop() : true; }, refused: (e) => e instanceof Refused, written: () => did.push("written"),
+    write: (x) => { did.push(x); const y = o.as ? o.as(x) : x; if (y !== undefined) tell(y); }, steam, known: o.known ?? ["-w 1080"], protect: o.protect ?? [], ms: 15,
+  }).catch((e) => (e instanceof Refused ? "refused" : Promise.reject(e)));
+  return [out, ...did];
+}
+const NOW = "%command% -novid -w 1080", ITS = { now: NOW, text: "-novid" };
+
+await test("the copy goes only once Steam is seen with the player's options, and it's that very one", async () => {
+  eq(await press(ITS), ["done", "written", "-novid", "drop 1"]);
+  eq(await press({ now: "%command% -w 1080", text: "" }), ["done", "written", "", "drop 1"], "having had none is something to put back");
+  eq(await press({ now: "", text: "" }), ["done", "drop 1"], "there already: nothing's written");
+  eq(await press({ ...ITS, as: (x) => `%command%  ${x}` }), ["done", "written", "-novid", "drop 1"], "the same written another way");
+  eq(await press({ now: NOW, text: null }), ["none"]);
+  eq(await press({ ...ITS, now: 'P="a b" WINEDLLOVERRIDES="dxgi=n" pw %command% -novid -w 1080 -q', protect: ["P=a b", "WINEDLLOVERRIDES=dxgi=n", "pw", "-q"] }),
+    ["done", "written", 'P="a b" WINEDLLOVERRIDES="dxgi=n" pw %command% -novid -q', "drop 1"], "what's more is what another plugin says is its own");
+  for (const as of [() => undefined, () => null, () => NOW, () => ""]) eq(await press({ ...ITS, as }), ["unconfirmed", "written", "-novid"], `${as}: not confirmed`);
+  eq(await press({ ...ITS, as: () => { throw new Error("made up"); } }), ["unconfirmed", "written", "-novid"], "Steam's call throws");
+  eq(await press({ ...ITS, drop: () => false }), ["left", "written", "-novid", "drop 1"], "another copy took its place");
+  for (const drop of [() => { throw new Error("made up"); }, () => new Promise(() => {}), () => undefined]) eq(await press({ ...ITS, drop }), ["left", "written", "-novid", "drop 1"], "no word of the copy");
+  eq(await press({ ...ITS, drop: () => { throw new Refused("changed"); } }), ["refused", "written", "-novid", "drop 1"]);
+});
+
+await test("not known, or not the same as was looked at: nothing's written and the copy isn't touched", async () => {
+  const c = { text: "-novid", id: "1" };
+  eq(await press({ ...ITS, now: null }), ["not_now"], "Steam doesn't say: it isn't having none");
+  for (const d of [undefined, null, {}, { strLaunchOptions: null }]) eq(launchMerge.live((f) => (f(d), undefined)).now(), null, JSON.stringify(d));
+  eq(launchMerge.live(() => { throw new Error("made up"); }).now(), null);
+  for (const looks of [() => { throw new Error("made up"); }, () => new Promise(() => {}), () => undefined, () => ({}), () => "-novid", (n: number) => (n > 1 ? null : c), (n: number) => (n > 1 ? { ...c, id: "2" } : c)])
+    eq(await press({ ...ITS, looks }), ["not_now"], `${looks}`);
+  for (const looks of [() => { throw new Refused("changed"); }, (n: number) => { if (n > 1) throw new Refused("unknown"); return c; }]) eq(await press({ ...ITS, looks }), ["refused"], `${looks}`);
+  eq(await press({ ...ITS, at: (n, tell) => { if (n === 2) tell(`${NOW} -since`); } }), ["not_now"], "changed meanwhile");
+  eq(await press({ ...ITS, at: (n, tell) => { if (n === 2) tell(undefined); } }), ["not_now"], "not said any more");
+});
+
+await test("whose is what can't be told: nothing's written, mixed nor taken for put back", async () => {
+  for (const bad of ['-t "a', "-a; b", "X=$(cat f) %command%", 'sh -c "%command%"']) for (const x of [{ now: bad, text: "-novid" }, { now: NOW, text: bad }, { now: bad, text: bad }, { now: "", text: bad }]) eq(await press(x), ["unclear"], JSON.stringify(x));
+  eq(await press({ now: "X=1 %command% -w 1080", text: "X=$(cat f) %command%" }), ["unclear"], "the copy, though nothing of it would go back");
+  for (const known of [[], ["-w 900"]]) {
+    eq(await press({ ...ITS, known }), ["unclear"], "SweetSpot's of before, that the profile no longer says");
+    eq(await press({ now: "-novid", text: "-novid", known }), ["done", "drop 1"], "none of it is left");
+    eq(await press({ now: "", text: "-novid", known }), ["done", "written", "-novid", "drop 1"]);
+  }
+  eq(await press({ ...ITS, now: `${NOW} -since` }), ["partial", "written", "%command% -novid -since"], "what's been added since stays, and so does the copy");
+  eq(await press({ now: "%command% -w 1080 -z", text: "-w 1080" }), ["partial"], "nothing to take away nor put back");
+  eq(await press({ now: "%command% -w 1080 -x", text: "", known: ["-x"] }), ["partial", "written", "%command% -w 1080"], "SweetSpot's of before, only half of it recognised");
+  eq(await press({ now: "%command% -w 1080 -x", text: "-w 720", known: ["-w 720", "-x"] }), ["partial", "written", "%command% -w 1080"], "and the player's isn't back");
+});
+
+await test("the button: what's said is what's happened, without anything of the options in it, and Steam isn't listened to for ever", async () => {
+  const SECRET = "made-up-secret";
+  for (const [l, words] of LANGS) {
+    const say = async (key: string, f: (p: ReturnType<typeof steam>) => void, names = [OURS], kept: string | null = `-${SECRET}`) => {
+      const p = steam(words, `-${SECRET}`, [OURS]);
+      await p.apply(OURS);
+      f(p);
+      await p.at("", names).doRestoreLaunch();
+      await new Promise((r) => setTimeout(r, 1));
+      eq([p.toasts.slice(1), p.kept.is, p.busy, p.subs(), p.loads()], [[words[key]], kept, [true, false, true, false], 0, 2], `${l}: ${key}`);
+      eq(p.toasts.join().includes(SECRET), false);
+      return p;
+    };
+    await say("toast.launch.restored", () => {}, [OURS], null);
+    eq((await say("toast.launch.unclear", (p) => p.write(`${p.now()} -t "a`))).set.length, 1);
+    eq((await say("toast.launch.unclear", () => {}, [])).set.length, 1, "with nothing recommended any more");
+    let n = 0;
+    await say("toast.launch.partial", (p) => p.write(`${p.now()} -since`));
+    eq((await say("toast.launch.not_now", (p) => p.on((x) => { if (x === "launch_original" && ++n === 2) p.write(`${p.now()} -since`); }))).set.length, 1);
+    await say("toast.launch.unconfirmed", (p) => p.on((x) => { if (x === "Steam") throw new Error(SECRET); }));
+    await say("toast.launch.left", (p) => p.on((x) => { if (x === "drop_launch_original") throw new Error(SECRET); }));
+  }
+});
+
+await test("another game's once they've been asked for in Steam: it isn't said to be done, the copy stays and it's said to look", async () => {
+  for (const [l, words] of LANGS) {
+    const p = steam(words, "-novid", [OURS]);
+    await p.apply(OURS);
+    p.on((x) => { if (x === "drop_launch_original") p.opens("B"); });
+    await p.back();
+    eq([p.toasts[1], p.kept.is], [`${SAID[l].changed} ${words["refused.review"]}`, "-novid"], l);
+  }
+});
+
+await test("applied only over what Steam says there is: not said isn't having none, and it's said to be done once Steam has them", async (t = globalThis.setTimeout) => {
+  // (what's waited for, without waiting for it)
+  globalThis.setTimeout = ((f: () => void, ms = 0) => t(f, Math.min(ms, 20))) as any;
+  try {
+    for (const [l, words] of LANGS) {
+      const p = steam(words, "-novid", [OURS]);
+      p.silent(true), await p.apply(OURS);
+      eq([p.set, p.kept.is, p.toasts], [[], null, [words["toast.launch.not_now"]]], `${l}: nothing kept as theirs`);
+      p.silent(false), p.on((x) => (x === "save_launch_original" ? new Promise(() => {}) : 0)), await p.apply(OURS);
+      eq([p.set, p.toasts[1], p.busy.at(-1)], [[], words["common.error"], false], `${l}: the backend doesn't answer`);
+      p.on((x) => { if (x === "save_launch_original") p.write("-since"); }), await p.apply(OURS);
+      eq([p.set, p.toasts[2], p.now(), p.kept.is], [[], words["toast.launch.not_now"], "-since", null], `${l}: changed meanwhile, and no copy of what's no longer there`);
+      p.on(() => 0), await p.apply(OURS), await p.back();
+      eq([p.now(), p.toasts.at(-1)], ["-since", words["toast.launch.restored"]], l);
+      await p.apply(OURS), p.on((x) => { if (x === "save_launch_original") p.write(`${p.now()} -more`); }), await p.apply(OURS);
+      eq([p.toasts.at(-1), p.kept.is], [words["toast.launch.not_now"], "-since"], `${l}: the one from before is still good`);
+      p.write("-since"), await p.apply(OURS);
+      eq([p.toasts.at(-1), p.kept.is], [words["toast.launch.not_now"], "-since"], `${l}: also if it says what there was`);
+      const q = steam(words, "-novid", [OURS]);
+      q.on((x) => { if (x === "Steam") q.silent(true), q.deaf(true); }), await q.apply(OURS);
+      eq([q.kept.is, q.toasts, q.busy], ["-novid", [words["toast.launch.unconfirmed"]], [true, false]], `${l}: Steam says nothing of it`);
+    }
+  } finally {
+    globalThis.setTimeout = t;
+  }
+});
+
+await test("the buttons are free again once it's over, whether or not the game's loaded again", async () => {
+  const p = steam(es, "-novid", [OURS]);
+  p.reloads(() => new Promise(() => {}));
+  const one = p.at(OURS);
+  void one.doLaunch(), await new Promise((r) => setTimeout(r, 5));
+  void one.doRestoreLaunch(), await new Promise((r) => setTimeout(r, 5));
+  eq([p.set.length, p.toasts, p.busy, p.kept.is], [2, [p.toasts[0], es["toast.launch.restored"]], [true, false, true, false], null]);
+});
+
+await test("pressed twice, or with the other button meanwhile: one at a time, written once", async () => {
+  const p = steam(es, "-novid", [OURS]);
+  await p.apply(OURS);
+  const one = p.at(OURS);
+  await Promise.all([one.doRestoreLaunch(), one.doRestoreLaunch(), one.doLaunch()]);
+  eq([p.set.length, p.toasts.length, means(p.now()), p.kept.is], [2, 2, means("-novid"), null]);
+  eq((index.match(/disabled=\{working\} onClick=\{do(Restore)?Launch\}/g) || []).length, 2, "and neither can be pressed");
 });
 
 // src/launch.ts by itself: an option and its value, a program and its own options, and each DLL are looked at whole

@@ -156,12 +156,12 @@ A, WATTS = object(), 15
 # what the frontend may call, and with what. None: not here, for what it'd do; none of those answers with what's learned (nobody_else_hands_it_out)
 CALLS = {**dict.fromkeys("get_device get_install_info get_research_settings close_research_notice delete_research_results list_games diagnosis_preview get_tdp_pending list_custom_tools list_profiles steam_perf_ready update_info update_settings".split(), ()),
          **dict.fromkeys("presets_status presets_cancel get_game trial_get trial_prepare trial_cancel trial_retry trial_keep cancel_research research_preview discard_research game_status keep_for_situation restore_last learn_start learn_finish "
-                         "learn_cancel tdp_pending_entry tdp_pending_shown pop_launch_original has_launch_original get_crashes native_tdp_state dismiss_live get_lab get_battery".split(), (A,)),
+                         "learn_cancel tdp_pending_entry tdp_pending_shown launch_original has_launch_original get_crashes native_tdp_state dismiss_live get_lab get_battery".split(), (A,)),
          "set_lang": ("es",), "get_optimal": (A, GOAL), "game_state": (A, {}), "energy_evidence": (A, GOAL, 60), "controlled_trial": (A, "s", True), "steam_trial_check": (A, "{}"), "steam_trial_written": (A, "{}"), "record_apply": (A, {"power": {"ok": True}}),
          "set_research": (False,), "set_panel_state": (A, {"state": "not_optimized", "goal": GOAL}), "asked_stands": (A, {"goal": GOAL, "target": 60}), "tdp_pending_now": (A, {}), "panel_intent": (A, None), "panel_left": (A, {"watts": 15, "fps": 60}),
          "set_fps_cap": (A, 60), "set_goal": (A, 60, 2), "set_game_goal": (A, GOAL), "queue_graphics": (A, None), "set_fps_target": (A, None), "apply_graphics": (A, GOAL), "graphics_as_asked": (A, GOAL), "restore_backup": (A, "none"), "capture_preset": (A, "calidad"),
          "forget_detection": (A,), "get_editor": (A, GOAL), "set_override": (A, "calidad", S, "1"), "clear_overrides": (A, "calidad"), "clear_capture": (A, "calidad"), "set_tdp_pending": (A,), "tdp_pending_done": (A, {}), "tdp_pending_tried": (A, {}),
-         "save_launch_original": (A, "x"), "set_session_tool": (A, "", ""), "add_fps": (A, 60.0, 55.0, 5), "steam_perf_check": (A, "{}"), "steam_written": (A, "{}"), "live_check": (A, 60), "get_sessions": (A, GOAL, 60),
+         "save_launch_original": (A, "x"), "drop_launch_original": (A, "x"), "set_session_tool": (A, "", ""), "add_fps": (A, 60.0, 55.0, 5), "steam_perf_check": (A, "{}"), "steam_written": (A, "{}"), "live_check": (A, 60), "get_sessions": (A, GOAL, 60),
          "view_stands": (A,), "order": (A, "", "view_stands", []),
          "look": (A, "", "get_optimal", [GOAL]),
          "research_game": (A, "Made up"), "update_prepare": ("9.9.9",),

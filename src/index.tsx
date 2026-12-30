@@ -975,6 +975,29 @@ function Content() {
       return null;
     }
   };
+  /** The game's launch options, one press at a time and with the buttons off; said if it wasn't for the game there is now. Loaded again once it's over. */
+  const onLaunch = async (f: (o: Orders, steam: launchMerge.Live) => Promise<string | null>) => {
+    if (oneAtATime.busy(appid)) return;
+    const o = ordersOn(order, info.whose);
+    setBusy(true);
+    try {
+      await oneAtATime(appid, async () => {
+        const steam = launchMerge.live((said) => SteamClient.Apps.RegisterForAppDetails(appid, said));
+        try {
+          const body = await f(o, steam);
+          if (body) toaster.toast({ title: "SweetSpot", body });
+        } catch (e) {
+          if (o.refused() !== null) sayRefused(o);
+          else toaster.toast({ title: "SweetSpot", body: t("common.error") });
+        } finally {
+          steam.stop();
+        }
+      });
+    } finally {
+      setBusy(false);
+    }
+    await reload(appid);
+  };
 
   const doProton = async () => {
     if (!p?.proton) return;
@@ -985,27 +1008,32 @@ function Content() {
     await reload(appid);
   };
 
-  const doLaunch = async () => {
-    const m = launchMerge.merge(details.launch, recLaunch, knownLaunch, pdcTokens);
-    if ((await press<boolean>(ordersOn(order, info.whose), "save_launch_original", details.launch)) === null) return;
+  const doLaunch = () => onLaunch(async (o, steam) => {
+    if (!(await steam.until(() => true, 5000))) return t("toast.launch.not_now"); // (not said isn't having none: that would be kept as the player's)
+    const now = steam.now()!, m = launchMerge.merge(now, recLaunch, knownLaunch, pdcTokens);
+    const copy = () => O.within(o<launchMerge.Copy | null>("launch_original")(appid), undefined);
+    const before = await copy();
+    if (before === undefined || (await O.within(o<boolean>("save_launch_original")(appid, now), null)) !== true) return t("common.error");
+    if (steam.now() !== now) {
+      const mine = before === null ? await copy() : null; // nothing's written: a copy made just now would say later what they no longer had
+      if (mine?.text === now) await O.within(o<boolean>("drop_launch_original")(appid, mine.id), null);
+      return t("toast.launch.not_now");
+    }
     SteamClient.Apps.SetAppLaunchOptions(appid, m.value);
-    toaster.toast({
-      title: "SweetSpot",
-      body:
-        t("toast.launch.applied") +
-        (m.kept.length ? ` · ${t("toast.launch.kept", { n: m.kept.length })}` : "") +
-        (m.conflicts.length ? ` · ${t("toast.launch.conflicts", { vars: m.conflicts.join(", ") })}` : ""),
-    });
-    await reload(appid);
-  };
+    if (!(await steam.until((x) => launchMerge.alike(x, m.value), 5000))) return t("toast.launch.unconfirmed");
+    return t("toast.launch.applied") +
+      (m.kept.length ? ` · ${t("toast.launch.kept", { n: m.kept.length })}` : "") +
+      (m.conflicts.length ? ` · ${t("toast.launch.conflicts", { vars: m.conflicts.join(", ") })}` : "");
+  });
 
-  const doRestoreLaunch = async () => {
-    const orig = await press<string | null>(ordersOn(order, info.whose), "pop_launch_original");
-    if (orig === null) return;
-    SteamClient.Apps.SetAppLaunchOptions(appid, launchMerge.restore(details.launch, orig, knownLaunch, pdcTokens));
-    toaster.toast({ title: "SweetSpot", body: t("toast.launch.restored") });
-    await reload(appid);
-  };
+  const doRestoreLaunch = () => onLaunch(async (o, steam) => {
+    const r = await launchMerge.launchBack({
+      copy: () => o<launchMerge.Copy | null>("launch_original")(appid), drop: (id) => o<boolean>("drop_launch_original")(appid, id), refused: (e) => e instanceof Refused,
+      steam, written: o.perhaps, known: knownLaunch, protect: pdcTokens,
+      write: (x) => SteamClient.Apps.SetAppLaunchOptions(appid, x),
+    });
+    return r === "none" ? null : t(`toast.launch.${r === "done" ? "restored" : r}`);
+  });
 
   const doCapture = () => {
     const o = ordersOn(order, info.whose);
@@ -1760,14 +1788,14 @@ function Content() {
               )}
               {p?.launch_options?.reason && <div className="aa-note aa-pad">{tx(p.launch_options.reason)}</div>}
               {!launchOk && (
-                <DialogButton className="aa-secondary" onClick={doLaunch}>
+                <DialogButton className="aa-secondary" disabled={working} onClick={doLaunch}>
                   {t("game.launch.apply")}
                 </DialogButton>
               )}
             </>
           )}
           {launchSaved && (
-            <DialogButton className="aa-secondary" onClick={doRestoreLaunch}>
+            <DialogButton className="aa-secondary" disabled={working} onClick={doRestoreLaunch}>
               {t("game.launch.restore")}
             </DialogButton>
           )}

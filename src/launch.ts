@@ -241,3 +241,99 @@ export function restore(current: string, original: string, known: string[], prot
   const value = serialize({ env, wrappers, args });
   return value === serialize(was) ? original : value; // (as it was written)
 }
+
+// "Restore my original options", whole: the copy's only looked at until Steam is seen with them, and then it's that very copy that goes.
+// Steam and the backend are given (src/index.tsx; tests/frontend/restore.test.ts).
+
+/** What was there before SweetSpot's first ones ("": none), and which copy it is */
+export type Copy = { text: string; id: string };
+/** done: Steam has them and the copy's gone · left: Steam has them, and it isn't known that the copy's gone · none: there's no copy
+ * unclear: whose is what can't be told, nothing's written · not_now: they can't be read or have just changed, nothing's written
+ * unconfirmed: it was asked for and Steam wasn't seen with them · partial: SweetSpot's known ones are out, and what's left isn't just what the
+ * player had. Only "done" takes the copy away. */
+export type Back = "done" | "partial" | "left" | "none" | "unclear" | "not_now" | "unconfirmed";
+
+/** The game's launch options as Steam says them, from now until stop(). null: it hasn't said (which isn't having none) */
+export type Live = { now: () => string | null; until: (ok: (x: string) => boolean, ms: number) => Promise<boolean>; stop: () => void };
+export function live(register: (said: (d: any) => void) => { unregister: () => void } | undefined): Live {
+  let now: string | null = null, reg: { unregister: () => void } | undefined;
+  const waiting = new Set<() => void>();
+  try {
+    reg = register((d) => {
+      now = typeof d?.strLaunchOptions === "string" ? d.strLaunchOptions : null;
+      for (const f of [...waiting]) f();
+    });
+  } catch {
+    /* it stays not known */
+  }
+  return {
+    now: () => now,
+    until: (ok, ms) => new Promise((resolve) => {
+      const end = (is: boolean) => { waiting.delete(look); clearTimeout(timer); resolve(is); };
+      const look = () => { if (now !== null && ok(now)) end(true); };
+      const timer = setTimeout(() => end(false), ms);
+      waiting.add(look);
+      look();
+    }),
+    stop: () => void setTimeout(() => reg?.unregister(), 0), // (it may be saying it right now)
+  };
+}
+
+/** The player's own as they were, but for what another plugin says is its own */
+const whole = (x: string, original: string, protect: string[]) =>
+  alike(x, original) || alike(serialize(strip(x, protect.flatMap((t) => (ENV.test(t) ? [`${envText(t)} ${CMD}`] : [`${t} ${CMD}`, `${CMD} ${t}`])), [], [original])), original);
+const envText = (t: string) => { const i = t.indexOf("=") + 1; return /\s/.test(t) && unq(t.slice(i)) === t.slice(i) ? `${t.slice(0, i)}"${t.slice(i)}"` : t; };
+/** The same options, however they're written */
+export const alike = (a: string, b: string) => serialize(parse(a)) === serialize(parse(b));
+
+/** What Steam should have by now, or null if it can't be told. Something that's in neither the player's nor what's known to be SweetSpot's may be
+ * the player's or of a recommendation that's no longer there: unless some of SweetSpot's is recognised, it isn't taken for put back. */
+export function wanted(now: string, original: string, known: string[], protect: string[]): string | null {
+  const to = restore(now, original, known, protect);
+  if (unreadable(original) || unreadable(to)) return null; // (`now` that can't be read comes back as it is)
+  return whole(to, original, protect) || !alike(serialize(strip(now, known, protect)), now) ? to : null;
+}
+
+/** copy and drop are orders: they throw if the game isn't that one any more (orders.ts), which goes on up. `written` is told right before writing. */
+export async function launchBack(d: {
+  copy: () => Promise<Copy | null>; drop: (id: string) => Promise<boolean>; refused: (e: unknown) => boolean;
+  steam: Live; write: (x: string) => void; written: () => void; known: string[]; protect: string[]; ms?: number;
+}): Promise<Back> {
+  const ms = d.ms ?? 5000;
+  const soon = <T,>(p: Promise<T>) => { // (a backend that never answers doesn't hold the game's buttons for ever)
+    let t: ReturnType<typeof setTimeout>;
+    return Promise.race([p, new Promise<never>((_, no) => { t = setTimeout(() => no(new Error("no answer")), ms); })]).finally(() => clearTimeout(t));
+  };
+  const look = async (): Promise<Copy | null | undefined> => {
+    try {
+      const c = await soon(d.copy());
+      return c === null || (typeof c?.text === "string" && typeof c.id === "string") ? c : undefined;
+    } catch (e) {
+      if (d.refused(e)) throw e;
+      return undefined;
+    }
+  };
+  const first = await look();
+  if (!first) return first === null ? "none" : "not_now";
+  if (!(await d.steam.until(() => true, ms))) return "not_now";
+  const now = d.steam.now()!, to = wanted(now, first.text, d.known, d.protect);
+  if (to === null) return "unclear";
+  // Right before writing: still this game's, this copy and these options
+  if ((await look())?.id !== first.id || d.steam.now() !== now) return "not_now";
+  if (!alike(to, now)) {
+    d.written();
+    try {
+      d.write(to);
+    } catch {
+      return "unconfirmed"; // (it may have got there)
+    }
+    if (!(await d.steam.until((x) => alike(x, to), ms))) return "unconfirmed";
+  }
+  if (!whole(to, first.text, d.protect)) return "partial"; // (added since, or SweetSpot's of a recommendation that has changed: the copy's what tells)
+  try {
+    return (await soon(d.drop(first.id))) === true ? "done" : "left";
+  } catch (e) {
+    if (d.refused(e)) throw e;
+    return "left";
+  }
+}

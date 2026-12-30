@@ -17,7 +17,7 @@ const KEEPS: Record<string, string> = {
   clear_overrides: "edits", capture_preset: "edits", clear_capture: "edits",
 };
 /** Those that leave nothing the player would have to look at if they're cut short */
-const HARMLESS = new Set(["view_stands", "asked_stands", "record_apply", "dismiss_live"]);
+const HARMLESS = new Set(["view_stands", "launch_original", "asked_stands", "record_apply", "dismiss_live"]);
 
 /** Why the press stopped, and what had been done of it: what's known to be kept, or that something may be */
 export type Stopped = { why: Why; kept: string[]; maybe: boolean };

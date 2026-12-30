@@ -74,7 +74,7 @@ SEEN, ASKED = (lambda t: t.view["proposals"].get(GOAL)), (lambda t: t.asked)
 ALL = {  # every order there is, with something that would show in B's
     "view_stands": [], "set_game_goal": ["bateria"], "set_fps_target": [40], "set_fps_cap": [45, ASKED], "set_override": [GOAL, S1, "1"], "clear_overrides": [GOAL], "clear_capture": [GOAL], "set_tdp_pending": [None, 11, None, ASKED],
     "asked_stands": [ASKED, None], "tdp_pending_done": [lambda t: {"key": "x", "watts": 9}], "panel_intent": [{"watts": 9, "fps": None}], "panel_left": [{"watts": 9, "fps": None}], "record_apply": [{"power": {"ok": False, "reason": "x"}}],
-    "dismiss_live": [], "save_launch_original": ["-a"], "pop_launch_original": [], "learn_cancel": [], "capture_preset": [GOAL], "learn_start": [], "learn_finish": [], "set_native_tdp": [9, ASKED], "discard_research": [],
+    "dismiss_live": [], "save_launch_original": ["-a"], "launch_original": [], "drop_launch_original": ["x"], "learn_cancel": [], "capture_preset": [GOAL], "learn_start": [], "learn_finish": [], "set_native_tdp": [9, ASKED], "discard_research": [],
     "trial_prepare": [None, True, None], "trial_set_limit": [9], "trial_cancel": [], "trial_retry": [], "trial_keep": [], "apply_graphics": [GOAL, SEEN, ASKED], "graphics_as_asked": [GOAL, SEEN, ASKED], "restore_last": [], "restore_backup": [lambda t: t.copy_],
     "queue_graphics": [GOAL, SEEN, ASKED], "forget_detection": [], "learn_presets": [], "research_game": ["Made", "x"], "cancel_research": [], "presets_cancel": []}
 NO = {"done": False, "why": "changed", "maybe": False}  # (it's been seen that it opens another one)
@@ -144,17 +144,53 @@ def on_its_own_view_its_done():
 
 @test
 def the_launch_options_it_had():
-    """The player's own, kept as SweetSpot puts its own in Steam: the first ones, byte for byte and also after a restart, given back once. Having had none isn't having nothing kept, and another game's are its own."""
+    """The player's own, kept as SweetSpot puts its own in Steam: the first ones, byte for byte and also after a restart, that stay until it's said which copy goes. Having had none isn't having nothing kept, and another game's are its own."""
     a, b = game(), game()
     ask = lambda g, name, *args: B.run(m.Plugin().order(g, "", name, list(args)))  # noqa: E731  (each on a plugin that has just started)
     has = lambda g: B.run(m.Plugin().has_launch_original(g))  # noqa: E731
-    NOTHING = {"done": True, "out": None}
-    eq([has(a), ask(a, "pop_launch_original")], [False, NOTHING])
-    for first in ('FOO="a b"  wrap %command% -novid -ñ', ""):
+    NOTHING, YES, NOT = ({"done": True, "out": x} for x in (None, True, False))
+    eq([has(a), ask(a, "launch_original"), ask(a, "drop_launch_original", "x")], [False, NOTHING, NOT])
+    old = None
+    for first in ('FOO="a b"  wrap %command% -novid -ñ', "", "-a\r\n", ""):
         for x in (first, "MADE=1 %command%", ""):
             eq(ask(a, "save_launch_original", x), {"done": True, "out": True}, first)
-        eq([has(a), has(b), ask(b, "pop_launch_original")], [True, False, NOTHING], first)
-        eq([ask(a, "pop_launch_original"), has(a), ask(a, "pop_launch_original")], [{"done": True, "out": first}, False, NOTHING], first)
+        eq([has(a), has(b), ask(b, "launch_original")], [True, False, NOTHING], first)
+        c = ask(a, "launch_original")["out"]
+        eq([c["text"], ask(a, "launch_original")["out"], has(a)], [first, c, True], first)
+        eq([ask(a, "drop_launch_original", old), ask(b, "drop_launch_original", c["id"]), has(a)], [NOT, NOT, True], "another copy's, though it says the same, or another game's")
+        eq([ask(a, "drop_launch_original", c["id"]), has(a), ask(a, "drop_launch_original", c["id"]), ask(a, "launch_original")], [YES, False, NOT, NOTHING], first)
+        old = c["id"]
+
+
+@test
+def the_launch_options_cut_short():
+    """If they can't be kept whole there's no copy that says less, or none; and if the copy can't be taken away, it's still there."""
+    a, d = game(), m.BACKUP_DIR
+    ask = lambda name, *args: B.run(m.Plugin().order(a, "", name, list(args)))  # noqa: E731
+
+    def no(*_x, **_k):
+        raise OSError(28, "made up")
+    real = m.os.replace
+    m.os.replace = no
+    try:
+        ask("save_launch_original", "-a")
+        raise AssertionError("it was said to be kept")
+    except OSError:
+        pass
+    finally:
+        m.os.replace = real
+    eq([ask("launch_original")["out"], [f.name for f in (d / str(a)).iterdir() if "launch" in f.name]], [None, []])
+    ask("save_launch_original", "-a")
+    c, unlink = ask("launch_original")["out"], m.Path.unlink
+    m.Path.unlink = no
+    try:
+        ask("drop_launch_original", c["id"])
+        raise AssertionError("it was said to be gone")
+    except OSError:
+        pass
+    finally:
+        m.Path.unlink = unlink
+    eq(ask("launch_original")["out"], c)
 
 
 @test
