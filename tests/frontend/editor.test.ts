@@ -36,11 +36,12 @@ function editor() {
   const kept: Record<string, Record<string, string>> = { calidad: { shadows: "high" }, bateria: { shadows: "low" } }; // made up
   const cells: any[] = [], asked: Held[] = [], strays: unknown[] = [], shown: string[][] = [], unsaid: unknown[] = [];
   let props: any, i = 0, dirty = false, effects: (() => void)[] = [], tree: any, opens = "A", changes = 0;
+  const toasts: string[] = [];
   const wait = (name: string, preset: string, args: unknown[], out: unknown) =>
     new Promise((ok, no) => asked.push({ name, preset, args, go: () => ok(out), fail: () => no(new Error("no answer")) }));
   const env: Record<string, unknown> = {
     Another, readsOf, ordersOn, Refused, Spinner: "spinner", Dropdown: "dropdown", DialogButton: "button", Fragment: "fragment",
-    PRESET_LABEL: { calidad: "Quality", bateria: "Battery" }, t: (k: string) => k, tx: (x: string) => x,
+    PRESET_LABEL: { calidad: "Quality", bateria: "Battery" }, t: (k: string) => k, tx: (x: string) => x, toaster: { toast: (x: any) => toasts.push(x.body) },
     sayRefused: (o: any) => unsaid.push(o.refused().why),
     h: (type: unknown, p: any, ...children: unknown[]) => ({ type, props: p ?? {}, children }),
     look: (_id: number, whose: string, name: string, [preset]: string[]) => wait(name, preset, [],
@@ -70,12 +71,15 @@ function editor() {
   const at = (p: object) => { props = { ...props, ...p }; draw(); };
   at({ appid: 3000000001, whose: "A", preset: "calidad", cameBack: 0, onStray: (...a: unknown[]) => strays.push(a), onChange: () => changes++ });
   return {
-    asked, strays, shown, unsaid, value, at, changes: () => changes, opens: (x: string) => { opens = x; },
+    asked, strays, shown, unsaid, toasts, value, at, changes: () => changes, opens: (x: string) => { opens = x; },
     let: async (n: number, how: "go" | "fail" = "go") => { asked[n][how](); await settle(); if (dirty) draw(); },
     /** The menu of the setting on screen, as it was opened: what choosing in it does */
     menu: () => { const d = drop(); return (v: string) => d.props.onChange({ data: d.props.rgOptions.findIndex((o: any) => o.label === v) }) as Promise<void>; },
     /** The button that takes back every change of the priority on screen, as it was drawn */
     reset: () => list(tree).find((n) => n.type === "button").props.onClick as () => Promise<void>,
+    /** What there is instead of the settings: the button to read them again, or that they're being read */
+    instead: () => { const b = list(tree).find((n) => n.type === "button" && n.children.includes("m3.retry")); return b ? "retry" : list(tree).some((n) => n.type === "spinner") ? "reading" : null; },
+    retry: () => list(tree).find((n) => n.type === "button" && n.children.includes("m3.retry")).props.onClick as () => void,
     orders: () => asked.filter((a) => a.name !== "get_editor").map((a) => [a.name, a.preset, ...a.args]),
     reads: () => asked.filter((a) => a.name === "get_editor").map((a) => a.preset),
   };
@@ -249,6 +253,76 @@ await test("the shortcut opens another game: nothing's shown and it's loaded aga
   await e.let(3);
   await done;
   eq([e.unsaid, e.reads().length, e.changes()], [["changed"], 3, 1]);
+});
+
+await test("its settings can't be read: it's said and can be asked for again, and it never asks by itself", async () => {
+  const e = editor();
+  eq(e.instead(), "reading");
+  await e.let(0, "fail");
+  for (const n of [1, 2]) { // (it fails again)
+    e.at({});
+    eq([e.instead(), e.value(), e.reads().length], ["retry", null, n], "said, and not asked for by itself");
+    e.retry()(), e.retry()();
+    e.at({});
+    eq([e.instead(), e.reads().length], ["retry", n + 1], "one at a time, and the button stays for the pad's focus");
+    await e.let(n, n === 1 ? "fail" : "go");
+  }
+  eq([e.instead(), e.value(), e.toasts], [null, "high", []]);
+});
+
+await test("a change that fails as it's saved: it's said, and what's kept is read, whether it had got there or not", async () => {
+  for (const back of [false, true]) {
+    const e = editor();
+    await e.let(0);
+    const done = back ? e.reset()() : e.menu()("ultra");
+    await settle();
+    await e.let(1, "fail");
+    eq([e.toasts, e.reads().length, e.value()], [["common.error"], 2, "high"], `${back}`);
+    await e.let(2);
+    await done;
+    eq([e.value(), e.instead(), e.changes(), e.orders().length], [back ? "high" : "ultra", null, 1, 1], `${back}`); // (this backend had kept it before it failed)
+  }
+});
+
+await test("a change is kept and its settings can't be read again: the old value isn't left there as if it were the one kept", async () => {
+  const e = editor();
+  await e.let(0);
+  const done = e.menu()("ultra");
+  await settle();
+  await e.let(1), await e.let(2, "fail");
+  await done;
+  eq([e.value(), e.instead(), e.changes(), e.toasts], [null, "retry", 1, []]);
+  e.retry()();
+  await e.let(3);
+  eq([e.value(), e.orders().length], ["ultra", 1], "read, and not saved again");
+});
+
+await test("a read that fails says nothing of another priority, of a later read or of another game; nor does a button from before", async () => {
+  const e = editor();
+  e.at({ preset: "bateria" });
+  await e.let(0, "fail");
+  eq(e.instead(), "reading", "Quality's failed: Battery's are still being read");
+  await e.let(1, "fail");
+  const old = e.retry();
+  e.at({ preset: "calidad" });
+  eq(e.instead(), "reading");
+  old(), await settle();
+  eq(e.reads(), ["calidad", "bateria", "calidad"], "nothing's asked by the other one's button");
+  e.at({ preset: "bateria" });
+  eq(e.instead(), "reading", "back at it: it's read anew");
+  await e.let(3);
+  await e.let(2, "fail");
+  eq([e.value(), e.instead()], ["low", null], "an older one that fails late takes nothing away");
+  // asked for again, and the shortcut opens another game: it's as ever
+  const g = editor();
+  await g.let(0, "fail");
+  g.opens("B"), g.retry()();
+  await g.let(1);
+  eq([g.value(), g.strays], [null, [[3000000001, "A"]]]);
+  g.opens("A"), g.at({ cameBack: 1 });
+  eq(g.instead(), "reading");
+  await g.let(2);
+  eq(g.value(), "high");
 });
 
 console.log(`\n${passed}/${passed + failed} passed`);
