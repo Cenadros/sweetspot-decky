@@ -302,8 +302,10 @@ export function asking() {
   return {
     /** The plugin goes: nothing more is asked for nor listened for, not even by a press that's halfway */
     end: () => { ended = true; games.forEach((g) => g.watcher.stop()), games.clear(); },
+    ended: () => ended,
     /** What Steam says of that game, for one press: stop() leaves the watcher on */
     listen: (appid: number, register: Parameters<typeof live>[0]): Live => {
+      if (ended) return live(() => undefined); // (nobody's registered: it never says anything)
       let g = games.get(appid);
       if (!g || (!g.due && g.watcher.now() === null)) {
         g?.watcher.stop();

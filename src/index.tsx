@@ -978,7 +978,7 @@ function Content() {
   };
   /** The game's launch options, one press at a time and with the buttons off; said if it wasn't for the game there is now. Loaded again once it's over. */
   const onLaunch = async (f: (o: Orders, steam: launchMerge.Live) => Promise<string | null>) => {
-    if (oneAtATime.busy(appid)) return;
+    if (launchAsked.ended() || oneAtATime.busy(appid)) return; // (a button of a plugin that has gone does nothing)
     const o = ordersOn(order, info.whose);
     setBusy(true);
     try {

@@ -166,6 +166,7 @@ function steam(words: Record<string, string>, first: string, known: string[], to
   let lagging = false, shown = first; // what Steam says: what there is, but for when it lags
   const tell = () => { if (!lagging) shown = now; if (!deaf && !lagging) for (const f of [...said]) f({ strLaunchOptions: shown }); };
   const order = async (_id: number, whose: string | null, name: string, [x]: unknown[]): Promise<any> => {
+    asks.push(name);
     if (whose !== opens) return { done: false, why: opens === null ? "unknown" : "changed", maybe: false };
     await hook(name);
     if (whose !== opens) return { done: false, why: opens === null ? "unknown" : "changed", maybe: false };
@@ -177,14 +178,15 @@ function steam(words: Record<string, string>, first: string, known: string[], to
     return { done: true, out: true };
   };
   let silent = false, again = async () => {};
-  const launchAsked = launchMerge.asking();
+  let launchAsked = launchMerge.asking(), regs = 0;
+  const asks: string[] = [];
   const at = (ours: string, names = known) => {
     const env: Record<string, unknown> = { O, launchAsked, setBusy: (x: boolean) => busy.push(x),  dict: words, es, saidOf, ordersOn, Refused, order, launchMerge, info: { whose: "A" }, appid: 3000000001, recLaunch: ours, knownLaunch: names, pdcTokens: tokens,
       SteamClient: { Apps: { SetAppLaunchOptions: (_id: number, x: string) => { hook("Steam"); set.push(x); now = x; tell(); },
-        RegisterForAppDetails: (_id: number, f: (d: any) => void) => { subs++; said.add(f); if (!silent) f({ strLaunchOptions: shown }); return { unregister: () => { subs--; said.delete(f); } }; } } }, toaster: { toast: (x: any) => toasts.push(x.body) }, reload: async () => { loads++; await again(); } };
+        RegisterForAppDetails: (_id: number, f: (d: any) => void) => { subs++, regs++; said.add(f); if (!silent) f({ strLaunchOptions: shown }); return { unregister: () => { subs--; said.delete(f); } }; } } }, toaster: { toast: (x: any) => toasts.push(x.body) }, reload: async () => { loads++; await again(); } };
     return new Function(...Object.keys(env), `${LAUNCH}\nreturn { doLaunch, doRestoreLaunch };`)(...Object.values(env));
   };
-  return { asked: launchAsked, hears: (who: "watcher" | "press", x: string) => { const l = [...said]; (who === "press" ? l[l.length - 1] : l[0])?.({ strLaunchOptions: x }); }, kept, set, toasts, busy, lag: (x: boolean) => { lagging = x; tell(); }, seen: () => shown, deaf: (x: boolean) => { deaf = x; }, silent: (x: boolean) => { silent = x; }, reloads: (f: () => Promise<void>) => { again = f; }, subs: () => subs, at, on: (f: (name: string) => unknown) => { hook = f; }, now: () => now, write: (x: string) => { now = x; tell(); }, opens: (x: string | null) => { opens = x; }, loads: () => loads,
+  return { asked: launchAsked, again: () => { launchAsked = launchMerge.asking(); }, did: () => [regs, asks.length, set.length, toasts.length, loads, busy.length], hears: (who: "watcher" | "press", x: string) => { const l = [...said]; (who === "press" ? l[l.length - 1] : l[0])?.({ strLaunchOptions: x }); }, kept, set, toasts, busy, lag: (x: boolean) => { lagging = x; tell(); }, seen: () => shown, deaf: (x: boolean) => { deaf = x; }, silent: (x: boolean) => { silent = x; }, reloads: (f: () => Promise<void>) => { again = f; }, subs: () => subs, at, on: (f: (name: string) => unknown) => { hook = f; }, now: () => now, write: (x: string) => { now = x; tell(); }, opens: (x: string | null) => { opens = x; }, loads: () => loads,
     apply: (ours: string) => at(ours).doLaunch() as Promise<void>, back: () => at(known[0]).doRestoreLaunch() as Promise<void> };
 }
 const OURS = 'MADE=1 WINEDLLOVERRIDES="made=n" wrapmade %command% -made', OTHER = "MADE=2 %command% -other";
@@ -490,6 +492,40 @@ await test("the plugin goes with a press halfway: nothing's written after that, 
   await p.apply(OURS), await new Promise((r) => setTimeout(r, 1));
   eq([p.set, p.subs(), p.now()], [[], 0, "-novid"]);
   eq(/onDismount\(\) \{[^}]*launchAsked\.end\(\);/.test(index), true);
+});
+
+await test("buttons kept from before the plugin went, pressed after: nothing's listened for, ordered, written nor said; loaded again, it works as ever", async () => {
+  for (const [l, words] of LANGS) {
+    const p = steam(words, "-novid", [OURS]), rest = () => new Promise((r) => setTimeout(r, 1));
+    await p.apply(OURS);
+    const kept = p.at(OURS);
+    p.asked.end(), await rest();
+    const did = p.did();
+    for (let i = 0; i < 3; i++) await kept.doLaunch(), await kept.doRestoreLaunch();
+    await Promise.all([kept.doLaunch(), kept.doRestoreLaunch()]), await rest();
+    eq([p.did(), p.subs(), p.kept.is], [did, 0, "-novid"], l);
+    p.again();
+    await p.back(), await rest();
+    eq([p.now(), p.kept.is, p.toasts.at(-1), p.subs()], ["-novid", null, words["toast.launch.restored"], 1], `${l}: loaded again, put back`);
+    await p.apply(OURS), await kept.doRestoreLaunch(), await rest();
+    eq([p.toasts.at(-1)!.startsWith(words["toast.launch.applied"]), p.kept.is, p.subs()], [true, "-novid", 1], `${l}: applied, and the old button still does nothing`);
+  }
+});
+
+await test("the plugin gone, nobody's listened for in any game, whoever asks; a new one has its own", async () => {
+  let regs = 0;
+  const on = new Set<unknown>(), reg = (f: (d: any) => void) => (regs++, on.add(f), f({ strLaunchOptions: "-a" }), { unregister: () => void on.delete(f) });
+  const old = launchMerge.asking(), next = launchMerge.asking(), rest = () => new Promise((r) => setTimeout(r, 1));
+  old.listen(1, reg).stop(), old.end(), await rest();
+  eq([regs, on.size, old.ended(), next.ended()], [2, 0, true, false]);
+  for (const id of [1, 2, 3]) {
+    const s = old.listen(id, reg);
+    eq([s.now(), await s.until(() => true, 1), await old.put(id, "-b", s, () => { throw new Error("written"); }, 1)], [null, false, false]);
+    s.stop();
+  }
+  await rest(), eq([regs, on.size], [2, 0]);
+  for (const id of [1, 2, 3]) { const s = next.listen(id, reg); eq(s.now(), "-a"); s.stop(); }
+  await rest(), eq([regs, on.size], [8, 3]);
 });
 
 await test("the buttons are free again once it's over, whether or not the game's loaded again", async () => {
