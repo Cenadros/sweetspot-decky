@@ -426,6 +426,7 @@ function Content() {
   const readAnew = useRef<boolean | "asked">(false);
   const [backTick, setBackTick] = useState(0); // the poll sees the game's back, with that still to be read
   const homes = useRef(0); // moves while it's at Home: a reading that began before then may be of another moment, though it ends with a route
+  let askedAnew = false; // by this very drawing: the menu opened, or its page back, in the same one doesn't ask for the same again
   useEffect(() => {
     if (atHome) homes.current++;
     if (!atHome && readAnew.current) {
@@ -434,6 +435,7 @@ function Content() {
       if (readAnew.current === "asked") return;
       readAnew.current = "asked";
       setPdcLoaded(null);
+      askedAnew = true;
       return void reload(appid);
     }
     if (!panelToSend || panelToSend === lookedAt.current) return;
@@ -623,7 +625,7 @@ function Content() {
       forgetGame();
     }
     setUnsteady(null);
-    reload(id, id !== appid);
+    if (id !== appid || !askedAnew) reload(id, id !== appid); // (two at once of the same: only the last one counts, and if it failed the other's was lost)
     // Listen live to Steam changes (Proton and launch options), wherever they come from
     let reg: { unregister: () => void } | undefined;
     try {

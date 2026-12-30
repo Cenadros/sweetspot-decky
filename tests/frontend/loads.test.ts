@@ -597,6 +597,90 @@ await test("back at the same game with nothing but the poll to tell: it's read a
   }
 });
 
+/** Its data and watts read at Home, the menu closed there, and the game's open again with other watts: it's opened after some polls */
+async function closedAtHome(polls = 2, watts = 18, before = (_: ReturnType<typeof content>) => {}) {
+  const { p } = await onGame();
+  p.seen.length = 0, p.steam.id = null, p.o.watts = 9;
+  void p.api().reload(1);
+  await p.answer(1, "home");
+  p.o.visible = false, await p.draw();
+  p.steam.id = 1, p.o.watts = watts, before(p);
+  for (let i = 0; i < polls; i++) await p.poll();
+  eq([p.gets.length, p.orders], [2, []], "closed: nothing's asked for");
+  p.o.visible = true, await p.draw();
+  return p;
+}
+const more = async (p: ReturnType<typeof content>) => { for (let i = 0; i < 5; i++) await p.poll(); };
+/** A load that fails: the panel's own three tries, one after another */
+const fails = async (p: ReturnType<typeof content>) => { for (let i = 0; i < 3; i++) p.gets.at(-1)!.go({ unsteady: true }), await p.settled(); };
+
+await test("the menu closed at Home and opened on the game again: its data are asked for once, and nothing of what was read at Home goes out", async () => {
+  for (const watts of [9, 18]) for (const polls of [0, 1, 2, 5]) {
+    const p = await closedAtHome(polls, watts), what = `${watts} W, ${polls} polls`;
+    eq([p.gets.slice(2).map((x) => x.id), p.orders, p.seen], [[1], [], []], what);
+    await more(p), eq([p.gets.length, p.orders], [3, []], `${what}, on its way`);
+    await p.answer(2, "now"), await more(p);
+    eq([p.gets.length, p.shown()[1], p.orders, p.seen], [3, ["A", "now"], ["panel 1", "obs 1"], [watts]], what);
+    await p.reopen(); // and as ever from then on
+    eq(p.gets.length, 4, `${what}, opened once more`);
+  }
+});
+
+await test("that one load fails: nothing's sent nor asked for again by itself, and opening the menu again asks once and puts it right", async () => {
+  const p = await closedAtHome();
+  for (const n of [5, 8]) { // (it fails twice in a row too)
+    await fails(p), await more(p), await p.draw();
+    eq([p.gets.length, p.shown()[1], p.orders, p.seen], [n, ["A", "home"], [], []], "it fails");
+    await p.reopen(), await more(p);
+    eq([p.gets.length, p.orders], [n + 1, []], "once");
+  }
+  await p.answer(8, "now"), await more(p);
+  eq([p.gets.length, p.shown()[1], p.orders, p.seen], [9, ["A", "now"], ["panel 1", "obs 1"], [18]]);
+});
+
+await test("another game, or another owner, by the time the menu's opened or while its data come: each one's own, once, and nothing of the one before", async () => {
+  const second = (p: ReturnType<typeof content>) => { p.kept[2] = { goal: "bateria", isNew: true }, p.steam.id = 2, p.o.watts = 12; };
+  { // another one as it's opened, and the first one again
+    const p = await closedAtHome(2, 18, second);
+    eq([p.gets.slice(2).map((x) => x.id), p.orders], [[2], []], "the second one");
+    await p.answer(2, "its own"), await more(p);
+    eq([p.gets.length, p.orders, p.seen], [3, ["panel 2", "obs 2"], [12]], "looked at");
+    p.steam.id = 1, p.o.watts = 18, await more(p);
+    eq(p.gets.slice(3).map((x) => x.id), [1], "the first one again");
+    await p.answer(3, "now"), await more(p);
+    eq([p.gets.length, p.shown().slice(0, 2), p.orders.slice(2), p.seen], [4, [1, ["A", "now"]], ["panel 1", "obs 1"], [12, 18]]);
+  }
+  { // another one while the first one's are on their way: they come late
+    const p = await closedAtHome();
+    second(p), await more(p);
+    eq(p.gets.slice(2).map((x) => x.id), [1, 2]);
+    await p.answer(3, "its own"), await p.answer(2, "late"), await more(p);
+    eq([p.gets.length, p.shown().slice(0, 2), p.orders, p.seen], [4, [2, ["A", "its own"]], ["panel 2", "obs 2"], [12]]);
+  }
+  for (const late of [false, true]) { // the same number, and another game: as it's opened, or by the time its data come
+    const theirs = (p: ReturnType<typeof content>) => { p.kept[1] = { goal: "bateria", isNew: true, whose: "B" }; };
+    const p = await closedAtHome(2, 18, late ? undefined : theirs);
+    if (late) theirs(p);
+    eq([p.gets.length, p.orders], [3, []], `another owner, ${late}`);
+    await p.answer(2, "B's"), await more(p);
+    eq([p.gets.length, p.shown().slice(0, 2), p.orders, p.seen, p.kept[1].panel.goal], [3, [1, ["B", "B's"]], ["panel 1", "obs 1"], [18], "bateria"], `another owner, ${late}`);
+  }
+});
+
+await test("a priority still being kept as the menu's opened: it's kept once, it stands, and it's what's looked at", async () => {
+  let keep = () => {};
+  const p = await closedAtHome(0, 18, (q) => {
+    void q.api().tries.pick({ game: 1, save: () => new Promise<boolean>((ok) => { q.orders.push("goal calidad"); keep = () => { q.kept[1].goal = "calidad"; ok(true); }; }), refused: () => false, here: () => true, say: () => {}, undo: async () => {}, back: () => false, look: async () => {} });
+    q.api().setPresetIdx(2), q.orders.length = 0; // (it had gone out already)
+  });
+  eq(p.gets.length, 3);
+  await p.answer(2, "now"); // it began before the priority was kept: it doesn't move the selector
+  eq(p.orders, [], "not while it's being kept");
+  keep(), await p.draw(), await more(p);
+  eq([p.gets.length, p.orders, p.seen, p.kept[1].goal, p.kept[1].panel.goal], [3, ["panel 1", "obs 1"], [18], "calidad", "calidad"]);
+});
+
+
 await test("at Home with graphics waiting: a pick is asked for with nothing told of the game, and what isn't of a pick is held, and dropped once it's read anew", async () => {
   for (const pick of [true, false]) {
     const { p } = await onGame();
