@@ -2210,8 +2210,20 @@ const listGames = callable<[], ListItem[]>("list_games");
 /** No game chosen: the games SweetSpot knows, with their state (design board "Tus juegos"). */
 function GameList() {
   const [items, setItems] = useState<ListItem[] | null>(null);
+  const [lost, setLost] = useState<false | "said" | "again">(false); // they couldn't be read: that isn't having none. again: being read once more
+  const asking = useRef(false), here = useRef(true);
+  const load = () => { // (one at a time: what's asked for again waits for its own answer)
+    if (asking.current || !here.current) return;
+    asking.current = true;
+    setLost((x) => x && "again");
+    listGames()
+      .then((r) => { asking.current = false; if (here.current) setItems(r), setLost(false); })
+      .catch(() => { asking.current = false; if (here.current) setLost("said"); });
+  };
   useEffect(() => {
-    listGames().then(setItems).catch(() => setItems([]));
+    here.current = true;
+    load();
+    return () => { here.current = false; };
   }, []);
   const installed = (id: number) => {
     try {
@@ -2261,7 +2273,13 @@ function GameList() {
       <div className="aa-head">
         <div className="aa-title">{t("list.title")}</div>
       </div>
-      {items == null ? (
+      {items == null && lost ? (
+        <div className="aa-card aa-pane">
+          <div className="aa-note">{t("list.failed")}</div>
+          {/* (the same button all along, and never disabled: the pad's focus is on it) */}
+          <DialogButton className="aa-secondary" onClick={load}>{t(lost === "again" ? "common.retrying" : "m3.retry")}</DialogButton>
+        </div>
+      ) : items == null ? (
         <Spinner style={{ width: "32px", margin: "auto" }} />
       ) : rows.length === 0 ? (
         <div className="aa-card aa-pane">

@@ -324,5 +324,67 @@ await test("the notice as a game opens doesn't wait for its watts till it's anot
   }
 });
 
+/** The list on screen, with what it says, whether it's still being read, and its button to read it again */
+function asked(lang: "es" | "en") {
+  const c = console_(lang), v = c.show(c.made.GameList), d = dict[lang];
+  const button = () => v.nodes((n) => n.type === "DialogButton" && [d["m3.retry"], d["common.retrying"]].includes(v.textOf(n)));
+  /** Where the button is among all that's drawn, and what else it has: React keeps the same one while neither changes */
+  const place = () => v.nodes(() => true).map((n, i) => [i, n] as const).filter(([, n]) => n === button()[0]).map(([i, n]) => [i, Object.keys(n.props), n.props.className, n.props.disabled ?? false]);
+  const says = () => ({ none: v.text().includes(d.noGame), failed: v.text().includes(d["list.failed"]), waits: v.nodes((n) => n.type === "Spinner").length, retry: button().map((n) => (v.textOf(n) === d["m3.retry"] ? "try" : "trying")).join(), rows: v.nodes((n) => n.props.className === "aa-game").length });
+  return { c, v, says, place, press: () => button()[0].props.onClick() };
+}
+const NO = { none: false, failed: false, waits: 0, retry: "", rows: 0 }, WAITS = { ...NO, waits: 1 }, FAILED = { ...NO, failed: true, retry: "try" }, AGAIN = { ...FAILED, retry: "trying" }, NONE = { ...NO, none: true };
+const GAME = { appid: 1, panel: null, gfx_optimized: null, has_goals: true, goal: null, eval: evalOf("optimized", "ok") };
+
+await test("the games can't be read: it's said and can be asked for again, and it isn't told as having none; with none, there's nothing to try again", async () => {
+  for (const lang of LANGS) {
+    const a = asked(lang), b = asked(lang);
+    eq([a.says(), b.says()], [WAITS, WAITS], lang);
+    a.c.lists[0].no(), await a.v.drawn();
+    b.c.lists[0].ok([]), await b.v.drawn();
+    for (const ms of [0, 60000]) {
+      await a.c.pass(ms), await a.v.drawn(), await b.c.pass(ms), await b.v.drawn();
+      eq([a.says(), b.says()], [FAILED, NONE], `${lang}, ${ms} ms later`);
+    }
+    eq([a.c.lists.length, b.c.lists.length], [1, 1], "nor is it asked for by itself");
+  }
+});
+
+await test("asked for again: one at a time, as many times as it fails, and what comes is what's shown", async () => {
+  for (const lang of LANGS) for (const [games, then] of [[[GAME], { ...NO, rows: 1 }], [[], NONE]] as const) {
+    const { c, v, says, place, press } = asked(lang);
+    c.lists[0].no(), await v.drawn();
+    const was = place();
+    eq(was.length, 1);
+    for (const n of [2, 3]) {
+      press(), press(), await v.drawn(), press();
+      eq([c.lists.length, says(), place()], [n, AGAIN, was], `${lang}: once, said on the button, and it's the same one for the pad's focus`);
+      if (n === 2) c.lists[1].no(), await v.drawn(), eq([says(), place()], [FAILED, was], "it fails again");
+    }
+    const old = v.nodes((n) => n.type === "DialogButton" && v.textOf(n) === dict[lang]["common.retrying"])[0].props.onClick;
+    c.lists[2].ok([...games]), await v.drawn();
+    eq([says(), c.lists.length], [then, 3], lang);
+    if (games.length) eq(v.text().includes("Game 1"), true);
+    v.close(), old(), await settle();
+    eq(c.lists.length, 3, "nothing's asked by a button of a list that's gone");
+  }
+});
+
+await test("the list is closed with an answer on its way, the first one or one asked for again: nothing's changed by it, and opened again it asks for its own", async () => {
+  for (const lang of LANGS) for (const again of [false, true]) for (const how of ["ok", "no"] as const) {
+    const { c, v, says, press } = asked(lang), what = `${lang}, ${again}, ${how}`;
+    if (again) c.lists[0].no(), await v.drawn(), press(), await v.drawn();
+    const n = c.lists.length, before = says(), drawn = v.drawings.length;
+    v.close();
+    how === "ok" ? c.lists[n - 1].ok([GAME]) : c.lists[n - 1].no();
+    await v.drawn();
+    eq([says(), v.drawings.length, c.lists.length], [before, drawn, n], what);
+    const w = c.show(c.made.GameList);
+    eq(c.lists.length, n + 1, what);
+    c.lists[n].ok([GAME]), await w.drawn();
+    eq(w.text().includes("Game 1"), true, what);
+  }
+});
+
 console.log(`\n${passed}/${passed + failed} passed`);
 if (failed) process.exit(1);
