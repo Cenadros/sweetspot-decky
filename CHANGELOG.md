@@ -90,7 +90,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - When you change the priority with the settings editor open, the other priority's settings can no longer stay in it,
   nor can a change made on them be saved.
 - If the settings editor can't read a game's settings, it says so and lets you try again, instead of waiting for ever. And if a change can't be saved,
-  it tells you and shows what is really saved.
+  it tells you if you're still on the same view, and shows what is really saved.
 - Sessions are kept even when the console doesn't report the processor's power use: their FPS still counts in
   Measure, and no watts or hours are shown for them instead of "0 W".
 - The hours of battery are told as what they are: an estimate for a full charge, from the whole console's average draw with the game open
@@ -293,7 +293,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Al cambiar de prioridad con el editor de ajustes abierto, ya no pueden quedar en él los de la otra prioridad, ni
   guardarse un cambio hecho sobre ellos.
 - Si el editor de ajustes no puede leer los de un juego, lo dice y te deja reintentarlo, en vez de quedarse esperando para siempre. Y si un cambio no se
-  puede guardar, te avisa y muestra lo que hay guardado de verdad.
+  puede guardar, te avisa si sigues en la misma vista y muestra lo que hay guardado de verdad.
 - Las partidas se guardan aunque la consola no informe del consumo del procesador: sus FPS siguen contando en Medir,
   y en vez de «0 W» no se muestran vatios ni horas.
 - Las horas de batería se cuentan como lo que son: una estimación con la carga completa, a partir del consumo medio de toda la consola con el
