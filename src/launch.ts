@@ -254,7 +254,7 @@ export type Copy = { text: string; id: string };
 export type Back = "done" | "partial" | "left" | "none" | "unclear" | "not_now" | "unconfirmed";
 
 /** The game's launch options as Steam says them, from now until stop(). null: it hasn't said (which isn't having none) */
-export type Live = { now: () => string | null; until: (ok: (x: string) => boolean, ms: number) => Promise<boolean>; stop: () => void };
+export type Live = { now: () => string | null; until: (ok: (x: string) => boolean, ms?: number) => Promise<boolean>; stop: () => void };
 export function live(register: (said: (d: any) => void) => { unregister: () => void } | undefined): Live {
   let now: string | null = null, reg: { unregister: () => void } | undefined;
   const waiting = new Set<() => void>();
@@ -271,7 +271,7 @@ export function live(register: (said: (d: any) => void) => { unregister: () => v
     until: (ok, ms) => new Promise((resolve) => {
       const end = (is: boolean) => { waiting.delete(look); clearTimeout(timer); resolve(is); };
       const look = () => { if (now !== null && ok(now)) end(true); };
-      const timer = setTimeout(() => end(false), ms);
+      const timer = ms === undefined ? undefined : setTimeout(() => end(false), ms);
       waiting.add(look);
       look();
     }),
@@ -286,6 +286,43 @@ const envText = (t: string) => { const i = t.indexOf("=") + 1; return /\s/.test(
 /** The same options, however they're written */
 export const alike = (a: string, b: string) => serialize(parse(a)) === serialize(parse(b));
 
+/** What was asked for in Steam and it hasn't been seen with, by game. Until it is, what Steam says may be from before that: it proves nothing, not
+ * even when it's what was hoped for. It's listened for however long it takes, also with the panel closed. */
+export function asking() {
+  const due = new Map<number, { to: string; steam: Live }>();
+  let ended = false;
+  const over = (appid: number) => { due.get(appid)?.steam.stop(); due.delete(appid); };
+  return {
+    /** The plugin goes: nothing more is asked for nor listened for, not even by a press that's halfway */
+    end: () => { ended = true; [...due.keys()].forEach(over); },
+    /** Whether what `steam` says can be gone by, waiting for a while if it can't. The very same that's due may be asked for again: seeing it is enough. */
+    clear: async (appid: number, steam: Live, to: string | null, ms = 5000): Promise<boolean> => {
+      const d = due.get(appid);
+      if (!d || (to !== null && alike(d.to, to))) return true;
+      if (!(await steam.until((x) => due.get(appid) !== d || alike(x, d.to), ms))) return false;
+      if (due.get(appid) === d) over(appid);
+      return true;
+    },
+    /** Asks for it; true: Steam's been seen with it */
+    put: async (appid: number, to: string, steam: Live, write: (x: string) => void, listen: () => Live, ms = 5000): Promise<boolean> => {
+      if (ended) return false;
+      over(appid);
+      const d = { to, steam: listen() };
+      due.set(appid, d);
+      void d.steam.until((x) => alike(x, to)).then(() => { if (due.get(appid) === d) over(appid); });
+      try {
+        write(to);
+      } catch {
+        return false; // (it may have got there)
+      }
+      if (!(await steam.until((x) => alike(x, to), ms))) return false;
+      if (due.get(appid) === d) over(appid);
+      return true;
+    },
+  };
+}
+export type Asking = ReturnType<typeof asking>;
+
 /** What Steam should have by now, or null if it can't be told. Something that's in neither the player's nor what's known to be SweetSpot's may be
  * the player's or of a recommendation that's no longer there: unless some of SweetSpot's is recognised, it isn't taken for put back. */
 export function wanted(now: string, original: string, known: string[], protect: string[]): string | null {
@@ -294,10 +331,10 @@ export function wanted(now: string, original: string, known: string[], protect: 
   return whole(to, original, protect) || !alike(serialize(strip(now, known, protect)), now) ? to : null;
 }
 
-/** copy and drop are orders: they throw if the game isn't that one any more (orders.ts), which goes on up. `written` is told right before writing. */
+/** copy and drop are orders: they throw if the game isn't that one any more (orders.ts), which goes on up. clear and put: asking()'s, for this game. */
 export async function launchBack(d: {
   copy: () => Promise<Copy | null>; drop: (id: string) => Promise<boolean>; refused: (e: unknown) => boolean;
-  steam: Live; write: (x: string) => void; written: () => void; known: string[]; protect: string[]; ms?: number;
+  steam: Live; clear: (to: string | null) => Promise<boolean>; put: (to: string) => Promise<boolean>; known: string[]; protect: string[]; ms?: number;
 }): Promise<Back> {
   const ms = d.ms ?? 5000;
   const soon = <T,>(p: Promise<T>) => { // (a backend that never answers doesn't hold the game's buttons for ever)
@@ -316,19 +353,14 @@ export async function launchBack(d: {
   const first = await look();
   if (!first) return first === null ? "none" : "not_now";
   if (!(await d.steam.until(() => true, ms))) return "not_now";
-  const now = d.steam.now()!, to = wanted(now, first.text, d.known, d.protect);
+  const plan = () => wanted(d.steam.now() ?? "", first.text, d.known, d.protect);
+  if (!(await d.clear(plan()))) return "unconfirmed"; // something asked for before is still to be seen
+  const now = d.steam.now(), to = plan();
+  if (now === null) return "not_now";
   if (to === null) return "unclear";
   // Right before writing: still this game's, this copy and these options
   if ((await look())?.id !== first.id || d.steam.now() !== now) return "not_now";
-  if (!alike(to, now)) {
-    d.written();
-    try {
-      d.write(to);
-    } catch {
-      return "unconfirmed"; // (it may have got there)
-    }
-    if (!(await d.steam.until((x) => alike(x, to), ms))) return "unconfirmed";
-  }
+  if (!alike(to, now) && !(await d.put(to))) return "unconfirmed";
   if (!whole(to, first.text, d.protect)) return "partial"; // (added since, or SweetSpot's of a recommendation that has changed: the copy's what tells)
   try {
     return (await soon(d.drop(first.id))) === true ? "done" : "left";

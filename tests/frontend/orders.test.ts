@@ -247,7 +247,7 @@ await test("the panel gives no order any other way, and each says the view it's 
   // Steam's own, that the backend doesn't write: asked right before (launchBack asks for the copy again, an order: restore.test.ts)
   for (const m of index.matchAll(/SteamClient\.Apps\.(SpecifyCompatTool|SetAppLaunchOptions)\(/g)) {
     const before = index.slice(Math.max(0, m.index! - 700), m.index!);
-    eq(/if \(!\(await stands\(\)\)\) return;\s*$|"save_launch_original"[^\n]*!== true\) return[^\n]*\n\s*if \(steam\.now\(\) !== now\) \{[^}]*return[^}]*\}\s*$|copy: \(\) => o<[^]*"launch_original"[^]*write: \(x\) => $/.test(before), true, index.slice(m.index!, m.index! + 60));
+    eq(/if \(!\(await stands\(\)\)\) return;\s*$|"save_launch_original"[^\n]*!== true\) return[^\n]*\n\s*if \(steam\.now\(\) !== now\) \{[^}]*return[^}]*\}\s*if \(!\(await launchAsked\.put\([^\n]*$|copy: \(\) => o<[^]*"launch_original"[^]*put: \(to\) => [^\n]*$/.test(before), true, index.slice(m.index!, m.index! + 60));
   }
   eq(/doFpsCap\(null, o\)[^]{0,120}?if \(o\.refused\(\) !== null\) return sayRefused\(o\);[^]{0,80}?toaster\.toast/.test(index), true, "a restore stopped before its FPS limit says it was");
   eq(/setBattery\(null\)/.test(index.slice(index.indexOf("const forgetGame = "), index.indexOf("const reloadPdc = "))), true, "nor the other one's battery");

@@ -295,6 +295,7 @@ const onScreen: { appid: number | null; whose?: string; preset: string; fps: num
 const sayRefused = (o: Orders) =>
   void toaster.toast({ title: "SweetSpot", body: refusedText(o.refused() ?? { why: "unknown", kept: [], maybe: true }) });
 const oneAtATime = O.once(); // Optimize, Restore and "Lower to N FPS" of a game, never two at once
+const launchAsked = launchMerge.asking(); // the launch options asked for that Steam hasn't been seen with yet
 
 // ------------------------------------------------------------ Steam (internal)
 
@@ -975,6 +976,7 @@ function Content() {
       return null;
     }
   };
+  const steamLaunch = () => launchMerge.live((said) => SteamClient.Apps.RegisterForAppDetails(appid, said));
   /** The game's launch options, one press at a time and with the buttons off; said if it wasn't for the game there is now. Loaded again once it's over. */
   const onLaunch = async (f: (o: Orders, steam: launchMerge.Live) => Promise<string | null>) => {
     if (oneAtATime.busy(appid)) return;
@@ -982,7 +984,7 @@ function Content() {
     setBusy(true);
     try {
       await oneAtATime(appid, async () => {
-        const steam = launchMerge.live((said) => SteamClient.Apps.RegisterForAppDetails(appid, said));
+        const steam = steamLaunch();
         try {
           const body = await f(o, steam);
           if (body) toaster.toast({ title: "SweetSpot", body });
@@ -1010,7 +1012,10 @@ function Content() {
 
   const doLaunch = () => onLaunch(async (o, steam) => {
     if (!(await steam.until(() => true, 5000))) return t("toast.launch.not_now"); // (not said isn't having none: that would be kept as the player's)
-    const now = steam.now()!, m = launchMerge.merge(now, recLaunch, knownLaunch, pdcTokens);
+    const plan = () => launchMerge.merge(steam.now() ?? "", recLaunch, knownLaunch, pdcTokens);
+    if (!(await launchAsked.clear(appid, steam, plan().value))) return t("toast.launch.unconfirmed");
+    const now = steam.now(), m = plan();
+    if (now === null) return t("toast.launch.not_now");
     const copy = () => O.within(o<launchMerge.Copy | null>("launch_original")(appid), undefined);
     const before = await copy();
     if (before === undefined || (await O.within(o<boolean>("save_launch_original")(appid, now), null)) !== true) return t("common.error");
@@ -1019,8 +1024,7 @@ function Content() {
       if (mine?.text === now) await O.within(o<boolean>("drop_launch_original")(appid, mine.id), null);
       return t("toast.launch.not_now");
     }
-    SteamClient.Apps.SetAppLaunchOptions(appid, m.value);
-    if (!(await steam.until((x) => launchMerge.alike(x, m.value), 5000))) return t("toast.launch.unconfirmed");
+    if (!(await launchAsked.put(appid, m.value, steam, (x) => SteamClient.Apps.SetAppLaunchOptions(appid, x), steamLaunch))) return t("toast.launch.unconfirmed");
     return t("toast.launch.applied") +
       (m.kept.length ? ` · ${t("toast.launch.kept", { n: m.kept.length })}` : "") +
       (m.conflicts.length ? ` · ${t("toast.launch.conflicts", { vars: m.conflicts.join(", ") })}` : "");
@@ -1029,8 +1033,8 @@ function Content() {
   const doRestoreLaunch = () => onLaunch(async (o, steam) => {
     const r = await launchMerge.launchBack({
       copy: () => o<launchMerge.Copy | null>("launch_original")(appid), drop: (id) => o<boolean>("drop_launch_original")(appid, id), refused: (e) => e instanceof Refused,
-      steam, written: o.perhaps, known: knownLaunch, protect: pdcTokens,
-      write: (x) => SteamClient.Apps.SetAppLaunchOptions(appid, x),
+      steam, known: knownLaunch, protect: pdcTokens, clear: (to) => launchAsked.clear(appid, steam, to),
+      put: (to) => { o.perhaps(); return launchAsked.put(appid, to, steam, (x) => SteamClient.Apps.SetAppLaunchOptions(appid, x), steamLaunch); },
     });
     return r === "none" ? null : t(`toast.launch.${r === "done" ? "restored" : r}`);
   });
@@ -3631,6 +3635,7 @@ export default definePlugin(() => {
   icon: <AllyIcon />,
   onDismount() {
     clearInterval(timer);
+    launchAsked.end();
     removeQamTab();
     routerHook.removePatch("/library/app/:appid", libraryPatch);
     removeEventListener("ally_event", listener);
