@@ -134,7 +134,7 @@ export interface MergeResult {
   conflicts: string[]; // ours that aren't set because they already have another value, or because there's no telling where they'd go
 }
 
-/** Something only a shell can read (another command, %command% inside a text, a quote that isn't closed, what's run or escaped): nothing can be added there safely */
+/** Something only a shell can read (another command, %command% inside a text, a quote that isn't closed, what's run or escaped): nothing can be added there safely, nor taken away */
 const unreadable = (s: string) => {
   const t = tokenize(s);
   return /`|\$\(|\\[\s;"'\\]/.test(s) || t.some((x) => (x !== CMD && x.includes(CMD)) || /^(\d*[<>].*|&&?|\|\|?|;.*)$/.test(x) || /[^\\];$/.test(x)) || tokenize(s + " x").length === t.length;
@@ -162,9 +162,9 @@ export function merge(current: string, ours: string, known: string[], protect: s
   const theirWraps = [...wraps], theirArgs = [...args];
   let front = 0;
   for (const u of oWraps) {
-    if (hasRun(base.wrappers, u)) continue;
-    const after = !isOpen(theirWraps[theirWraps.length - 1]); // (after a program whose options don't end, ours would be one of them)
-    if (theirWraps.some((x) => program(x) === program(u) && !has(oWraps, x)) || (!after && isOpen(u))) conflicts.push(program(u));
+    if (runs(theirWraps, u)) continue;
+    const after = !isOpen(theirWraps[theirWraps.length - 1]); // (after a program whose options don't end, ours would be one of them; and if it's among them, it may be what that one runs or a value)
+    if (theirWraps.some((x) => program(x) === program(u) && !has(oWraps, x)) || hasRun(base.wrappers, u) || (!after && isOpen(u))) conflicts.push(program(u));
     else if (after) wraps.push(u);
     else wraps.splice(front++, 0, u);
   }
@@ -179,6 +179,8 @@ export function merge(current: string, ours: string, known: string[], protect: s
 }
 
 const hasRun = (l: string[], u: Unit) => l.some((_, i) => same(l.slice(i, i + u.length), u));
+/** That program with what's given to it, whatever follows; not its name given to another one (env -u gamescope) */
+const runs = (l: Unit[], u: Unit) => l.some((x) => same(x.slice(0, u.length), u));
 /** With its value, whatever follows it */
 const hasOption = (l: Unit[], u: Unit) => l.some((x) => (isOption(u[0]) ? same(x.slice(0, u.length), u) : !isOption(x[0]) && hasRun(x, u)));
 /** Every DLL of ours is set there, and only as we want it */
@@ -190,13 +192,13 @@ const setsDlls = (there: string, ours: string) => {
 /** Are all our options already present (even if there are others)? */
 export function contains(current: string, ours: string): boolean {
   if (!ours.trim()) return true;
-  const c = parse(current), o = parse(ours), args = options(c.args);
+  const c = parse(current), o = parse(ours), args = options(c.args), wraps = programs(c.wrappers);
   return (
     o.env.every(([k, v]) => {
       const there = c.env.filter(([a]) => a === k).pop(); // (the last one is the one that counts)
       return !!there && (k === DLL ? setsDlls(there[1], v) : unq(there[1]) === unq(v));
     }) &&
-    programs(o.wrappers).every((u) => hasRun(c.wrappers, u)) &&
+    programs(o.wrappers).every((u) => runs(wraps, u)) &&
     options(o.args).every((u) => hasOption(args, u))
   );
 }
@@ -218,8 +220,7 @@ function putBack<T>(now: T[], was: T[], eq: (a: T, b: T) => boolean, fit: (now: 
 
 /** Remove ours and restore whatever was there before and is missing, without deleting or changing what others added or changed later. */
 export function restore(current: string, original: string, known: string[], protect: string[] = []): string {
-  if (tokenize(current ?? "").some((x) => x !== CMD && x.includes(CMD))) return current; // (nothing of ours was added there)
-  if (current === original) return current;
+  if (current === original || unreadable(current ?? "")) return current; // (as merge: what's whose can't be told, so nothing goes nor comes)
   const base = strip(current, known, protect), was = parse(original), cur = parse(current); // (theirs that's the same as ours goes too, and back where it was)
   // another value for the same thing that wasn't there: it was changed since, and that's what stays (unless both are there)
   const unlessChanged = (l: Unit[], here: Unit[], of: (u: Unit) => string) => (now: Unit[], u: Unit) => (!has(here, u) && now.some((x) => of(x) === of(u) && !has(l, x)) ? null : u);

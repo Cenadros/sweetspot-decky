@@ -285,6 +285,23 @@ await test("where it can't be told what's what, nothing's touched and it's said 
   eq(trip("ga -w 1 %command%", "gb %command%"), ["gb ga -w 1 %command%", [], "ga -w 1 %command%"], "its options have no end: ours doesn't go among them");
 });
 
+await test("edited since into something only a shell can read: it's left as it is, letter by letter, with nothing taken away or put in", () => {
+  const ours = "%command% -w 1080";
+  for (const x of ['%command% -w 1080 -title "texto', "%command%  -w 1080 -title 'texto", "%command% -w 1080; b", "%command% -w 1080 | b", "%command% -w 1080 && b", "X=$(cat f) %command% -w 1080", "X=`cat f` %command% -w 1080", "%command% -w 1080 -d a\\ b", 'sh -c "%command% -w 1080"'])
+    for (const theirs of ["-h 720", "", "-w 1080"]) eq([launchMerge.restore(x, theirs, [ours]), launchMerge.restore(x, theirs, [ours], ["-w"])], [x, x], `${x} | ${theirs}`);
+  eq(launchMerge.restore('%command% -w 1080 -title "texto"', "-h 720", [ours]), '%command% -h 720 -title "texto"', "closed, it's read as ever");
+});
+
+await test("a program counts where it's run, not where its name is given to another one", () => {
+  const G = "gamescope %command%", W = "gamescope -w 1 -- %command%";
+  for (const [x, ours, is] of [["env -u gamescope %command%", G, false], ["env -u gamescope -- wb %command%", G, false], ["wa -x gamescope -w 1 -- %command%", W, false],
+    ["gamescope %command%", G, true], ["gamescope -w 1 -- wb %command%", G, true], ["env A=1 gamescope %command%", G, true], ["env -u B -- gamescope %command%", G, true], ["wb gamescope -w 1 -- %command%", W, true]] as const) {
+    eq(launchMerge.contains(x, ours), is, `${x} | ${ours}`);
+    eq(trip(x, ours), [x, is ? [] : ["gamescope"], x], `${x} | ${ours}: neither run twice nor taken away`);
+  }
+  eq(trip("env -u B %command%", G), ["gamescope env -u B %command%", [], "env -u B %command%"]);
+});
+
 await test("one of ours that's in both priorities doesn't stop the other one that's repeated", () => {
   const one = "%command% +set a 1 +set b 2", two = "%command% +set a 2 +set b 2", m = launchMerge.merge(one, two, [one, two]);
   eq([launchMerge.contains(m.value, two), launchMerge.contains(m.value, "+set a 1"), m.conflicts, launchMerge.restore(m.value, "-x", [one, two])], [true, false, [], "-x"]);
