@@ -659,6 +659,47 @@ await test("edited since into something only a shell can read: it's left as it i
   eq(launchMerge.restore('%command% -w 1080 -title "texto"', "-h 720", [ours]), '%command% -h 720 -title "texto"', "closed, it's read as ever");
 });
 
+// (only ever looked at as text: nothing here runs any of them)
+const SHELL = ["-x;echo ok", "-x;", "-x&&echo ok", "-x&echo ok", "-x &", "-x ||echo", "-x||echo ok", "-x |cat", "-x|cat", "-x>log", "-x >>log", "-x 2>log", "-x<in", "-x\necho ok", "-x\r\necho ok", "-x\n", "-x # note", "#note", "-x\t#note",
+  "-x (echo)", "-x(1)", "-x\\", "-x\\|y", "-x\\&y", "-x\\ y", "-x\u00a0y", "-x\u2028y", "-x ${A:-a b}", '-x "${A:-"a b"}"', "-x %command%", "-x %command%;echo", "-x `a`", "-x $(a)", "-x 'a", '-x "a', "-x 'a'|cat", '-x "a";echo'];
+const LITERAL = ['WINEDLLOVERRIDES="dxgi=n,b;d3d11=n" %command%', "WINEDLLOVERRIDES='dxgi=n;b=n' %command% -x", 'A="a & b | c > d # e (f)" %command%', "A='(a) && b;' wx %command%", "%command% -t 'x;y' -u a#b", "A=${HOME}/x %command%", '%command% -m "a\nb"',
+  "%command% -p C:\\a\\b.cfg", "%command% -x=!a -y [1] ~/z *.cfg $A", "-x '#1' \"#2\""];
+
+await test("what only a shell can tell apart, stuck to a word too: nothing goes in nor out, it isn't taken for there already nor for the same; in quotes it's only text", () => {
+  const ours = "B=2 %command% -novid", known = [ours, "%command% -x"];
+  for (const x of ["! %command%", "{ %command% }", ...SHELL.map((b) => `%command% ${b}`), ...SHELL.filter((b) => !b.includes("%command%")), ...SHELL.map((b) => `B=2 %command% -novid ${b}`)]) {
+    const m = launchMerge.merge(x, ours, known);
+    eq([m.value, m.unreadable, m.conflicts.length > 0], [x, true, true], x);
+    for (const theirs of ["", "-novid", x]) eq([launchMerge.restore(x, theirs, known), launchMerge.wanted(x, theirs, known, [])], [x, null], `${x} | ${theirs}`);
+    eq([launchMerge.wanted("", x, known, []), launchMerge.wanted("-novid", x, known, [])], [null, null], `${x}: as the copy`);
+    eq([launchMerge.contains(x, ours), launchMerge.alike(x, ` ${x}`), launchMerge.alike(x, x)], [false, false, true], x);
+  }
+  eq(launchMerge.alike("-a\n-b", "-a -b"), false);
+  for (const x of LITERAL) {
+    const m = launchMerge.merge(x, ours, known);
+    eq([m.unreadable, m.conflicts, launchMerge.contains(m.value, ours), launchMerge.wanted(m.value, x, [ours], [])], [undefined, [], true, x], x);
+  }
+});
+
+await test("the same from the panel: Apply and Restore write nothing, keep the copy there was and make none, and never say it's done", async () => {
+  const ours = "B=2 %command% -novid";
+  for (const [l, words] of LANGS) for (const b of SHELL) {
+    const x = `B=2 %command% ${b}`, p = steam(words, x, [ours]);
+    await p.apply(ours);
+    eq([p.set, p.now(), p.kept.is, p.toasts, p.asks.includes("save_launch_original")], [[], x, null, [words["toast.launch.not_added"]], false], `${l}: ${x}`);
+    for (const [now, copy] of [[x, ""], [x, x], ["", x]]) {
+      const q = steam(words, now, [ours]);
+      q.kept.is = copy;
+      await q.back();
+      eq([q.set, q.now(), q.kept.is, q.toasts, q.asks.includes("drop_launch_original")], [[], now, copy, [words["toast.launch.unclear"]], false], `${l}: ${now} | ${copy}`);
+    }
+  }
+  // what Steam says once it's written: the same words on two lines aren't the same
+  eq(await press({ now: "%command% -a -b -w 1080", text: "-a -b", as: () => "%command% -a\n-b" }), ["unconfirmed", "written", "-a -b"]);
+  // and what's recommended, if it's only for a shell: it couldn't be taken away afterwards
+  for (const b of SHELL) { const p = steam(es, "-novid", [`%command% ${b}`]); await p.apply(`%command% ${b}`); eq([p.set, p.kept.is, p.toasts], [[], null, [es["toast.launch.not_added"]]], b); }
+});
+
 await test("a program counts where it's run, not where its name is given to another one", () => {
   const G = "gamescope %command%", W = "gamescope -w 1 -- %command%";
   for (const [x, ours, is] of [["env -u gamescope %command%", G, false], ["env -u gamescope -- wb %command%", G, false], ["wa -x gamescope -w 1 -- %command%", W, false],

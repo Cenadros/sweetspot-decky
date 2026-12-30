@@ -132,19 +132,31 @@ export interface MergeResult {
   value: string;
   kept: string[]; // foreign options that are kept
   conflicts: string[]; // ours that aren't set because they already have another value, or because there's no telling where they'd go
-  unreadable?: true; // what's there can't be read for sure: nothing's added, whatever it looks like
+  unreadable?: true; // what's there, or ours, can't be read for sure: nothing's added, whatever it looks like
 }
 
-/** Something only a shell can read (another command, %command% inside a text, a quote that isn't closed, what's run or escaped): nothing can be added there safely, nor taken away */
+/** Something only a shell can read: another command, wherever it's stuck to, a redirection, a comment, another line, %command% twice or inside a text, a quote
+ * that isn't closed, what's run, escaped or worked out. Nothing can be added there safely, nor taken away. In quotes, what separates commands is only text. */
 const unreadable = (s: string) => {
   const t = tokenize(s);
-  return /`|\$\(|\\[\s;"'\\]/.test(s) || t.some((x) => (x !== CMD && x.includes(CMD)) || /^(\d*[<>].*|&&?|\|\|?|;.*)$/.test(x) || /[^\\];$/.test(x)) || tokenize(s + " x").length === t.length;
+  return /`|\$\(|\\[\s;"'\\]/.test(s) || separates(s) || t.some((x) => (x !== CMD && x.includes(CMD)) || /^[!{}]$/.test(x)) || t.filter((x) => x === CMD).length > 1 || tokenize(s + " x").length === t.length;
 };
+function separates(s: string): boolean {
+  let q = "";
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (q !== "'" && c === "$" && s[i + 1] === "{" && !/^\$\{\w+\}/.test(s.slice(i))) return true;
+    if (q) q = c === q ? "" : q;
+    else if (c === '"' || c === "'") q = c;
+    else if (/[;&|<>()]/.test(c) || (/\s/.test(c) && c !== " " && c !== "\t") || (c === "#" && !/\S/.test(s[i - 1] ?? "")) || (c === "\\" && !/[\w.-]/.test(s[i + 1] ?? ""))) return true;
+  }
+  return false;
+}
 
 export function merge(current: string, ours: string, known: string[], protect: string[] = []): MergeResult {
   const o = parse(ours), oArgs = options(o.args), oWraps = programs(o.wrappers);
   const conflicts: string[] = [];
-  if (unreadable(current ?? "")) return { value: current, kept: [current], unreadable: true, conflicts: contains(current, ours) ? [] : [...o.env.map(([k]) => k), ...oWraps.map(program), ...oArgs.map((u) => key(u) || u.join(" "))] };
+  if (unreadable(current ?? "") || unreadable(ours)) return { value: current, kept: [current], unreadable: true, conflicts: [...o.env.map(([k]) => k), ...oWraps.map(program), ...oArgs.map((u) => key(u) || u.join(" "))] };
   const base = strip(current, known, protect, [ours]); // (what's there already of these stays where it is)
   const wraps = programs(base.wrappers), args = options(base.args), oDll = dllPairs([o]);
   const kept = [
@@ -192,9 +204,10 @@ const setsDlls = (there: string, ours: string) => {
   return entries(ours).flatMap(pairs).every((x) => { const of = l.filter((y) => y.split("=")[0] === x.split("=")[0]); return of.length > 0 && of.every((y) => y === x); });
 };
 
-/** Are all our options already present (even if there are others)? */
+/** Are all our options already present (even if there are others)? Not known, if what's there can't be read: they may be another command's */
 export function contains(current: string, ours: string): boolean {
   if (!ours.trim()) return true;
+  if (unreadable(current ?? "")) return false;
   const c = parse(current), o = parse(ours), args = options(c.args), wraps = programs(c.wrappers);
   return (
     o.env.every(([k, v]) => {
@@ -292,8 +305,8 @@ function both(a: Live, b: Live): Live {
 const whole = (x: string, original: string, protect: string[]) =>
   alike(x, original) || alike(serialize(strip(x, protect.flatMap((t) => (ENV.test(t) ? [`${envText(t)} ${CMD}`] : [`${t} ${CMD}`, `${CMD} ${t}`])), [], [original])), original);
 const envText = (t: string) => { const i = t.indexOf("=") + 1; return /\s/.test(t) && unq(t.slice(i)) === t.slice(i) ? `${t.slice(0, i)}"${t.slice(i)}"` : t; };
-/** The same options, however they're written */
-export const alike = (a: string, b: string) => serialize(parse(a)) === serialize(parse(b));
+/** The same options, however they're written; to the letter, if they can't be read */
+export const alike = (a: string, b: string) => a === b || (!unreadable(a) && !unreadable(b) && serialize(parse(a)) === serialize(parse(b)));
 
 /** What was asked for in Steam, by game. Until Steam's been seen with it, what it says may be from before that: it proves nothing, not even when it's
  * what was hoped for. Each game has its watcher from the first press on, also with the panel closed, that hears everything in order; and as that
