@@ -220,6 +220,60 @@ def balanced_takes_a_step_of_image_for_a_little_more():
     eq([G.pick("calidad", []), G.pick("bateria", [{"w": None, "image": 1, "holds": True}])], [None, None], "not measured isn't free")
 
 
+GOALS = ("bateria", "equilibrado", "calidad")
+NOT_NUMBERS = (None, True, "10", float("nan"), float("inf"), float("-inf"), 10 ** 400)
+
+
+@test
+def only_what_holds_for_sure_and_was_measured_is_chosen_from():
+    good = {"w": 10, "image": 1, "noise": 0.3, "holds": True}
+    better = {"w": 10.4, "image": 2, "noise": 0.3, "holds": True}
+    bad = [{**better, "w": w} for w in (-1, 0, 0.0, -0.0, *NOT_NUMBERS)] + [{**better, "image": x} for x in NOT_NUMBERS]
+    bad += [{**better, "holds": h} for h in ("false", "true", "", 1, 0, None, [1], False)] + [{**better, "w": 3, "metric": m} for m in ("battery", None)]
+    bad += [{k: v for k, v in better.items() if k != gone} for gone in ("w", "image", "holds")]
+    for x in bad:
+        for cands in ([good, x], [x, good]):
+            eq(G.frontier(cands), [good], x)
+            eq([G.pick(g, cands) for g in GOALS], [good] * 3, x)
+        eq([G.frontier([x]), *(G.pick(g, [x]) for g in GOALS)], [[], None, None, None], x)
+    eq([G.frontier(bad), *(G.pick(g, bad) for g in GOALS)], [[], None, None, None], "none that will do")
+    eq([G.pick(g, [good, better]) for g in GOALS], [good, better, better])
+    eq([G.pick(g, [{**good, "w": 0.1, "image": x}])["image"] for g in GOALS for x in (0, -1)], [0, -1] * 3, "an image is only an order: any finite one, and any watts there are")
+
+
+@test
+def a_noise_that_cant_be_is_one_nobody_knows():
+    good = {"w": 10, "image": 1, "noise": 0.3, "holds": True}
+    better = {"w": 10.4, "image": 2, "noise": 0.3, "holds": True}
+    for n in (-1, -0.001, *NOT_NUMBERS):
+        for a, b in (({**good, "noise": n}, better), (good, {**better, "noise": n})):
+            for cands in ([a, b], [b, a]):
+                eq(G.frontier(cands), [a, b], f"{n}: it's still measured")
+                eq([G.pick(g, cands) for g in GOALS], [a, a, b], n)
+    none = {k: v for k, v in better.items() if k != "noise"}
+    eq(G.pick("equilibrado", [good, none]), good)
+    eq(G.pick("equilibrado", [{**good, "noise": 0}, {**better, "noise": 0}])["w"], 10.4, "none at all is known")
+
+
+@test
+def the_order_they_come_in_doesnt_choose():
+    from itertools import permutations
+    def c(w, image, noise=0.3, **more):
+        return {"w": w, "image": image, "noise": noise, "holds": True, **more}
+    for cands, front, picks in (
+        ([c(10, 1), c(10.4, 2), c(12, 3), c(11, 1), c(9, 9, holds="false")], [(10, 1), (10.4, 2), (12, 3)], [(10, 1, 0.3), (10.4, 2, 0.3), (12, 3, 0.3)]),
+        # the same watts and image twice: the one whose noise is known, and is less
+        ([c(10, 1), c(10, 1, None), c(10, 1, -1), c(10.4, 2)], [(10, 1)] * 3 + [(10.4, 2)], [(10, 1, 0.3), (10.4, 2, 0.3), (10.4, 2, 0.3)]),
+        ([c(10, 1), c(10.4, 2, 0.4), c(10.4, 2, 0.2), c(10.4, 2, 2)], [(10, 1)] + [(10.4, 2)] * 3, [(10, 1, 0.3), (10.4, 2, 0.2), (10.4, 2, 0.2)]),
+        ([c(10, 1), c(10, 2), c(10.4, 2)], [(10, 2)], [(10, 2, 0.3)] * 3),
+    ):
+        for some in permutations(cands):
+            before = [dict(x) for x in some]
+            eq([(x["w"], x["image"]) for x in G.frontier(list(some))], front, some)
+            eq([tuple(G.pick(g, list(some))[k] for k in ("w", "image", "noise")) for g in GOALS], picks, some)
+            eq(list(some), before, "and they stay as they were")
+
+
 @test
 def each_side_is_one_set_of_graphics_and_not_the_same():
     e = {**TOP, R: "2", "Reflections2": "2"}
