@@ -143,6 +143,21 @@ def on_its_own_view_its_done():
 
 
 @test
+def the_launch_options_it_had():
+    """The player's own, kept as SweetSpot puts its own in Steam: the first ones, byte for byte and also after a restart, given back once. Having had none isn't having nothing kept, and another game's are its own."""
+    a, b = game(), game()
+    ask = lambda g, name, *args: B.run(m.Plugin().order(g, "", name, list(args)))  # noqa: E731  (each on a plugin that has just started)
+    has = lambda g: B.run(m.Plugin().has_launch_original(g))  # noqa: E731
+    NOTHING = {"done": True, "out": None}
+    eq([has(a), ask(a, "pop_launch_original")], [False, NOTHING])
+    for first in ('FOO="a b"  wrap %command% -novid -ñ', ""):
+        for x in (first, "MADE=1 %command%", ""):
+            eq(ask(a, "save_launch_original", x), {"done": True, "out": True}, first)
+        eq([has(a), has(b), ask(b, "pop_launch_original")], [True, False, NOTHING], first)
+        eq([ask(a, "pop_launch_original"), has(a), ask(a, "pop_launch_original")], [{"done": True, "out": first}, False, NOTHING], first)
+
+
+@test
 def not_known_which_game_it_is():
     """A view that doesn't say whose it was, or a shortcut that isn't known to open the same (its file cut, options nobody knows): nothing's done, and it's said why when there's something to say. Only searching again goes on: it's the
     player's word on which game it is."""

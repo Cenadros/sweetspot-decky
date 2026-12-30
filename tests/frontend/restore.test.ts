@@ -7,7 +7,8 @@ import { applyFpsCap } from "../../src/fpscap.ts";
 import { en } from "../../src/i18n/en.ts";
 import { es } from "../../src/i18n/es.ts";
 import * as O from "../../src/optimize.ts";
-import { ordersOn, saidOf } from "../../src/orders.ts";
+import { ordersOn, Refused, saidOf } from "../../src/orders.ts";
+import * as launchMerge from "../../src/launch.ts";
 
 // the compiler that builds the panel, @decky/rollup's own (the "typescript" of package.json only checks types from version 7 on)
 const ts = createRequire(realpathSync(new URL("../../node_modules/@decky/rollup/package.json", import.meta.url)))("typescript");
@@ -144,6 +145,86 @@ await test("what isn't a change of game is said as ever: a copy that can't be pu
     eq(left.toasts, [`${words["toast.gfx.restored"]}. ${words["caps.line.notApplied"].replace("{parts}", words["caps.part.fps_limit"])}`], at);
     for (const p of [no, lost, left]) eq([p.log, Object.values(said).some((x) => p.toasts[0].includes(x as string))], [["said", "loaded again"], false], at);
   });
+});
+
+// The game's launch options in Steam, that no copy has: the player's are kept as SweetSpot adds its own, and put back when they ask.
+const LAUNCH = ts.transpileModule([
+  piece(src("i18n/index.ts"), "export function t(", "// Spanish display text"),
+  piece(src("refused.ts"), "export const refusedText"),
+  piece(src("caps.tsx"), "export function partList(", "/** The lines under the state"),
+  piece(index, "const sayRefused = ", "const oneAtATime = "),
+  piece(index, "  const press = async <T,>", "  const doProton = async"),
+  piece(index, "  const doLaunch = async", "  const doCapture = "),
+].join("\n").replace(/^export /gm, ""), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None, jsx: ts.JsxEmit.React, jsxFactory: "h", jsxFragmentFactory: "Fragment" } }).outputText;
+/** Steam with those options for the game, and a backend that keeps the first ones it's given and gives them back once (main.py; tests/test_late_clicks.py) */
+function steam(words: Record<string, string>, first: string, known: string[], tokens: string[] = []) {
+  const kept: { is: string | null } = { is: null }, set: string[] = [], toasts: string[] = [];
+  let now = first, opens: string | null = "A", loads = 0;
+  const order = async (_id: number, whose: string | null, name: string, [x]: unknown[]): Promise<any> => {
+    if (whose !== opens) return { done: false, why: opens === null ? "unknown" : "changed", maybe: false };
+    if (name === "save_launch_original") return (kept.is ??= x as string), { done: true, out: true };
+    if (name !== "pop_launch_original") throw new Error(name);
+    const out = kept.is;
+    kept.is = null;
+    return { done: true, out };
+  };
+  const at = (ours: string) => {
+    const env: Record<string, unknown> = { dict: words, es, saidOf, ordersOn, Refused, order, launchMerge, info: { whose: "A" }, appid: 3000000001, details: { launch: now }, recLaunch: ours, knownLaunch: known, pdcTokens: tokens,
+      SteamClient: { Apps: { SetAppLaunchOptions: (_id: number, x: string) => { set.push(x); now = x; } } }, toaster: { toast: (x: any) => toasts.push(x.body) }, reload: async () => { loads++; } };
+    return new Function(...Object.keys(env), `${LAUNCH}\nreturn { doLaunch, doRestoreLaunch };`)(...Object.values(env));
+  };
+  return { kept, set, toasts, now: () => now, write: (x: string) => { now = x; }, opens: (x: string | null) => { opens = x; }, loads: () => loads,
+    apply: (ours: string) => at(ours).doLaunch() as Promise<void>, back: () => at(known[0]).doRestoreLaunch() as Promise<void> };
+}
+const OURS = 'MADE=1 WINEDLLOVERRIDES="made=n" wrapmade %command% -made', OTHER = "MADE=2 %command% -other";
+/** What Steam would run with them: variables, what goes before and what goes after, each in its order */
+const means = (x: string) => launchMerge.serialize(launchMerge.parse(x));
+const THEIRS = ["", "-novid", "FOO=1 %command%", 'FOO="a b" wraptheirs %command% -novid -w 1280', 'WINEDLLOVERRIDES="theirs=n,b" %command%', "MADE=1 %command%", "MADE=0 %command%", "wrapmade %command% -made"];
+
+await test("the player's launch options, whatever they were: they stay as SweetSpot's are added, and are the ones there are again once put back; said once each", async () => {
+  for (const [l, words] of LANGS) for (const theirs of THEIRS) {
+    const p = steam(words, theirs, [OURS, OTHER]), at = `${l}: ${theirs}`;
+    await p.apply(OURS);
+    eq([p.kept.is, p.set.length, p.toasts.length, p.toasts[0].startsWith(words["toast.launch.applied"]), p.loads()], [theirs, 1, 1, true, 1], at);
+    eq(launchMerge.contains(p.now(), theirs), true, `${at}: theirs are still there: ${p.now()}`);
+    eq(launchMerge.contains(p.now(), OURS), theirs !== "MADE=0 %command%", `${at}: and SweetSpot's, but for one of theirs with another value`);
+    await p.back();
+    eq([means(p.now()), p.kept.is, p.toasts[1], p.set.length], [means(theirs), null, words["toast.launch.restored"], 2], at);
+    await p.back(); // pressed again on a panel that hadn't been drawn anew: there's nothing kept, and Steam's isn't touched
+    eq([p.set.length, p.toasts.length], [2, 2], at);
+  }
+});
+
+await test("SweetSpot's changed for another priority's: what's put back is what the player had before the first ones, and nothing of either is left", async () => {
+  for (const [l, words] of LANGS) for (const theirs of THEIRS) {
+    const p = steam(words, theirs, [OURS, OTHER]);
+    for (const x of [OURS, OTHER, OURS, OTHER]) await p.apply(x);
+    eq([p.kept.is, p.now().includes("wrapmade"), launchMerge.contains(p.now(), "%command% -other")], [theirs, false, true], `${l}: ${theirs}`);
+    await p.back();
+    eq(means(p.now()), means(theirs), `${l}: ${theirs}`);
+  }
+});
+
+await test("what somebody else added since stays as they're put back: the player's own, and Power Control's though it's the same as SweetSpot's", async () => {
+  const p = steam(es, "FOO=1 %command%", [OURS], ["MADE=1"]);
+  await p.apply(OURS);
+  p.write(p.now().replace("%command%", "wrapsince %command% -since"));
+  await p.back();
+  eq(means(p.now()), "FOO=1 MADE=1 wrapsince %command% -since");
+});
+
+await test("the shortcut opens another game by then, or it can't be told which: its options aren't touched, nor are the ones kept given away; back at it, they're put back", async () => {
+  for (const [l, words] of LANGS) for (const [now, why] of [["B", "changed"], [null, "unknown"]] as const) {
+    const p = steam(words, "-novid", [OURS]);
+    p.opens(now);
+    await p.apply(OURS);
+    eq([p.set, p.kept.is, p.toasts, p.loads()], [[], null, [SAID[l][why]], 1], l);
+    p.opens("A"), await p.apply(OURS), p.opens(now);
+    await p.back();
+    eq([p.set.length, p.kept.is, p.toasts.at(-1), p.loads()], [1, "-novid", SAID[l][why], 3], l);
+    p.opens("A"), await p.back();
+    eq([means(p.now()), p.kept.is], [means("-novid"), null], l);
+  }
 });
 
 console.log(`${passed}/${passed + failed} passed`);
