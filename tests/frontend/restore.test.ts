@@ -347,7 +347,22 @@ await test("applying says what's happened: there already, none added, only some,
     eq(await say("-w 720 -x", TWO), still("not_added"), `${l}: one's there and the other can't be put`);
     eq(await say("map", LOOSE), done("applied_partly", "map"), `${l}: a value of the recommendation isn't said either`);
     eq(await say("-w 720", TWO), done("applied_partly", "-w 720"), l);
-    eq(await say("-old -w 720", W, [W, "%command% -old"]), done("applied_partly", "-old -w 720"), `${l}: another priority's goes, and this one's can't be put`);
+    // another priority's go only as some of this one's come: with none that can be put, everything's left as it was
+    const OLD = "%command% -old", D = (x: string) => `WINEDLLOVERRIDES="${x}" %command%`;
+    for (const [theirs, ours, known] of [["%command% -old -w 720", W, [OLD, W]], ["-old -w 720", W, [OLD, W]], ["OLD=1 A=2 %command%", "A=1 %command%", ["OLD=1 %command%", "A=1 %command%"]],
+      [`${D("d=b")} -old`, D("d=n"), [OLD, D("d=n")]], ["-old -x -w 720", TWO, [OLD, TWO]]] as [string, string, string[]][]) {
+      eq(await say(theirs, ours, known), still("not_added"), `${l}: ${theirs}: none can be put`);
+      const m = launchMerge.merge(theirs, ours, known);
+      eq([m.value, m.conflicts.length], [theirs, 1], `${theirs}: to the letter`);
+      const p = steam(words, theirs, known);
+      await p.apply(ours);
+      eq(p.now(), theirs, l);
+    }
+    const goes = async (theirs: string, ours: string, known: string[]) => { const p = steam(words, theirs, known); await p.apply(ours); return [p.toasts[0].split(" · ")[0], p.now(), p.kept.is]; };
+    eq(await goes("-old -w 720", TWO, [OLD, TWO]), [words["toast.launch.applied_partly"], "%command% -w 720 -x", "-old -w 720"], `${l}: one can be put`);
+    eq(await goes("-old -mine", W, [OLD, W]), [words["toast.launch.applied"], "%command% -mine -w 1080", "-old -mine"], `${l}: from a priority to another`);
+    eq(await goes("-w 720 -mine", W, ["%command% -w 720", W]), [words["toast.launch.applied"], "%command% -mine -w 1080", "-w 720 -mine"], `${l}: with the same option at another value`);
+    eq(await goes("-old -w 1080", W, [OLD, W]), [words["toast.launch.applied"], "%command% -w 1080", "-old -w 1080"], `${l}: this one's were there already, and the other's go`);
     eq(await say(`-${SECRET}`, TWO), done("applied", `-${SECRET}`), l);
     eq(await say("", TWO), done("applied", ""), l);
     // with a copy from before, that stays as it is

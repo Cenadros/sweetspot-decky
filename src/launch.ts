@@ -151,12 +151,13 @@ export function merge(current: string, ours: string, known: string[], protect: s
     ...base.env.filter(([k, v]) => (k === DLL ? entries(v).flatMap(pairs).some((x) => !oDll.has(x)) : !o.env.some(([a, b]) => a === k && unq(b) === unq(v)))).map(([k, v]) => `${k}=${v}`),
     ...wraps.filter((u) => !has(oWraps, u)).map((u) => u.join(" ")), ...args.filter((u) => !has(oArgs, u)).map((u) => u.join(" "))];
   const env = [...base.env];
+  let added = false;
   for (const [k, v] of o.env) {
     const i = env.map(([a]) => a).lastIndexOf(k);
-    if (i < 0) env.push([k, v]);
+    if (i < 0) env.push([k, v]), (added = true);
     else if (k === DLL) {
       const l = entries(env[i][1]), add = entries(v).map((e) => unset(l, e)).filter((e): e is string => e !== null);
-      if (add.length) env[i] = [k, quoted(env[i][1], [...l, ...add])];
+      if (add.length) env[i] = [k, quoted(env[i][1], [...l, ...add])], (added = true);
       if (!setsDlls(env[i][1], v)) conflicts.push(k);
     } else if (unq(env[i][1]) !== unq(v)) conflicts.push(k);
   }
@@ -166,15 +167,16 @@ export function merge(current: string, ours: string, known: string[], protect: s
     if (runs(theirWraps, u)) continue;
     const after = !isOpen(theirWraps[theirWraps.length - 1]); // (after a program whose options don't end, ours would be one of them; and if it's among them, it may be what that one runs or a value)
     if (theirWraps.some((x) => program(x) === program(u) && !has(oWraps, x)) || hasRun(base.wrappers, u) || (!after && isOpen(u))) conflicts.push(program(u));
-    else if (after) wraps.push(u);
-    else wraps.splice(front++, 0, u);
+    else if (after) wraps.push(u), (added = true);
+    else wraps.splice(front++, 0, u), (added = true);
   }
   for (const u of oArgs) {
     if (hasOption(theirArgs, u)) continue;
     if (theirArgs.some((x) => key(x) === key(u) && !has(oArgs, x))) conflicts.push(key(u) || u.join(" "));
-    else if (!isOption(u[0])) args.unshift(u); // (after an option it would be its value)
-    else args.push(u);
+    else if (!isOption(u[0])) args.unshift(u), (added = true); // (after an option it would be its value)
+    else args.push(u), (added = true);
   }
+  if (conflicts.length && !added) return { value: current ?? "", kept, conflicts }; // (none of ours can be put: another priority's aren't taken away for nothing)
   const value = serialize({ env, wrappers: wraps.flat(), args: args.flat() });
   return { value: value === serialize(parse(current)) ? current ?? "" : value, kept, conflicts };
 }
