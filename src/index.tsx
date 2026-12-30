@@ -976,7 +976,6 @@ function Content() {
       return null;
     }
   };
-  const steamLaunch = () => launchMerge.live((said) => SteamClient.Apps.RegisterForAppDetails(appid, said));
   /** The game's launch options, one press at a time and with the buttons off; said if it wasn't for the game there is now. Loaded again once it's over. */
   const onLaunch = async (f: (o: Orders, steam: launchMerge.Live) => Promise<string | null>) => {
     if (oneAtATime.busy(appid)) return;
@@ -984,7 +983,7 @@ function Content() {
     setBusy(true);
     try {
       await oneAtATime(appid, async () => {
-        const steam = steamLaunch();
+        const steam = launchAsked.listen(appid, (said) => SteamClient.Apps.RegisterForAppDetails(appid, said));
         try {
           const body = await f(o, steam);
           if (body) toaster.toast({ title: "SweetSpot", body });
@@ -1024,7 +1023,7 @@ function Content() {
       if (mine?.text === now) await O.within(o<boolean>("drop_launch_original")(appid, mine.id), null);
       return t("toast.launch.not_now");
     }
-    if (!(await launchAsked.put(appid, m.value, steam, (x) => SteamClient.Apps.SetAppLaunchOptions(appid, x), steamLaunch))) return t("toast.launch.unconfirmed");
+    if (!(await launchAsked.put(appid, m.value, steam, (x) => SteamClient.Apps.SetAppLaunchOptions(appid, x)))) return t("toast.launch.unconfirmed");
     return t("toast.launch.applied") +
       (m.kept.length ? ` · ${t("toast.launch.kept", { n: m.kept.length })}` : "") +
       (m.conflicts.length ? ` · ${t("toast.launch.conflicts", { vars: m.conflicts.join(", ") })}` : "");
@@ -1034,7 +1033,7 @@ function Content() {
     const r = await launchMerge.launchBack({
       copy: () => o<launchMerge.Copy | null>("launch_original")(appid), drop: (id) => o<boolean>("drop_launch_original")(appid, id), refused: (e) => e instanceof Refused,
       steam, known: knownLaunch, protect: pdcTokens, clear: (to) => launchAsked.clear(appid, steam, to),
-      put: (to) => { o.perhaps(); return launchAsked.put(appid, to, steam, (x) => SteamClient.Apps.SetAppLaunchOptions(appid, x), steamLaunch); },
+      put: (to) => { o.perhaps(); return launchAsked.put(appid, to, steam, (x) => SteamClient.Apps.SetAppLaunchOptions(appid, x)); },
     });
     return r === "none" ? null : t(`toast.launch.${r === "done" ? "restored" : r}`);
   });

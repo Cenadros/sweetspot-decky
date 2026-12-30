@@ -163,7 +163,7 @@ export const en: Record<keyof typeof es, string> = {
   "toast.launch.restored": "Original launch options restored",
   "toast.launch.unclear": "Nothing was changed: it can't be told for sure which launch options are yours and which are SweetSpot's. The copy is kept. Check them in Steam.",
   "toast.launch.not_now": "Nothing was changed: your launch options couldn't be read, or have just changed. Try again.",
-  "toast.launch.unconfirmed": "Steam hasn't confirmed the change to your launch options. The copy of the original ones is kept. Check them in Steam.",
+  "toast.launch.unconfirmed": "The change to your launch options couldn't be confirmed. Check them in Steam before trying again.",
   "toast.launch.partial": "Your launch options aren't the same as the original ones: there are others, left as they were. The copy is kept. Check them in Steam.",
   "toast.launch.left": "Steam has your launch options back, but it couldn't be confirmed that the copy was removed.",
   "toast.gfx.restored": "Original settings restored",

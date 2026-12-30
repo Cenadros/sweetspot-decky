@@ -161,7 +161,7 @@ export const es = {
   "toast.launch.restored": "Opciones de arranque originales restauradas",
   "toast.launch.unclear": "No se ha cambiado nada: no se puede saber con seguridad qué opciones de arranque son tuyas y cuáles de SweetSpot. La copia se conserva. Revísalas en Steam.",
   "toast.launch.not_now": "No se ha cambiado nada: no se han podido leer tus opciones de arranque o acaban de cambiar. Inténtalo de nuevo.",
-  "toast.launch.unconfirmed": "Steam no ha confirmado el cambio de tus opciones de arranque. La copia de las originales se conserva. Revísalas en Steam.",
+  "toast.launch.unconfirmed": "No se ha podido confirmar el cambio de tus opciones de arranque. Revísalas en Steam antes de volver a intentarlo.",
   "toast.launch.partial": "Tus opciones de arranque no están igual que las originales: hay otras que se han dejado como estaban. La copia se conserva. Revísalas en Steam.",
   "toast.launch.left": "Steam vuelve a tener tus opciones de arranque, pero no se ha podido confirmar que se haya retirado la copia.",
   "toast.gfx.restored": "Ajustes originales restaurados",

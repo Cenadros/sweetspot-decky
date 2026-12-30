@@ -254,29 +254,35 @@ export type Copy = { text: string; id: string };
 export type Back = "done" | "partial" | "left" | "none" | "unclear" | "not_now" | "unconfirmed";
 
 /** The game's launch options as Steam says them, from now until stop(). null: it hasn't said (which isn't having none) */
-export type Live = { now: () => string | null; until: (ok: (x: string) => boolean, ms?: number) => Promise<boolean>; stop: () => void };
+export type Live = { now: () => string | null; hear: (f: () => void) => () => void; until: (ok: (x: string) => boolean, ms?: number) => Promise<boolean>; stop: () => void };
+const until = (now: Live["now"], hear: Live["hear"]): Live["until"] => (ok, ms) => new Promise((resolve) => {
+  let deaf = () => {}, timer: ReturnType<typeof setTimeout> | undefined;
+  const look = () => {
+    const x = now();
+    if (x !== null && ok(x)) deaf(), clearTimeout(timer), resolve(true);
+  };
+  deaf = hear(look);
+  if (ms !== undefined) timer = setTimeout(() => { deaf(), resolve(false); }, ms);
+  look();
+});
 export function live(register: (said: (d: any) => void) => { unregister: () => void } | undefined): Live {
-  let now: string | null = null, reg: { unregister: () => void } | undefined;
-  const waiting = new Set<() => void>();
+  let said: string | null = null, reg: { unregister: () => void } | undefined;
+  const all = new Set<() => void>(), now = () => said, hear = (f: () => void) => (all.add(f), () => void all.delete(f));
   try {
     reg = register((d) => {
-      now = typeof d?.strLaunchOptions === "string" ? d.strLaunchOptions : null;
-      for (const f of [...waiting]) f();
+      said = typeof d?.strLaunchOptions === "string" ? d.strLaunchOptions : null;
+      for (const f of [...all]) f();
     });
   } catch {
     /* it stays not known */
   }
-  return {
-    now: () => now,
-    until: (ok, ms) => new Promise((resolve) => {
-      const end = (is: boolean) => { waiting.delete(look); clearTimeout(timer); resolve(is); };
-      const look = () => { if (now !== null && ok(now)) end(true); };
-      const timer = ms === undefined ? undefined : setTimeout(() => end(false), ms);
-      waiting.add(look);
-      look();
-    }),
-    stop: () => void setTimeout(() => reg?.unregister(), 0), // (it may be saying it right now)
-  };
+  return { now, hear, until: until(now, hear), stop: () => void setTimeout(() => reg?.unregister(), 0) }; // (it may be saying it right now)
+}
+/** What the two say when it's the same: each hears it in its own time, and one may still be at what there was before */
+function both(a: Live, b: Live): Live {
+  const now = () => { const x = a.now(), y = b.now(); return x !== null && y !== null && alike(x, y) ? y : null; };
+  const hear = (f: () => void) => { const no = [a.hear(f), b.hear(f)]; return () => no.forEach((x) => x()); };
+  return { now, hear, until: until(now, hear), stop: b.stop };
 }
 
 /** The player's own as they were, but for what another plugin says is its own */
@@ -286,38 +292,43 @@ const envText = (t: string) => { const i = t.indexOf("=") + 1; return /\s/.test(
 /** The same options, however they're written */
 export const alike = (a: string, b: string) => serialize(parse(a)) === serialize(parse(b));
 
-/** What was asked for in Steam and it hasn't been seen with, by game. Until it is, what Steam says may be from before that: it proves nothing, not
- * even when it's what was hoped for. It's listened for however long it takes, also with the panel closed. */
+/** What was asked for in Steam, by game. Until Steam's been seen with it, what it says may be from before that: it proves nothing, not even when it's
+ * what was hoped for. Each game has its watcher from the first press on, also with the panel closed, that hears everything in order; and as that
+ * one could have been left behind, each press listens anew too, and only what both say is gone by. */
 export function asking() {
-  const due = new Map<number, { to: string; steam: Live }>();
+  type Due = { to: string; seen: boolean };
+  const games = new Map<number, { watcher: Live; due: Due | null }>();
   let ended = false;
-  const over = (appid: number) => { due.get(appid)?.steam.stop(); due.delete(appid); };
   return {
     /** The plugin goes: nothing more is asked for nor listened for, not even by a press that's halfway */
-    end: () => { ended = true; [...due.keys()].forEach(over); },
+    end: () => { ended = true; games.forEach((g) => g.watcher.stop()), games.clear(); },
+    /** What Steam says of that game, for one press: stop() leaves the watcher on */
+    listen: (appid: number, register: Parameters<typeof live>[0]): Live => {
+      let g = games.get(appid);
+      if (!g || (!g.due && g.watcher.now() === null)) {
+        g?.watcher.stop();
+        games.set(appid, (g = { watcher: live(register), due: null }));
+      }
+      return both(g.watcher, live(register));
+    },
     /** Whether what `steam` says can be gone by, waiting for a while if it can't. The very same that's due may be asked for again: seeing it is enough. */
     clear: async (appid: number, steam: Live, to: string | null, ms = 5000): Promise<boolean> => {
-      const d = due.get(appid);
-      if (!d || (to !== null && alike(d.to, to))) return true;
-      if (!(await steam.until((x) => due.get(appid) !== d || alike(x, d.to), ms))) return false;
-      if (due.get(appid) === d) over(appid);
-      return true;
+      const due = games.get(appid)?.due;
+      if (!due || due.seen || (to !== null && alike(due.to, to))) return true;
+      return steam.until(() => due.seen, ms);
     },
     /** Asks for it; true: Steam's been seen with it */
-    put: async (appid: number, to: string, steam: Live, write: (x: string) => void, listen: () => Live, ms = 5000): Promise<boolean> => {
-      if (ended) return false;
-      over(appid);
-      const d = { to, steam: listen() };
-      due.set(appid, d);
-      void d.steam.until((x) => alike(x, to)).then(() => { if (due.get(appid) === d) over(appid); });
+    put: async (appid: number, to: string, steam: Live, write: (x: string) => void, ms = 5000): Promise<boolean> => {
+      const g = games.get(appid);
+      if (ended || !g) return false;
+      const due: Due = (g.due = { to, seen: false });
+      void g.watcher.until((x) => alike(x, to) && (due.seen = true));
       try {
         write(to);
       } catch {
         return false; // (it may have got there)
       }
-      if (!(await steam.until((x) => alike(x, to), ms))) return false;
-      if (due.get(appid) === d) over(appid);
-      return true;
+      return steam.until((x) => alike(x, to), ms);
     },
   };
 }
