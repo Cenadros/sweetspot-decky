@@ -1015,6 +1015,7 @@ function Content() {
     const now = steam.now();
     if (now === null) return t("toast.launch.not_now");
     const m = launchMerge.merge(now, recLaunch, knownLaunch, pdcTokens);
+    if (launchMerge.alike(m.value, now)) return t(m.unreadable || m.conflicts.length ? "toast.launch.not_added" : "toast.launch.already"); // nothing to keep nor write
     const copy = () => O.within(o<launchMerge.Copy | null>("launch_original")(appid), undefined);
     const before = await copy();
     if (before === undefined || (await O.within(o<boolean>("save_launch_original")(appid, now), null)) !== true) return t("common.error");
@@ -1024,9 +1025,7 @@ function Content() {
       return t("toast.launch.not_now");
     }
     if (!(await launchAsked.put(appid, m.value, steam, (x) => SteamClient.Apps.SetAppLaunchOptions(appid, x)))) return t("toast.launch.unconfirmed");
-    return t("toast.launch.applied") +
-      (m.kept.length ? ` · ${t("toast.launch.kept", { n: m.kept.length })}` : "") +
-      (m.conflicts.length ? ` · ${t("toast.launch.conflicts", { vars: m.conflicts.join(", ") })}` : "");
+    return t(m.conflicts.length ? "toast.launch.applied_partly" : "toast.launch.applied") + (m.kept.length ? ` · ${t("toast.launch.kept", { n: m.kept.length })}` : "");
   });
 
   const doRestoreLaunch = () => onLaunch(async (o, steam) => {
@@ -1035,7 +1034,7 @@ function Content() {
       steam, known: knownLaunch, protect: pdcTokens, clear: () => launchAsked.clear(appid, steam),
       put: (to) => { o.perhaps(); return launchAsked.put(appid, to, steam, (x) => SteamClient.Apps.SetAppLaunchOptions(appid, x)); },
     });
-    return r === "none" ? null : t(`toast.launch.${r === "done" ? "restored" : r}`);
+    return r === "none" ? null : t(`toast.launch.${r === "done" ? "restored" : r === "not_now" ? "back_not_now" : r}`);
   });
 
   const doCapture = () => {

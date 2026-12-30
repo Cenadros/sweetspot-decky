@@ -132,6 +132,7 @@ export interface MergeResult {
   value: string;
   kept: string[]; // foreign options that are kept
   conflicts: string[]; // ours that aren't set because they already have another value, or because there's no telling where they'd go
+  unreadable?: true; // what's there can't be read for sure: nothing's added, whatever it looks like
 }
 
 /** Something only a shell can read (another command, %command% inside a text, a quote that isn't closed, what's run or escaped): nothing can be added there safely, nor taken away */
@@ -143,7 +144,7 @@ const unreadable = (s: string) => {
 export function merge(current: string, ours: string, known: string[], protect: string[] = []): MergeResult {
   const o = parse(ours), oArgs = options(o.args), oWraps = programs(o.wrappers);
   const conflicts: string[] = [];
-  if (unreadable(current ?? "")) return { value: current, kept: [current], conflicts: contains(current, ours) ? [] : [...o.env.map(([k]) => k), ...oWraps.map(program), ...oArgs.map((u) => key(u) || u.join(" "))] };
+  if (unreadable(current ?? "")) return { value: current, kept: [current], unreadable: true, conflicts: contains(current, ours) ? [] : [...o.env.map(([k]) => k), ...oWraps.map(program), ...oArgs.map((u) => key(u) || u.join(" "))] };
   const base = strip(current, known, protect, [ours]); // (what's there already of these stays where it is)
   const wraps = programs(base.wrappers), args = options(base.args), oDll = dllPairs([o]);
   const kept = [

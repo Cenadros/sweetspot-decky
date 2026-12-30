@@ -186,7 +186,7 @@ function steam(words: Record<string, string>, first: string, known: string[], to
         RegisterForAppDetails: (_id: number, f: (d: any) => void) => { subs++, regs++; said.add(f); if (!silent) f({ strLaunchOptions: shown }); return { unregister: () => { subs--; said.delete(f); } }; } } }, toaster: { toast: (x: any) => toasts.push(x.body) }, reload: async () => { loads++; await again(); } };
     return new Function(...Object.keys(env), `${LAUNCH}\nreturn { doLaunch, doRestoreLaunch };`)(...Object.values(env));
   };
-  return { asked: launchAsked, again: () => { launchAsked = launchMerge.asking(); }, did: () => [regs, asks.length, set.length, toasts.length, loads, busy.length], hears: (who: "watcher" | "press", x: string) => { const l = [...said]; (who === "press" ? l[l.length - 1] : l[0])?.({ strLaunchOptions: x }); }, kept, set, toasts, busy, lag: (x: boolean) => { lagging = x; tell(); }, seen: () => shown, deaf: (x: boolean) => { deaf = x; }, silent: (x: boolean) => { silent = x; }, reloads: (f: () => Promise<void>) => { again = f; }, subs: () => subs, at, on: (f: (name: string) => unknown) => { hook = f; }, now: () => now, write: (x: string) => { now = x; tell(); }, opens: (x: string | null) => { opens = x; }, loads: () => loads,
+  return { asks, asked: launchAsked, again: () => { launchAsked = launchMerge.asking(); }, did: () => [regs, asks.length, set.length, toasts.length, loads, busy.length], hears: (who: "watcher" | "press", x: string) => { const l = [...said]; (who === "press" ? l[l.length - 1] : l[0])?.({ strLaunchOptions: x }); }, kept, set, toasts, busy, lag: (x: boolean) => { lagging = x; tell(); }, seen: () => shown, deaf: (x: boolean) => { deaf = x; }, silent: (x: boolean) => { silent = x; }, reloads: (f: () => Promise<void>) => { again = f; }, subs: () => subs, at, on: (f: (name: string) => unknown) => { hook = f; }, now: () => now, write: (x: string) => { now = x; tell(); }, opens: (x: string | null) => { opens = x; }, loads: () => loads,
     apply: (ours: string) => at(ours).doLaunch() as Promise<void>, back: () => at(known[0]).doRestoreLaunch() as Promise<void> };
 }
 const OURS = 'MADE=1 WINEDLLOVERRIDES="made=n" wrapmade %command% -made', OTHER = "MADE=2 %command% -other";
@@ -198,7 +198,7 @@ await test("the player's launch options, whatever they were: they stay as SweetS
   for (const [l, words] of LANGS) for (const theirs of THEIRS) {
     const p = steam(words, theirs, [OURS, OTHER]), at = `${l}: ${theirs}`;
     await p.apply(OURS);
-    eq([p.kept.is, p.set.length, p.toasts.length, p.toasts[0].startsWith(words["toast.launch.applied"]), p.loads()], [theirs, 1, 1, true, 1], at);
+    eq([p.kept.is, p.set.length, p.toasts.length, p.toasts[0].startsWith(words[theirs === "MADE=0 %command%" ? "toast.launch.applied_partly" : "toast.launch.applied"]), p.loads()], [theirs, 1, 1, true, 1], at);
     eq(launchMerge.contains(p.now(), theirs), true, `${at}: theirs are still there: ${p.now()}`);
     eq(launchMerge.contains(p.now(), OURS), theirs !== "MADE=0 %command%", `${at}: and SweetSpot's, but for one of theirs with another value`);
     await p.back();
@@ -315,7 +315,8 @@ await test("the button: what's said is what's happened, without anything of the 
     eq((await say("toast.launch.unclear", () => {}, [])).set.length, 1, "with nothing recommended any more");
     let n = 0;
     await say("toast.launch.partial", (p) => p.write(`${p.now()} -since`));
-    eq((await say("toast.launch.not_now", (p) => p.on((x) => { if (x === "launch_original" && ++n === 2) p.write(`${p.now()} -since`); }))).set.length, 1);
+    await say("toast.launch.back_not_now", (p) => p.on((x) => { if (x === "launch_original") throw new Error(SECRET); }));
+    eq((await say("toast.launch.back_not_now", (p) => p.on((x) => { if (x === "launch_original" && ++n === 2) p.write(`${p.now()} -since`); }))).set.length, 1);
     await say("toast.launch.unconfirmed", (p) => p.on((x) => { if (x === "Steam") throw new Error(SECRET); }));
     await say("toast.launch.left", (p) => p.on((x) => { if (x === "drop_launch_original") throw new Error(SECRET); }));
   }
@@ -329,6 +330,38 @@ await test("another game's once they've been asked for in Steam: it isn't said t
     await p.back();
     eq([p.toasts[1], p.kept.is], [`${SAID[l].changed} ${words["refused.review"]}`, "-novid"], l);
   }
+});
+
+await test("applying says what's happened: there already, none added, only some, or all; where nothing changes no copy's made and nothing's asked for", async () => {
+  const SECRET = "made-up-secret", W = "%command% -w 1080", TWO = "%command% -w 1080 -x", LOOSE = `%command% ${SECRET} -x`;
+  for (const [l, words] of LANGS) {
+    const say = async (theirs: string, ours: string, known = [ours]) => {
+      const p = steam(words, theirs, known);
+      await p.apply(ours);
+      eq([p.toasts.length, p.toasts.join().includes(SECRET), /\{|-w|1080/.test(p.toasts.join())], [1, false, false], `${l}: ${theirs}: nothing of the options in it`);
+      return [Object.keys(words).find((k) => k.startsWith("toast.launch.") && p.toasts[0].split(" · ")[0] === words[k]), p.set.length, p.kept.is, p.asks.includes("save_launch_original")];
+    };
+    const still = (k: string) => [`toast.launch.${k}`, 0, null, false], done = (k: string, theirs: string) => [`toast.launch.${k}`, 1, theirs, true];
+    eq(await say(`-${SECRET} -w 1080`, W), still("already"), l);
+    for (const theirs of [`-${SECRET} -w 720`, `-${SECRET}; b`, `-t "${SECRET}`, `sh -c "%command% ${SECRET}"`, `%command% -w 1080 ; ${SECRET}`]) eq(await say(theirs, W), still("not_added"), `${l}: ${theirs}`);
+    eq(await say("-w 720 -x", TWO), still("not_added"), `${l}: one's there and the other can't be put`);
+    eq(await say("map", LOOSE), done("applied_partly", "map"), `${l}: a value of the recommendation isn't said either`);
+    eq(await say("-w 720", TWO), done("applied_partly", "-w 720"), l);
+    eq(await say("-old -w 720", W, [W, "%command% -old"]), done("applied_partly", "-old -w 720"), `${l}: another priority's goes, and this one's can't be put`);
+    eq(await say(`-${SECRET}`, TWO), done("applied", `-${SECRET}`), l);
+    eq(await say("", TWO), done("applied", ""), l);
+    // with a copy from before, that stays as it is
+    const p = steam(words, "-novid", [W]);
+    await p.apply(W), await p.apply(W);
+    eq([p.toasts.at(-1), p.set.length, p.kept.is], [words["toast.launch.already"], 1, "-novid"], l);
+  }
+});
+
+await test("the same words in both languages, with nothing to fill in but how many", () => {
+  const of = (w: Record<string, string>) => Object.keys(w).filter((k) => k.startsWith("toast.launch.")).sort();
+  eq(of(es as any), of(en as any));
+  for (const [l, words] of LANGS) for (const k of of(words)) eq((words[k].match(/\{\w+\}/g) || []), /kept/.test(k) ? ["{n}"] : [], `${l}: ${k}`);
+  for (const k of of(es as any)) if (!k.includes("kept")) eq(new RegExp(`"${k.replaceAll(".", "\\.")}"`).test(index) || /\.(unclear|unconfirmed|partial|left|restored|back_not_now)$/.test(k), true, `${k} is used`);
 });
 
 await test("applied only over what Steam says there is: not said isn't having none, and it's said to be done once Steam has them", async (t = globalThis.setTimeout) => {
@@ -345,7 +378,7 @@ await test("applied only over what Steam says there is: not said isn't having no
       eq([p.set, p.toasts[2], p.now(), p.kept.is], [[], words["toast.launch.not_now"], "-since", null], `${l}: changed meanwhile, and no copy of what's no longer there`);
       p.on(() => 0), await p.apply(OURS), await p.back();
       eq([p.now(), p.toasts.at(-1)], ["-since", words["toast.launch.restored"]], l);
-      await p.apply(OURS), p.on((x) => { if (x === "save_launch_original") p.write(`${p.now()} -more`); }), await p.apply(OURS);
+      await p.apply(OURS), p.write("-z"), p.on((x) => { if (x === "save_launch_original") p.write(`${p.now()} -more`); }), await p.apply(OURS);
       eq([p.toasts.at(-1), p.kept.is], [words["toast.launch.not_now"], "-since"], `${l}: the one from before is still good`);
       p.write("-since"), await p.apply(OURS);
       eq([p.toasts.at(-1), p.kept.is], [words["toast.launch.not_now"], "-since"], `${l}: also if it says what there was`);
@@ -420,7 +453,7 @@ await test("Steam never shows it, or shows something else first: never taken for
     void p.apply(OURS), await pass(6000);
     eq([p.toasts.slice(2), p.set.length, p.kept.is], [[un], 1, "-novid"], `${l}: nor the same again: it's still to be seen`);
     void p.apply(OURS), await pass(1000), p.lag(false), await pass(6000);
-    eq([p.toasts.at(-1)!.startsWith(words["toast.launch.applied"]), p.subs()], [true, 1], l);
+    eq([p.toasts.at(-1), p.set.length, p.kept.is, p.subs()], [words["toast.launch.already"], 1, "-novid", 1], `${l}: seen at last: there's nothing left to ask for`);
     // the other way round: put back, not seen, and applied over what was there before
     p.lag(true), void p.back(), await pass(6000);
     void p.apply(OURS), await pass(6000);
@@ -470,7 +503,7 @@ await test("the watcher left behind: what the player has changed since isn't wri
     p.write("-theirs"), p.hears("watcher", ours);
     for (const f of [p.back, () => p.apply(OTHER)]) {
       void f(), await pass(100), p.hears("watcher", ours), await pass(12000);
-      eq([p.toasts.at(-1), p.kept.is, p.set.length, p.now()], [words["toast.launch.not_now"], "-novid", 1, "-theirs"], l);
+      eq([p.toasts.at(-1), p.kept.is, p.set.length, p.now()], [words[f === p.back ? "toast.launch.back_not_now" : "toast.launch.not_now"], "-novid", 1, "-theirs"], l);
     }
   });
 });
