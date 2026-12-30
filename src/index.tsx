@@ -304,7 +304,7 @@ const steamPerfReady = callable<[], boolean>("steam_perf_ready");
 declare const appStore: any;
 
 /** Target game: the running one or, if none, the game page open in the library. */
-function currentAppId(): number | null {
+function steamAppId(): number | null {
   const running = (Router as any)?.MainRunningApp?.appid;
   if (running) return Number(running);
   const path: string | undefined = (Router as any)?.WindowStore?.GamepadUIMainWindowInstance?.m_history?.location
@@ -392,7 +392,11 @@ const TIER_LABEL: Record<string, string> = {
 // ------------------------------------------------------------------- UI
 
 function Content() {
-  const [appid, setAppid] = useState<number | null>(currentAppId());
+  const [appid, setAppid] = useState<number | null>(steamAppId());
+  const appidRef = useRef<number | null>(null); // the game that's drawn; null: the list
+  appidRef.current = appid;
+  // The game the panel is on: Steam's, or with none there (it was closed, back at Home) the one that's still drawn. What's loaded or answered is for it
+  const currentAppId = () => steamAppId() ?? appidRef.current;
   const [info, setInfo] = useState<GameInfo | null>(null);
   const [details, setDetails] = useState<{ compat: string; launch: string } | null>(null);
   const [customTools, setCustomTools] = useState<string[]>([]);
@@ -414,8 +418,24 @@ function Content() {
   useEffect(() => tries.see(unanswered.current));
   useEffect(() => tries.stop, []);
   const [ev, setEv] = useState<Eval | null>(null); // the backend's answer for the game on screen
+  // Each look keeps something: the panel's state, what it sees, and that an improvement is in place. With no game in Steam, what comes of the one still drawn
+  // is shown, but only the player's own picks are looked at there, once each. Once its page is open again (or the game is, that may have changed its limit),
+  // nothing's looked at with what was read or held back at Home: it's all read anew (readAnew, till it is)
+  const atHome = steamAppId() === null;
+  const lookedAt = useRef<typeof panelToSend>(null);
+  const readAnew = useRef<boolean | "asked">(false);
   useEffect(() => {
-    if (!panelToSend) return;
+    if (!atHome && readAnew.current) {
+      if (appid === null || currentAppId() !== appid) return; // you're elsewhere by now
+      setPanelToSend(null);
+      if (readAnew.current === "asked") return;
+      readAnew.current = "asked";
+      setPdcLoaded(null);
+      return void reload(appid);
+    }
+    if (!panelToSend || panelToSend === lookedAt.current) return;
+    if (atHome && (!tries.picked(panelToSend.attempt) || lookedAt.current?.attempt === panelToSend.attempt)) return void (readAnew.current = true);
+    lookedAt.current = panelToSend;
     const k = JSON.stringify(panelToSend);
     if (k === panelSent.current) return;
     panelSent.current = k;
@@ -430,7 +450,7 @@ function Content() {
       saved: (a) => window.dispatchEvent(new CustomEvent(PANEL_SAVED, { detail: a })),
       again: (a) => reload(a),
     });
-  }, [panelToSend]); // settings SweetSpot doesn't know how to optimize yet (OptimalExtras)
+  }, [panelToSend, atHome]); // settings SweetSpot doesn't know how to optimize yet (OptimalExtras)
   const [open, setOpen] = useState<string | null>("cambios");
   const [userPicked, setUserPicked] = useState(false);
   const [pdc, setPdc] = useState<PdcTdp | null>(null);
@@ -490,7 +510,7 @@ function Content() {
   // answers, with nothing. If Power Control never answers the newest, there's nothing new till the next load)
   const pdcSeq = useRef(0);
   const reloadPdc = async (id: number) => {
-    const seq = ++pdcSeq.current;
+    const seq = ++pdcSeq.current, fromHome = steamAppId() === null;
     setPdcLoaded(null); // nothing is told to the backend from an old look while a new one is on its way
     const whose = shownWhose.current;
     // everything of the game's says whose view it's for: of another one by now, none of it is shown, and get_game's is asked for again
@@ -506,6 +526,7 @@ function Content() {
     ]);
     if (seq !== pdcSeq.current || currentAppId() !== id || shownWhose.current !== whose) return; // arrived late: read again since, or you are already on another game
     if (stray) return strayed.met(id, whose);
+    readAnew.current = fromHome;
     setPdc(t);
     setPdcLoaded(id);
     setPdcPending(pend ?? null);
@@ -564,11 +585,9 @@ function Content() {
   // Fallback: the menu visibility notification sometimes does not arrive (e.g. after Steam restarts) and the panel
   // was stuck on the previous game. If the current game changes, it reloads anyway.
   const [switchTick, setSwitchTick] = useState(0);
-  const appidRef = useRef<number | null>(null);
-  appidRef.current = appid;
   useEffect(() => {
     const t = setInterval(() => {
-      const id = currentAppId();
+      const id = steamAppId();
       if (id && id !== appidRef.current) setSwitchTick((x) => x + 1);
     }, 1500);
     return () => clearInterval(t);
@@ -586,8 +605,8 @@ function Content() {
   }, [appid]);
   useEffect(() => {
     if (!qamVisible && info) return;
-    const id = currentAppId();
-    setAppid(id);
+    const id = steamAppId();
+    setAppid((appidRef.current = id));
     if (!id) return;
     if (id !== appid) {
       setInfo(null);

@@ -3,7 +3,8 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { loadGame, perGame } from "../../src/loads.ts";
-import { Another, readsOf } from "../../src/looks.ts";
+import { another, Another, looks, orUnsteady, readsOf, steady, strays } from "../../src/looks.ts";
+import { attempts } from "../../src/attempts.ts";
 import { reloadOn, gameCard, type GameResearch } from "../../src/research.ts";
 
 let passed = 0, failed = 0;
@@ -172,7 +173,8 @@ function rest(whose?: string) {
   const seen: Record<string, any> = {}, told: unknown[] = [], shownWhose = { current: whose };
   const asked: { id: number; say: string; other: boolean; at: string | null; go: () => void }[] = [];
   let next = { say: "", other: false, at: null as string | null }; // what the reads of the next load answer, and which of them waits
-  const env: Record<string, unknown> = { shownWhose, Another, readsOf, useRef: (current: unknown) => ({ current }), currentAppId: () => on, strayed: { met: (...a: unknown[]) => told.push(a) }, tries: { game: () => { games++; } } };
+  const env: Record<string, unknown> = { shownWhose, Another, readsOf, useRef: (current: unknown) => ({ current }), currentAppId: () => on, steamAppId: () => on, strayed: { met: (...a: unknown[]) => told.push(a) }, tries: { game: () => { games++; } } };
+  env.readAnew = { current: false };
   let games = 0;
   for (const m of REST.matchAll(/\bset[A-Z]\w*/g)) env[m[0]] = (v: any) => { const k = m[0].slice(3); seen[k] = typeof v === "function" ? v(seen[k]) : v; };
   let mine: any;
@@ -276,6 +278,283 @@ await test("the rest, of a shortcut that opens another game: none of it is shown
   r.asked[0].go();
   await late;
   eq([r.shows(), r.told], [all(1, "A's"), []]);
+});
+
+// With no game in Steam (it was closed, back at Home) what comes is shown, and nothing's kept for its having come: the first part of Content as it's written in
+// src/index.tsx, with hooks of the test's own, and a made-up backend that keeps what set_panel_state and game_state keep (main.py): the panel's state, what it saw, and the mark "new"
+const PART = (from: string, to: string) => {
+  const i = INDEX.indexOf(from), j = INDEX.indexOf(to, i);
+  if (i < 0 || j < 0 || INDEX.indexOf(from, i + 1) >= 0) throw new Error(`the panel's code moved: ${from}`);
+  return INDEX.slice(i, j);
+};
+const CONTENT = ts.transpileModule(PART("  const [appid, setAppid] = useState", "  if (!appid) return <GameList />;") + `
+  api.now = { reload, tries, setEv, setPresetIdx, shown: () => [appid, info && [info.whose, info.word], ev && ev.word] };
+  if (!appid || !info || !details) return;
+  const preset = PRESETS[presetIdx], evStale = !!ev && ev.goal !== preset;
+  const panelState = { state: info.left ? "not_optimized" : "optimized", goal: preset }, obs = { power: { current: pdc ? pdc.watts : null } };
+` + PART("  const epoch = ev?.obs_epoch ?? 0;", "\n  return (\n    <div className=\"aa-root\">"), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
+
+function content() {
+  const cells: any[] = [], effects = new Map<number, { deps: unknown[]; end?: () => void }>();
+  let at = 0, due = true, polls: (() => void)[] = [], api: any;
+  const same = (a?: unknown[], b?: unknown[]) => !!a && !!b && a.length === b.length && a.every((x, i) => Object.is(x, b[i]));
+  const steam = { id: 1 as number | null }, kept: any = { 1: { goal: "equilibrado", isNew: true } }, orders: string[] = [], gets: { id: number; go: (g: any) => void }[] = [];
+  const powers: (() => void)[] = [], seen: (number | null)[] = [], o = { holdPower: false, watts: 15, epoch: 0, visible: true };
+  const answer = (id: number, word: string) => ({ word, goal: kept[id].goal, whose: kept[id].whose ?? "A", obs_epoch: o.epoch });
+  let run: any[] = [];
+  const env: Record<string, any> = {
+    useState: (x: any) => { const i = at++; if (!(i in cells)) cells[i] = typeof x === "function" ? x() : x; return [cells[i], (v: any) => { const n = typeof v === "function" ? v(cells[i]) : v; if (!Object.is(n, cells[i])) cells[i] = n, due = true; }]; },
+    useRef: (x: any) => { const i = at++; return (cells[i] ??= { current: x }); },
+    useEffect: (f: any, deps?: unknown[]) => { const i = at++, was = effects.get(i); if (deps && same(was?.deps, deps)) return; run.push(() => { was?.end?.(); effects.set(i, { deps: deps!, end: f() }); }); },
+    steamAppId: () => steam.id, currentAppId: () => steam.id, // (the second one, for the code of before)
+    setInterval: (f: () => void) => (polls.push(f), 0), clearInterval: () => { polls = []; }, setTimeout: (f: () => void, ms: number) => setTimeout(f, ms), clearTimeout: (h: any) => clearTimeout(h),
+    window: { dispatchEvent: () => {} }, CustomEvent: class {}, console: { error: () => {} }, SteamClient: { Apps: { RegisterForAppDetails: () => ({ unregister: () => {} }) } },
+    // what's kept
+    setPanelState: async (id: number, x: any) => { orders.push(`panel ${id}`); kept[id].panel = x; if (x.state === "optimized") kept[id].isNew = false; return true; },
+    gameStateCall: async (id: number, x: any) => { orders.push(`obs ${id}`); seen.push(x.power.current); kept[id].obs = x.power; return answer(id, "looked"); },
+    getGame: (id: number) => new Promise((ok) => gets.push({ id, go: (g) => ok({ i18n: {}, ...g, goal: kept[id].goal, whose: kept[id].whose ?? "A", eval: answer(id, g.word) }) })),
+    pdcTdp: (id: number) => (o.holdPower ? ((w) => new Promise((ok) => powers.push(() => ok({ watts: w, min: 5, id }))))(o.watts) : Promise.resolve({ watts: o.watts, min: 5, id })),
+    pdcLaunchTokens: async () => [], pdcMeasured: async () => null, look: async () => ({ done: true, out: {} }), readsOf, Another,
+    getAppDetails: async () => ({ compat: "", launch: "" }), listCustomTools: async () => [], hasLaunchOriginal: async () => false, getDevice: async () => ({}), deviceCache: {}, lastTab: "perfil",
+    useQuickAccessVisible: () => o.visible, useTrial: () => ({}), oneAtATime: { busy: () => false }, researchListeners: new Set(), reloadOn: () => false, forgetOutcome: () => {}, setDynamic: () => {}, t: String, PANEL_SAVED: "",
+    PRESETS: ["bateria", "equilibrado", "calidad"], GOALS: ["bateria", "equilibrado", "calidad"], looks, another, steady, orUnsteady, strays, pause: async () => {}, perGame, loadGame, attempts,
+  };
+  const body = new Function(...Object.keys(env), "api", `{ ${CONTENT} }`) as (...a: any[]) => void;
+  const box: any = {};
+  const settled = async () => {
+    for (let i = 0; i < 12; i++) {
+      for (let n = 0; due; n++) {
+        if (n > 50) throw new Error("it never stops drawing");
+        due = false, at = 0, run = [];
+        body(...Object.values(env), box);
+        run.forEach((f) => f());
+      }
+      await tick();
+    }
+  };
+  api = () => box.now;
+  return {
+    steam, kept, orders, gets, powers, seen, o, settled, api, shown: () => box.now.shown(),
+    draw: async () => { due = true; await settled(); },
+    poll: async () => { polls.forEach((f) => f()); await settled(); },
+    answer: async (i: number, word: string, left = 0) => { gets[i].go({ word, left }); await settled(); },
+    /** The menu is closed and opened again */
+    reopen: async () => { o.visible = false, due = true; await settled(); o.visible = true, due = true; await settled(); },
+    /** Picks a priority, as doPickGoal does */
+    pick: async (goal: string) => {
+      box.now.setPresetIdx(env.PRESETS.indexOf(goal));
+      await box.now.tries.pick({ game: 1, save: async () => { orders.push(`goal ${goal}`); kept[1].goal = goal; return true; }, refused: () => false, here: () => true, say: () => {}, undo: async () => {}, back: () => false, look: async () => {} });
+      due = true, await settled();
+    },
+  };
+}
+/** On game 1, its data in, with something left to change; and all that's kept of it so far, and its mark there */
+async function onGame() {
+  const p = content();
+  await p.settled();
+  await p.answer(0, "first", 1);
+  eq([p.shown(), p.orders], [[1, ["A", "first"], "looked"], ["panel 1", "obs 1"]]);
+  p.orders.length = 0;
+  return { p, was: JSON.stringify(p.kept) };
+}
+
+await test("on the game's page: what comes is shown, and the panel's state and what it sees are kept, as ever", async () => {
+  const { p } = await onGame();
+  p.o.watts = 9;
+  void p.api().reload(1);
+  await p.answer(1, "second");
+  eq([p.shown(), p.orders, p.kept[1].isNew, p.kept[1].obs], [[1, ["A", "second"], "looked"], ["panel 1", "obs 1"], false, { current: 9 }]);
+});
+
+await test("at Home: what comes is shown, and nor the panel's state, nor what it sees, nor the mark are kept for it", async () => {
+  const { p, was } = await onGame();
+  p.steam.id = null, p.o.watts = 9, p.o.epoch = 1;
+  void p.api().reload(1);
+  await p.answer(1, "second");
+  eq([p.shown(), p.orders, JSON.stringify(p.kept)], [[1, ["A", "second"], "second"], [], was]);
+  await p.draw(), await p.poll();
+  eq(p.orders, [], "nor later");
+});
+
+await test("held back at Home, and its page or the game open again: it's read anew, and what was read at Home is never kept", async () => {
+  for (const how of ["the menu open all along", "closed and opened again"]) for (const watts of [15, 9]) for (const slow of [false, true]) {
+    const { p } = await onGame(), what = `${how}, ${watts} W by now, ${slow}`;
+    p.seen.length = 0;
+    p.steam.id = null, p.o.watts = 9;
+    void p.api().reload(1);
+    await p.answer(1, "second");
+    if (slow) p.o.holdPower = true, void p.api().reload(1), await p.answer(2, "third"); // and another reading of Home's still on its way
+    if (how !== "the menu open all along") p.o.visible = false, await p.draw();
+    p.steam.id = 1, p.o.watts = watts, p.o.holdPower = false, p.o.visible = true; // (its limit may be another one: a launch puts one in place)
+    await p.draw();
+    p.powers.forEach((f) => f()), await p.settled();
+    eq(p.orders, [], `${what}: nothing till it's read`);
+    for (let i = 2; i < p.gets.length; i++) await p.answer(i, "now");
+    eq([p.shown(), p.orders, p.seen, p.kept[1].isNew], [[1, ["A", "now"], "looked"], ["panel 1", "obs 1"], [watts], false], `${what}: once, with what there is`);
+    const n = p.gets.length;
+    p.steam.id = null, await p.draw(), p.steam.id = 1, await p.draw();
+    eq([p.orders.length, p.gets.length], [2, n], `${what}: nor again for going and coming back`);
+  }
+});
+
+await test("the watts began to be read at Home and come once the game's open: they're read again", async () => {
+  for (const reopened of [false, true]) {
+    const { p } = await onGame();
+    p.seen.length = 0;
+    p.steam.id = null, p.o.watts = 9, p.o.holdPower = true;
+    void p.api().reload(1);
+    await p.answer(1, "second");
+    if (reopened) p.o.visible = false, await p.draw();
+    p.steam.id = 1, p.o.watts = 15, p.o.holdPower = false, p.o.visible = true;
+    if (reopened) await p.draw();
+    p.powers[0](), await p.settled();
+    eq(p.orders, [], `${reopened}`);
+    for (let i = 2; i < p.gets.length; i++) await p.answer(i, "now");
+    eq([p.shown(), p.orders, p.seen], [[1, ["A", "now"], "looked"], ["panel 1", "obs 1"], [15]], `${reopened}`);
+  }
+});
+
+await test("read at Home, with something else changing as you come back: nothing goes with what was read there", async () => {
+  /** On the game again with the menu open or opened again, its watts another ones by now; what's still to be answered is; and only today's was seen */
+  const back = async (p: ReturnType<typeof content>, what: string, reopened: boolean, first: () => Promise<void> = async () => {}) => {
+    p.seen.length = 0;
+    if (reopened) p.o.visible = false, await p.draw();
+    p.steam.id = 1, p.o.watts = 15, p.o.visible = true;
+    await first();
+    await p.draw();
+    for (let i = 2; i < p.gets.length; i++) await p.answer(i, "now");
+    eq([[...new Set(p.seen)], p.shown().slice(0, 2)], [[15], [1, ["A", "now"]]], `${what}, ${reopened}`);
+  };
+  for (const reopened of [false, true]) {
+    for (const what of ["another epoch", "a pick"]) {
+      const { p } = await onGame();
+      p.steam.id = null, p.o.watts = 9;
+      void p.api().reload(1);
+      await p.answer(1, "second");
+      await p.pick("calidad"); // looked at there: nothing's held back
+      await back(p, what, reopened, async () => {
+        if (what === "a pick") await p.pick("bateria");
+        else p.api().setEv((e: any) => ({ ...e, obs_epoch: 7 }));
+      });
+    }
+    const { p } = await onGame(); // on another game that the panel hasn't noticed, and back
+    p.steam.id = null, p.o.watts = 9;
+    void p.api().reload(1);
+    await p.answer(1, "second");
+    p.steam.id = 2, await p.draw();
+    await back(p, "another game between", reopened, async () => p.api().setEv((e: any) => ({ ...e, obs_epoch: 7 })));
+  }
+});
+
+await test("read on its page, and held back at Home for something else that changed: it's read anew too", async () => {
+  const { p } = await onGame();
+  p.seen.length = 0;
+  p.steam.id = null;
+  p.api().setEv((e: any) => ({ ...e, obs_epoch: 7 }));
+  await p.draw();
+  eq(p.orders, []);
+  p.steam.id = 1, p.o.watts = 9, await p.draw();
+  eq([p.orders, p.gets.length], [[], 2], "not with the watts of before it was closed");
+  await p.answer(1, "now");
+  eq([p.seen, p.orders.length], [[9], 2]);
+});
+
+await test("back from Home and its data can't be loaded: nothing's kept of what was read there, and the next load puts it right", async () => {
+  const { p } = await onGame();
+  p.seen.length = 0;
+  p.steam.id = null, p.o.watts = 9;
+  void p.api().reload(1);
+  await p.answer(1, "second");
+  p.steam.id = 1, p.o.watts = 15, await p.draw();
+  p.gets[2].go({ unsteady: true, error: "made up" }), await p.settled();
+  p.gets[3].go({ unsteady: true }), await p.settled(), p.gets[4].go({ unsteady: true }), await p.settled();
+  await p.pick("calidad");
+  eq([p.seen, p.gets.length, p.shown()[1]], [[], 5, ["A", "second"]], "what was on screen stays");
+  await p.reopen(), await p.answer(5, "now");
+  eq([p.seen, p.shown()[1]], [[15], ["A", "now"]]);
+});
+
+await test("loaded again on its page with nothing changed, then Home and back: it isn't looked at again", async () => {
+  const { p, was } = await onGame();
+  void p.api().reload(1);
+  await p.answer(1, "same", 1);
+  p.steam.id = null, await p.draw(), p.steam.id = 1, await p.draw();
+  eq([p.orders, JSON.stringify(p.kept)], [[], was]);
+});
+
+await test("closed while its data, or its watts, were on their way: they're shown, and nothing's kept", async () => {
+  for (const which of ["data", "watts"]) {
+    const p = content();
+    p.o.holdPower = which === "watts";
+    await p.settled();
+    if (which === "watts") await p.answer(0, "first");
+    p.steam.id = null;
+    const was = JSON.stringify(p.kept);
+    if (which === "watts") p.powers[0](), await p.settled();
+    else await p.answer(0, "first");
+    eq([p.shown(), p.orders, JSON.stringify(p.kept)], [[1, ["A", "first"], "first"], [], was], which);
+  }
+});
+
+await test("at Home, a priority that's picked is looked at once, as before; and its data coming, or its answer, keep nothing more", async () => {
+  const { p } = await onGame();
+  p.steam.id = null, p.o.epoch = 1; // (its answer brings another epoch, that on the game's page makes the panel look again)
+  await p.pick("calidad");
+  eq([p.orders, p.shown()[2]], [["goal calidad", "panel 1", "obs 1"], "looked"]);
+  const was = JSON.stringify(p.kept);
+  p.o.watts = 9;
+  void p.api().reload(1);
+  await p.answer(1, "second");
+  eq([p.orders.length, p.shown(), JSON.stringify(p.kept)], [3, [1, ["A", "second"], "second"], was]);
+});
+
+await test("at Home, late: with the list there, another game, or another owner, nothing's kept of the one before, nor once a page is open again", async () => {
+  { // the list
+    const { p, was } = await onGame();
+    p.steam.id = null;
+    void p.api().reload(1);
+    await p.answer(1, "held"); // shown, and not kept
+    void p.api().reload(1);
+    await p.reopen();
+    eq(p.shown()[0], null, "the list");
+    await p.answer(2, "late");
+    eq([p.orders, JSON.stringify(p.kept)], [[], was]);
+    p.kept[2] = { goal: "bateria", isNew: true };
+    const n = p.gets.length;
+    p.steam.id = 2, await p.poll();
+    eq([p.shown()[0], p.orders, p.gets.slice(n).map((x) => x.id)], [2, [], [2]], "another game's page: nothing's told of the first one, nor asked");
+    p.steam.id = null, await p.reopen(), p.steam.id = 1, await p.poll();
+    eq([p.shown().slice(0, 2), p.orders], [[1, null], []], "and at its own again, not what was held back: its data are asked for");
+  }
+  { // another game, that's loaded and looked at as ever: once
+    const { p } = await onGame();
+    p.kept[2] = { goal: "bateria", isNew: true };
+    p.steam.id = null;
+    void p.api().reload(1);
+    await p.answer(1, "held");
+    p.steam.id = 2, await p.poll(), await p.answer(2, "its own");
+    eq([p.orders, p.gets.length, p.shown().slice(0, 2)], [["panel 2", "obs 2"], 3, [2, ["A", "its own"]]]);
+  }
+  { // another game, and that one's closed too
+    const { p, was } = await onGame();
+    p.kept[2] = { goal: "bateria", isNew: true };
+    p.steam.id = null;
+    void p.api().reload(1);
+    p.steam.id = 2, await p.poll(), p.steam.id = null;
+    await p.answer(1, "late");
+    eq([p.shown().slice(0, 2), p.orders], [[2, null], []]);
+    await p.answer(2, "its own");
+    eq([p.shown(), p.orders, JSON.stringify(p.kept[1])], [[2, ["A", "its own"], "its own"], [], JSON.stringify(JSON.parse(was)[1])]);
+    eq([p.kept[2].isNew, p.kept[2].obs, p.kept[2].panel], [true, undefined, undefined]);
+  }
+  { // the shortcut opens another one by now
+    const { p } = await onGame();
+    p.steam.id = null, p.kept[1] = { goal: "bateria", isNew: true, whose: "B" };
+    const was = JSON.stringify(p.kept);
+    void p.api().reload(1);
+    await p.answer(1, "B's");
+    eq([p.shown(), p.orders, JSON.stringify(p.kept)], [[1, ["B", "B's"], "B's"], [], was]);
+  }
 });
 
 console.log(`\n${passed}/${passed + failed} passed`);
