@@ -227,5 +227,69 @@ await test("the shortcut opens another game by then, or it can't be told which: 
   }
 });
 
+// src/launch.ts by itself: an option and its value, a program and its own options, and each DLL are looked at whole
+const DLLS = (x: string) => `WINEDLLOVERRIDES="${x}" %command%`;
+/** ours on theirs, what somebody does to it since, and theirs put back */
+const trip = (theirs: string, ours: string, since: (x: string) => string = (x) => x, protect: string[] = []) => {
+  const m = launchMerge.merge(theirs, ours, [ours], protect), now = since(m.value);
+  return [m.value, m.conflicts, launchMerge.restore(now, theirs, [ours], protect)];
+};
+
+await test("an option goes with its value: the same value on another one is neither ours nor taken away with it", () => {
+  for (const [there, ours, is] of [["-h 1080 -w 720", "-w 1080", false], ["-p 1 -q 1", "-r 1", false], ["-w 1080 -h 720", "-w 1080", true], ["-h 720 -w 1080", "%command% -h 720", true], ["-w 1080", "-w", true], ["-w", "-w 1080", false], ["-x -1", "-x -1", true], ["-x 1", "-x -1", false],
+    ["ga -w 1 -- gb -w 2 -- %command%", "ga -w 2 -- %command%", false], ["A=1 A=2 %command%", "A=1 %command%", false], ['A="b c" %command%', "A='b c' %command%", true]] as const) eq(launchMerge.contains(there, ours), is, `${there} | ${ours}`);
+  eq(trip("-h 1080 -novid", "%command% -w 1080"), ["%command% -h 1080 -novid -w 1080", [], "-h 1080 -novid"]);
+  eq(trip("-p 1 -q 1", "-r 1"), ["%command% -p 1 -q 1 -r 1", [], "-p 1 -q 1"]);
+  eq(trip("-x -1", "-z -1"), ["%command% -x -1 -z -1", [], "-x -1"], "a negative number is a value");
+  eq(trip('-name "a b"  -x', "-w 1080"), ['%command% -name "a b" -x -w 1080', [], '-name "a b"  -x'], "as it was written");
+  eq(trip("-r 1 -a -r 1", "-r 1"), ["-r 1 -a -r 1", [], "-r 1 -a -r 1"], "repeated by the player");
+  eq(trip("-w 720 -a", "-w 1080"), ["-w 720 -a", ["-w"], "-w 720 -a"], "theirs with another value wins");
+});
+
+await test("what's added or changed since stays, with its value, though it's like ours", () => {
+  eq(trip("-novid", "-w 1080", (x) => `${x} -late 1080`)[2], "%command% -novid -late 1080");
+  eq(trip("-novid", "-w 1080", (x) => x.replace("-w 1080", "-w 900"))[2], "%command% -novid -w 900");
+  eq(trip("-w 1080 -a", "-w 1080", (x) => x.replace("-w 1080", "-w 900"))[2], "%command% -w 900 -a", "the player's own, changed: not back beside it");
+  eq(trip("-w 1080", "-w 1080", (x) => `${x} -w 900`)[2], "%command% -w 1080 -w 900", "both are there");
+  eq(trip("-novid", "-w 1080", (x) => `${x} -w 1080`)[2], "%command% -novid -w 1080 -w 1080", "twice: whose is each can't be told");
+  eq(trip("-novid", "-w 1080", (x) => x, ["-w"])[2], "%command% -novid -w 1080", "Power Control's");
+});
+
+await test("WINEDLLOVERRIDES, DLL by DLL: the player's come back though they're the same as ours, and a later change isn't overwritten", () => {
+  const back = (theirs: string, ours: string, since?: (x: string) => string) => trip(DLLS(theirs), DLLS(ours), since)[2];
+  for (const theirs of ["made=n;dxgi=n,b", "dxgi=n,b;made=n", "made,dxgi=n", "made=n", "MADE.dll=N;dxgi=b"]) eq(back(theirs, "made=n"), DLLS(theirs), theirs);
+  eq(trip(DLLS("a,b=n"), DLLS("b=n;c=n")).slice(0, 2), [DLLS("a,b=n;c=n"), []], "only what's missing is added");
+  eq(trip(DLLS("made=b"), DLLS("made=n")), [DLLS("made=b"), ["WINEDLLOVERRIDES"], DLLS("made=b")]);
+  eq(back("made=n;dxgi=n", "made=n", (x) => x.replace("made=n", "made=b")), DLLS("made=b;dxgi=n"), "changed since");
+  eq(back("dxgi=n", "made=n", (x) => x.replace("dxgi=n", "dxgi=b")), DLLS("dxgi=b"));
+  eq(back("dxgi=n", "made=n", (x) => x.replace("made=n", "made=n;late=n")), DLLS("dxgi=n;late=n"), "added since");
+  eq(trip("WINEDLLOVERRIDES='a=n' %command%", DLLS("made=n")), ["WINEDLLOVERRIDES='a=n;made=n' %command%", [], "WINEDLLOVERRIDES='a=n' %command%"], "its quotes");
+});
+
+await test("where it can't be told what's what, nothing's touched and it's said that ours isn't set", () => {
+  for (const x of ['sh -c "a %command%"', "%command% -a; b", "a | b %command%", "%command% -a && b", '%command% -name "a']) eq(trip(x, "-w 1080"), [x, ["-w"], x], x);
+  eq(trip("+set a 1", "+set b 2"), ["+set a 1", ["+set"], "+set a 1"], "it may be the same option twice, or two");
+  eq(trip("ga -w 1 %command%", "gb %command%"), ["gb ga -w 1 %command%", [], "ga -w 1 %command%"], "its options have no end: ours doesn't go among them");
+});
+
+await test("any options, and any two of ours one after the other: put back they're the player's, in their order; nothing of anybody else's goes, and doing it twice is the same", () => {
+  let seed = 7;
+  const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff, (seed >> 8) % n), pick = <T,>(a: T[]) => a[rnd(a.length)];
+  const some = (n: number, f: () => string) => Array.from({ length: rnd(n) }, f);
+  const line = (dlls: number) => [...some(3, () => pick(["A=1", "A=2", 'B="q r"'])), ...some(dlls, () => `WINEDLLOVERRIDES="${pick(["d=n", "d=n;e=b", "d,f=n", "e=b"])}"`), ...some(3, () => pick(["wa", "wb", "gs -w 1 --", "gs -w 2 --"])),
+    "%command%", ...some(2, () => "map"), ...some(4, () => pick(["-w", "-h", "-novid", "+s"]) + pick(["", " 1", " 1080", " -1", ' "a b"']))].join(" ");
+  for (let i = 0; i < 6000; i++) {
+    const theirs = line(3), one = line(2), two = line(2), known = [one, two], at = `${theirs} | ${one} | ${two}`;
+    const a = launchMerge.merge(theirs, one, known), b = launchMerge.merge(a.value, two, known);
+    eq([launchMerge.merge(a.value, one, known).value, !a.conflicts.length], [a.value, launchMerge.contains(a.value, one)], at);
+    for (const x of [a.value, b.value]) {
+      const back = launchMerge.restore(x, theirs, known);
+      eq([means(back), launchMerge.restore(back, theirs, known)], [means(theirs), back], at);
+      eq(means(launchMerge.restore(`${x} -late 1080`, theirs, known)), means(`${theirs} -late 1080`), at);
+      eq(launchMerge.contains(launchMerge.restore(`LATE=1 ${x} -w 2`, theirs, known), "LATE=1 %command% -w 2"), true, at);
+    }
+  }
+});
+
 console.log(`${passed}/${passed + failed} passed`);
 if (failed) process.exit(1);

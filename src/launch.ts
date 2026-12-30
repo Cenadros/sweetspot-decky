@@ -64,90 +64,177 @@ export function serialize(p: Parsed): string {
 
 const unq = (v: string) => v.replace(/^(["'])(.*)\1$/, "$2");
 
-/** WINEDLLOVERRIDES is merged per DLL; the value already present wins. */
-function mergeDll(cur: string, ours: string): string {
-  const items = (v: string) => unq(v).split(";").filter(Boolean);
-  const name = (x: string) => x.split("=")[0].toLowerCase();
-  const out = items(cur);
-  for (const x of items(ours)) if (!out.some((y) => name(y) === name(x))) out.push(x);
-  return `"${out.join(";")}"`;
+// What goes together is looked at, removed and put back whole, never word by word: "-h 1080" isn't "-w 1080", and a "1080" of the player's isn't ours.
+type Unit = string[];
+const same = (a: Unit, b: Unit) => a.length === b.length && a.every((x, i) => unq(x) === unq(b[i]));
+const has = (l: Unit[], u: Unit) => l.some((x) => same(x, u));
+const count = (l: Unit[], u: Unit) => l.filter((x) => same(x, u)).length;
+const key = (u: Unit) => unq(u[0]).split("=")[0];
+const isOption = (x: string) => /^[+-]/.test(x) && !/^[+-]\.?\d/.test(x); // (a negative number is a value)
+
+/** The game's arguments: each option with what follows it up to the next one, and first of all what comes before any option, one by one */
+function options(args: string[]): Unit[] {
+  const out: Unit[] = [];
+  for (const x of args) if (isOption(x) || !out.length || !isOption(out[out.length - 1][0])) out.push([x]); else out[out.length - 1].push(x);
+  return out;
 }
 
-/** Removes from `current` whatever we recognize as ours (any known recommendation for this game). */
-export function strip(current: string, known: string[], protect: string[] = []): Parsed {
-  const p = parse(current);
-  const prot = new Set(protect);
-  const kp = known.map(parse);
-  const kEnv = new Set(kp.flatMap((k) => k.env.map(([a, b]) => `${a}=${unq(b)}`)));
-  const kWrap = new Set(kp.flatMap((k) => k.wrappers));
-  const kArgs = new Set(kp.flatMap((k) => k.args));
-  // WINEDLLOVERRIDES: remove only our DLLs, keeping other people's (e.g. OptiScaler's dxgi)
-  const kDll = new Set(
-    kp.flatMap((k) => k.env.filter(([a]) => a === "WINEDLLOVERRIDES").flatMap(([, v]) => unq(v).split(";")))
-  );
-  const protDll = new Set(
-    protect.filter((x) => x.startsWith("WINEDLLOVERRIDES=")).flatMap((x) => unq(x.slice(17)).split(";"))
-  );
-  const env = p.env
-    .map(([a, b]): [string, string] => {
-      if (a !== "WINEDLLOVERRIDES" || prot.has(`${a}=${b}`)) return [a, b];
-      const left = unq(b).split(";").filter((x) => x && (protDll.has(x) || !kDll.has(x)));
-      return [a, left.length ? `"${left.join(";")}"` : ""];
-    })
-    .filter(([a, b]) => !(a === "WINEDLLOVERRIDES" && !b));
-  return {
-    env: env.filter(([a, b]) => a === "WINEDLLOVERRIDES" || prot.has(`${a}=${b}`) || !kEnv.has(`${a}=${unq(b)}`)),
-    wrappers: p.wrappers.filter((w) => prot.has(w) || !kWrap.has(w)),
-    args: p.args.filter((a) => prot.has(a) || !kArgs.has(a)),
+/** What goes before %command%: each program, with its options up to "--" if it has any (or to the end: where they finish can't be known) */
+function programs(wrappers: string[]): Unit[] {
+  const out: Unit[] = [];
+  for (const x of wrappers) if (isOpen(out[out.length - 1]) || (out.length && isOption(x))) out[out.length - 1].push(x); else out.push([x]);
+  return out;
+}
+const isOpen = (u?: Unit) => !!u && u.length > 1 && u[u.length - 1] !== "--";
+
+// WINEDLLOVERRIDES goes DLL by DLL: "a,b=n" is a=n and b=n
+const DLL = "WINEDLLOVERRIDES";
+const entries = (v: string) => unq(v).split(";").map((x) => x.trim()).filter(Boolean);
+const halves = (e: string): [string, string] => (e.includes("=") ? [e.slice(0, e.indexOf("=")), e.slice(e.indexOf("="))] : [e, ""]);
+const plain = (n: string) => n.trim().toLowerCase().replace(/\.dll$/, "");
+const names = (e: string) => halves(e)[0].split(",").map(plain);
+const pairs = (e: string) => names(e).map((n) => n + (halves(e)[1].toLowerCase().replace(/\s/g, "") || "="));
+const quoted = (was: string, l: string[]) => { const q = was[0] === "'" ? "'" : '"'; return q + l.join(";") + q; };
+/** That entry, only with the DLLs that nobody has set in `l`; null: they all are */
+function unset(l: string[], e: string): string | null {
+  const set = new Set(l.flatMap(names)), left = halves(e)[0].split(",").filter((n) => !set.has(plain(n)));
+  return left.length ? left.join(",") + halves(e)[1] : null;
+}
+const lastDll = (env: [string, string][]) => env.map(([k]) => k).lastIndexOf(DLL); // (the last one is the one that counts)
+const dllPairs = (l: Parsed[]) => new Set(l.flatMap((x) => x.env.filter(([k]) => k === DLL).flatMap(([, v]) => entries(v).flatMap(pairs))));
+
+/** Removes from `current` whatever we recognize as ours (any known recommendation for this game), but what's in `spare`. Ours is only added when it
+ * isn't there, so what's there more times than we'd put it isn't (only) ours, and stays. */
+export function strip(current: string, known: string[], protect: string[] = [], spare: string[] = []): Parsed {
+  const p = parse(current), k = known.map(parse), s = spare.map(parse), prot = new Set(protect.flatMap((x) => [x, unq(x)]));
+  const left = (l: Unit[], of: (x: Parsed) => Unit[]) => {
+    const ours = (u: Unit) => Math.max(0, ...k.map((x) => count(of(x), u))), keep = s.flatMap(of);
+    return l.filter((u) => u.some((x) => prot.has(x) || prot.has(unq(x))) || has(keep, u) || count(l, u) > ours(u));
   };
+  const protEnv = parse([...protect, CMD].join(" ")).env;
+  const kDll = dllPairs(k), keepDll = new Set([...dllPairs(s), ...dllPairs([{ env: protEnv, wrappers: [], args: [] }])]);
+  const inEnv = (l: [string, string][], [a, b]: [string, string]) => l.some(([x, y]) => x === a && unq(y) === unq(b));
+  const vars = (l: Parsed[]) => l.flatMap((x) => x.env);
+  const last = lastDll(p.env), several = p.env.filter(([a]) => a === DLL).length > 1; // (ours only goes in the last one; taken away, another would count)
+  const env = p.env.flatMap(([a, b], i): [string, string][] => {
+    if (inEnv(protEnv, [a, b])) return [[a, b]];
+    if (a !== DLL) return inEnv(vars(s), [a, b]) || !inEnv(vars(k), [a, b]) || p.env.filter((x) => inEnv([x], [a, b])).length > 1 ? [[a, b]] : [];
+    if (i !== last) return [[a, b]];
+    const l = entries(b), all = l.flatMap(names);
+    const stay = l.filter((e) => pairs(e).some((x) => !kDll.has(x) || keepDll.has(x)) || names(e).some((n) => all.filter((x) => x === n).length > 1));
+    return stay.length === l.length ? [[a, b]] : stay.length || several ? [[a, quoted(b, stay)]] : [];
+  });
+  return { env, wrappers: left(programs(p.wrappers), (x) => programs(x.wrappers)).flat(), args: left(options(p.args), (x) => options(x.args)).flat() };
 }
 
 export interface MergeResult {
   value: string;
   kept: string[]; // foreign options that are kept
-  conflicts: string[]; // our variables that are not set because they already have another value
+  conflicts: string[]; // ours that aren't set because they already have another value, or because there's no telling where they'd go
 }
 
+/** Something only a shell can read (another command, %command% inside a text, a quote that isn't closed): nothing can be added there safely */
+const unreadable = (s: string) => {
+  const t = tokenize(s);
+  return t.some((x) => (x !== CMD && x.includes(CMD)) || /^(\d*[<>].*|&&?|\|\|?|;.*)$/.test(x) || /[^\\];$/.test(x)) || tokenize(s + " x").length === t.length;
+};
+
 export function merge(current: string, ours: string, known: string[], protect: string[] = []): MergeResult {
-  const base = strip(current, known, protect);
-  const kept = [...base.env.map(([k, v]) => `${k}=${v}`), ...base.wrappers, ...base.args];
-  const o = parse(ours);
+  const o = parse(ours), oArgs = options(o.args), oWraps = programs(o.wrappers);
   const conflicts: string[] = [];
+  if (unreadable(current ?? "")) return { value: current, kept: [current], conflicts: contains(current, ours) ? [] : [...o.env.map(([k]) => k), ...oWraps.map(key), ...oArgs.map(key)] };
+  const base = strip(current, known, protect, [ours]); // (what's there already of these stays where it is)
+  const wraps = programs(base.wrappers), args = options(base.args), oDll = dllPairs([o]);
+  const kept = [
+    ...base.env.filter(([k, v]) => (k === DLL ? entries(v).flatMap(pairs).some((x) => !oDll.has(x)) : !o.env.some(([a, b]) => a === k && unq(b) === unq(v)))).map(([k, v]) => `${k}=${v}`),
+    ...wraps.filter((u) => !has(oWraps, u)).map((u) => u.join(" ")), ...args.filter((u) => !has(oArgs, u)).map((u) => u.join(" "))];
   const env = [...base.env];
   for (const [k, v] of o.env) {
-    const i = env.findIndex(([a]) => a === k);
+    const i = env.map(([a]) => a).lastIndexOf(k);
     if (i < 0) env.push([k, v]);
-    else if (k === "WINEDLLOVERRIDES") env[i] = [k, mergeDll(env[i][1], v)];
-    else if (unq(env[i][1]) !== unq(v)) conflicts.push(k);
+    else if (k === DLL) {
+      const l = entries(env[i][1]), add = entries(v).map((e) => unset(l, e)).filter((e): e is string => e !== null);
+      if (add.length) env[i] = [k, quoted(env[i][1], [...l, ...add])];
+      if (!setsDlls(env[i][1], v)) conflicts.push(k);
+    } else if (unq(env[i][1]) !== unq(v)) conflicts.push(k);
   }
-  const wrappers = [...base.wrappers, ...o.wrappers.filter((w) => !base.wrappers.includes(w))];
-  const args = [...base.args, ...o.args.filter((a) => !base.args.includes(a))];
-  return { value: serialize({ env, wrappers, args }), kept, conflicts };
+  const theirWraps = [...wraps], theirArgs = [...args];
+  let front = 0;
+  for (const u of oWraps) {
+    if (hasRun(base.wrappers, u)) continue;
+    const after = !isOpen(theirWraps[theirWraps.length - 1]); // (after a program whose options don't end, ours would be one of them)
+    if (theirWraps.some((x) => key(x) === key(u)) || (!after && isOpen(u))) conflicts.push(key(u));
+    else if (after) wraps.push(u);
+    else wraps.splice(front++, 0, u);
+  }
+  for (const u of oArgs) {
+    if (hasOption(theirArgs, u)) continue;
+    if (!isOption(u[0])) args.splice(args.filter((x) => !isOption(x[0])).length, 0, u); // (before any option: it would be its value)
+    else if (theirArgs.some((x) => key(x) === key(u))) conflicts.push(key(u));
+    else args.push(u);
+  }
+  const value = serialize({ env, wrappers: wraps.flat(), args: args.flat() });
+  return { value: value === serialize(parse(current)) ? current ?? "" : value, kept, conflicts };
 }
+
+const hasRun = (l: string[], u: Unit) => l.some((_, i) => same(l.slice(i, i + u.length), u));
+/** With its value; one that has none is there whatever follows it */
+const hasOption = (l: Unit[], u: Unit) => has(l, u) || (u.length === 1 && isOption(u[0]) && l.some((x) => unq(x[0]) === unq(u[0])));
+/** Every DLL of ours is set there, and only as we want it */
+const setsDlls = (there: string, ours: string) => {
+  const l = entries(there).flatMap(pairs);
+  return entries(ours).flatMap(pairs).every((x) => { const of = l.filter((y) => y.split("=")[0] === x.split("=")[0]); return of.length > 0 && of.every((y) => y === x); });
+};
 
 /** Are all our options already present (even if there are others)? */
 export function contains(current: string, ours: string): boolean {
   if (!ours.trim()) return true;
-  const c = parse(current);
-  const o = parse(ours);
-  const dll = (v: string) => unq(v).split(";").map((x) => x.toLowerCase());
+  const c = parse(current), o = parse(ours), args = options(c.args);
   return (
-    o.env.every(([k, v]) =>
-      c.env.some(([a, b]) =>
-        a === k && (k === "WINEDLLOVERRIDES" ? dll(v).every((x) => dll(b).includes(x)) : unq(b) === unq(v))
-      )
-    ) &&
-    o.wrappers.every((w) => c.wrappers.includes(w)) &&
-    o.args.every((a) => c.args.includes(a))
+    o.env.every(([k, v]) => {
+      const there = c.env.filter(([a]) => a === k).pop(); // (the last one is the one that counts)
+      return !!there && (k === DLL ? setsDlls(there[1], v) : unq(there[1]) === unq(v));
+    }) &&
+    programs(o.wrappers).every((u) => hasRun(c.wrappers, u)) &&
+    options(o.args).every((u) => hasOption(args, u))
   );
 }
 
-/** Remove ours and restore whatever was there before and is missing (without deleting what others added later). */
+/** `now` with what `was` had and is missing, each next to what it was next to. fit: what of it goes back, or null if it was changed since; where: where it can go */
+function putBack<T>(now: T[], was: T[], eq: (a: T, b: T) => boolean, fit: (now: T[], x: T) => T | null, where = (_l: T[], i: number, _x: T) => i): T[] {
+  const out = [...now], used = new Set<number>();
+  const at: (T | null)[] = was.map((x) => { const i = out.findIndex((y, j) => !used.has(j) && eq(y, x)); return i < 0 ? null : (used.add(i), out[i]); });
+  was.forEach((x, i) => {
+    const back = at[i] === null ? fit(out, x) : null;
+    if (back === null) return;
+    const before = at.slice(0, i).reverse().find((y) => y !== null), after = at.slice(i + 1).find((y) => y !== null);
+    const one = (Array.isArray(back) ? [...back] : back) as T; // (known by itself among others that say the same)
+    out.splice(where(out, before != null ? out.lastIndexOf(before) + 1 : after != null ? out.indexOf(after) : 0, one), 0, one);
+    at[i] = one;
+  });
+  return out;
+}
+
+/** Remove ours and restore whatever was there before and is missing, without deleting or changing what others added or changed later. */
 export function restore(current: string, original: string, known: string[], protect: string[] = []): string {
-  const base = strip(current, known, protect);
-  const orig = parse(original);
-  for (const [k, v] of orig.env) if (!base.env.some(([a]) => a === k)) base.env.push([k, v]);
-  for (const w of orig.wrappers) if (!base.wrappers.includes(w)) base.wrappers.push(w);
-  for (const a of orig.args) if (!base.args.includes(a)) base.args.push(a);
-  return serialize(base);
+  if (tokenize(current ?? "").some((x) => x !== CMD && x.includes(CMD))) return current; // (nothing of ours was added there)
+  const base = strip(current, known, protect), was = parse(original), cur = parse(current); // (theirs that's the same as ours goes too, and back where it was)
+  // another value for the same thing that wasn't there: it was changed since, and that's what stays (unless both are there)
+  const unlessChanged = (l: Unit[], here: Unit[]) => (now: Unit[], u: Unit) => (!has(here, u) && now.some((x) => key(x) === key(u) && !has(l, x)) ? null : u);
+  const env = putBack(base.env, was.env, (a, b) => a[0] === b[0] && (a[0] === DLL || unq(a[1]) === unq(b[1])),
+    (now, [k, v]) => ((k === DLL || !cur.env.some(([a, b]) => a === k && unq(b) === unq(v))) && now.some(([a, b]) => a === k && (k === DLL || !was.env.some(([x, y]) => x === a && unq(y) === unq(b)))) ? null : [k, v] as [string, string]));
+  const i = lastDll(env), j = lastDll(was.env);
+  if (i >= 0 && j >= 0) {
+    const old = entries(was.env[j][1]), here = entries(env[i][1]), l = putBack(here, old, (a, b) => a === b, unset);
+    if (l.join(";") !== here.join(";")) env[i] = [DLL, quoted(env[i][1], l)];
+    if (l.join(";") === old.join(";")) env[i] = [DLL, was.env[j][1]];
+  }
+  const wWas = programs(was.wrappers), aWas = options(was.args);
+  const wrappers = putBack(programs(base.wrappers), wWas, same, unlessChanged(wWas, programs(cur.wrappers))).flat();
+  const args = putBack(options(base.args), aWas, same, unlessChanged(aWas, options(cur.args)), (l, n, u) => {
+    const first = l.filter((x) => !isOption(x[0])).length; // (those go before any option)
+    return isOption(u[0]) ? Math.max(n, first) : Math.min(n, first);
+  }).flat();
+  const value = serialize({ env, wrappers, args });
+  return value === serialize(was) ? original : value; // (as it was written)
 }
