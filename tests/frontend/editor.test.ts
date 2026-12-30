@@ -54,10 +54,11 @@ function editor() {
     // React's, as much of it as the editor uses
     useState: (v: any) => { const n = i++; if (!(n in cells)) cells[n] = v; return [cells[n], (x: any) => { x = typeof x === "function" ? x(cells[n]) : x; if (x !== cells[n]) { cells[n] = x; dirty = true; } }]; },
     useRef: (v: any) => { const n = i++; return (cells[n] ??= { current: v }); },
-    useEffect: (f: () => void, on: unknown[]) => { const n = i++; if (!cells[n] || on.some((x, k) => x !== cells[n][k])) { cells[n] = on; effects.push(f); } },
+    useEffect: (f: () => any, on: unknown[]) => { const n = i++; if (!cells[n] || on.some((x, k) => x !== cells[n].on[k])) { const was = cells[n]; const me: any = (cells[n] = { on }); effects.push(() => { was?.off?.(); me.off = f(); }); } },
   };
   const Editor = new Function(...Object.keys(env), `${JS}\nreturn Editor;`)(...Object.values(env));
   const list = (n: any): any[] => (Array.isArray(n) ? n.flatMap(list) : n && typeof n === "object" ? [n, ...list(n.children)] : []);
+  const again = () => list(tree).find((n) => n.type === "button" && (n.children.includes("m3.retry") || n.children.includes("common.retrying")));
   const drop = () => list(tree).find((n) => n.type === "dropdown");
   const value = () => { const d = drop(); return d ? d.props.rgOptions[d.props.selectedOption].label : null; };
   const draw = () => {
@@ -77,9 +78,13 @@ function editor() {
     menu: () => { const d = drop(); return (v: string) => d.props.onChange({ data: d.props.rgOptions.findIndex((o: any) => o.label === v) }) as Promise<void>; },
     /** The button that takes back every change of the priority on screen, as it was drawn */
     reset: () => list(tree).find((n) => n.type === "button").props.onClick as () => Promise<void>,
-    /** What there is instead of the settings: the button to read them again, or that they're being read */
-    instead: () => { const b = list(tree).find((n) => n.type === "button" && n.children.includes("m3.retry")); return b ? "retry" : list(tree).some((n) => n.type === "spinner") ? "reading" : null; },
-    retry: () => list(tree).find((n) => n.type === "button" && n.children.includes("m3.retry")).props.onClick as () => void,
+    /** What there is instead of the settings: that they couldn't be read, with the button to try again or trying already; or that they're being read */
+    instead: () => { const b = again(); return b ? (list(tree).some((n) => n.children?.includes("editor.failed")) ? (b.children.includes("m3.retry") ? "retry" : "retrying") : "a button and no reason") : list(tree).some((n) => n.type === "spinner") ? "reading" : null; },
+    retry: () => again().props.onClick as () => void,
+    /** Where that button is, and what it has: React keeps the same one while neither changes */
+    place: () => [list(tree).indexOf(again()), Object.keys(again().props), again().props.disabled ?? false],
+    /** It leaves the screen: the section is closed, or the game's another owner's (the panel has one for each) */
+    close: () => cells.forEach((x) => x?.off?.()),
     orders: () => asked.filter((a) => a.name !== "get_editor").map((a) => [a.name, a.preset, ...a.args]),
     reads: () => asked.filter((a) => a.name === "get_editor").map((a) => a.preset),
   };
@@ -262,9 +267,10 @@ await test("its settings can't be read: it's said and can be asked for again, an
   for (const n of [1, 2]) { // (it fails again)
     e.at({});
     eq([e.instead(), e.value(), e.reads().length], ["retry", null, n], "said, and not asked for by itself");
+    const was = e.place();
     e.retry()(), e.retry()();
     e.at({});
-    eq([e.instead(), e.reads().length], ["retry", n + 1], "one at a time, and the button stays for the pad's focus");
+    eq([e.instead(), e.reads().length, e.place()], ["retrying", n + 1, was], "one at a time, said on the button, and it's the same one for the pad's focus");
     await e.let(n, n === 1 ? "fail" : "go");
   }
   eq([e.instead(), e.value(), e.toasts], [null, "high", []]);
@@ -318,11 +324,52 @@ await test("a read that fails says nothing of another priority, of a later read 
   await g.let(0, "fail");
   g.opens("B"), g.retry()();
   await g.let(1);
-  eq([g.value(), g.strays], [null, [[3000000001, "A"]]]);
+  eq([g.value(), g.strays, g.instead()], [null, [[3000000001, "A"]], "retry"], "and it isn't left trying for ever");
   g.opens("A"), g.at({ cameBack: 1 });
   eq(g.instead(), "reading");
   await g.let(2);
   eq(g.value(), "high");
+});
+
+await test("a save that fails once you're elsewhere isn't told there: another priority, another game, or back at the first one; and nothing's saved twice", async () => {
+  const to: Record<string, object[]> = { priority: [{ preset: "bateria" }], game: [{ appid: 3000000002 }], "priority and back": [{ preset: "bateria" }, { preset: "calidad" }], "game and back": [{ appid: 3000000002 }, { appid: 3000000001 }] };
+  for (const [what, steps] of Object.entries(to)) for (const way of ["choose", "take back"]) {
+    const e = editor(), back = steps.length === 2, at = `${what}, ${way}`;
+    await e.let(0);
+    const done = way === "choose" ? e.menu()("ultra") : e.reset()();
+    await settle(); // 1: the save
+    for (const s of steps) e.at(s), await e.let(e.asked.length - 1);
+    const n = e.reads().length;
+    await e.let(1, "fail");
+    eq(e.toasts, [], at);
+    eq(e.reads().length, n + (back ? 1 : 0), `${at}: back at it, what's kept is read again`);
+    if (back) await e.let(e.asked.length - 1);
+    await done;
+    eq([e.toasts, e.changes(), e.orders().length, e.instead()], [[], 1, 1, null], `${at}: the panel's told as ever, once`);
+    eq(e.value(), what === "priority" ? "low" : way === "choose" ? "ultra" : "high", at);
+  }
+});
+
+await test("a save that fails with the editor closed, or with another owner's in its place: nothing's told nor read by it, and the panel's data are still loaded again", async () => {
+  if (index.split("<Editor key={info.whose} ").length !== 2) throw new Error("each owner has an editor of its own");
+  for (const how of ["go", "fail"] as const) {
+    const e = editor();
+    await e.let(0);
+    const done = e.menu()("ultra");
+    await settle();
+    const drawn = e.shown.length;
+    e.close();
+    await e.let(1, how);
+    await done;
+    eq([e.toasts, e.reads().length, e.changes(), e.orders().length, e.shown.length], [[], 1, 1, 1, drawn], how);
+  }
+  const f = editor(); // closed as it's read again: its button asks for nothing more
+  await f.let(0, "fail");
+  const old = f.retry();
+  old(), f.at({}), f.close();
+  await f.let(1, "fail");
+  old(), await settle();
+  eq([f.reads().length, f.toasts], [2, []]);
 });
 
 console.log(`\n${passed}/${passed + failed} passed`);

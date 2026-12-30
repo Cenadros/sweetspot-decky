@@ -5,6 +5,7 @@ export const es = {
   "common.cancel": "Cancelar",
   "common.save": "Guardar",
   "common.error": "Error",
+  "common.retrying": "Reintentando…",
 
   // Preset display names
   "preset.bateria": "Batería",
@@ -57,6 +58,7 @@ export const es = {
   "editor.changedByYou": "{n} cambiados por ti",
   "editor.changedByYou.one": "{n} cambiado por ti",
   "editor.empty": "Este perfil no tiene ajustes editables.",
+  "editor.failed": "No he podido leer sus ajustes.",
   "editor.hint": "Cambia lo que quieras: se guarda en «{preset}» y se aplica al pulsar «Optimizar».",
   "editor.reset": "Volver a la recomendación",
 
