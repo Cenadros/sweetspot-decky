@@ -91,8 +91,18 @@ What the panel says of the state by itself, when the backend's evaluation isn't 
 languages, from the backend's answers `tests/test_panel_state.py` keeps in `tests/frontend/fixtures/panel_state.json` (verified, missed, missed
 after other sessions at another target, only applied, waiting for the game to open, something left to change, only measured), and the power limit's row with
 `same_proposal.json`'s (Power Control's, the helper's and the player's limits, the game open or closed). Without the evaluation of what's on screen no game is told there as applied or held, nor
-any limit as there but the player's own; the graphics' table does say what's optimal, as it's compared with the game's own file. Not covered: the tab's mark, the game list's and the library button's own fallback, which still says "Applied · not checked" by the panel's last look, and what Optimize offers while
-an answer's on its way.
+any limit as there but the player's own; the graphics' table does say what's optimal, as it's compared with the game's own file. The game list
+and the library button are `tests/frontend/library.test.ts`'s, with `tests/test_library_state.py`'s answers: without the evaluation, "Not checked".
+
+`tests/frontend/attempts.test.ts` has what can be pressed meanwhile, with the panel's own lines and a clock of its own: while the evaluation is of another
+priority, target or game, Optimize is off and its tab has no mark. Optimize, "Lower to N FPS", the priority and the FPS slider begin nothing for a game that isn't
+on screen any more, for what a shortcut opened before, or once Steam is on another game; what had begun ends, for its own. With no game in Steam (closed, back
+at Home) they work, and what comes is shown for the game that's still drawn.
+
+What's kept there is `tests/frontend/loads.test.ts`'s: it runs the first part of the panel as it's written, over a made-up backend that notes the panel's state, what
+it sees and the mark "new" (`tests/test_look_keeps.py` checks with the real one what each call keeps). At Home only the player's picks are looked at. What was read there is
+read anew once the game's page is open again, and so are the watts that were being read as it went by: also if it's at Home again meanwhile, or another owner's by then. Not covered: a stay
+at Home of less than a second and a half with nothing drawn, that may go unseen; how long Steam gives no game as one opens or closes, and whether its slider stays where it was left when a move isn't taken. Only a console can tell.
 
 ### Block 04: physical validation (pending)
 

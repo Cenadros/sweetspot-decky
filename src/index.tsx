@@ -424,7 +424,9 @@ function Content() {
   const atHome = steamAppId() === null;
   const lookedAt = useRef<typeof panelToSend>(null);
   const readAnew = useRef<boolean | "asked">(false);
+  const homes = useRef(0); // moves while it's at Home: a reading that began before then may be of another moment, though it ends with a route
   useEffect(() => {
+    if (atHome) homes.current++;
     if (!atHome && readAnew.current) {
       if (appid === null || currentAppId() !== appid) return; // you're elsewhere by now
       setPanelToSend(null);
@@ -510,7 +512,7 @@ function Content() {
   // answers, with nothing. If Power Control never answers the newest, there's nothing new till the next load)
   const pdcSeq = useRef(0);
   const reloadPdc = async (id: number) => {
-    const seq = ++pdcSeq.current, fromHome = steamAppId() === null;
+    const seq = ++pdcSeq.current, began = steamAppId() === null ? -1 : homes.current;
     setPdcLoaded(null); // nothing is told to the backend from an old look while a new one is on its way
     const whose = shownWhose.current;
     // everything of the game's says whose view it's for: of another one by now, none of it is shown, and get_game's is asked for again
@@ -526,7 +528,7 @@ function Content() {
     ]);
     if (seq !== pdcSeq.current || currentAppId() !== id || shownWhose.current !== whose) return; // arrived late: read again since, or you are already on another game
     if (stray) return strayed.met(id, whose);
-    readAnew.current = fromHome;
+    readAnew.current = began !== homes.current || steamAppId() === null;
     setPdc(t);
     setPdcLoaded(id);
     setPdcPending(pend ?? null);
@@ -589,6 +591,7 @@ function Content() {
     const t = setInterval(() => {
       const id = steamAppId();
       if (id && id !== appidRef.current) setSwitchTick((x) => x + 1);
+      if (id === null) homes.current++; // (nothing may be drawn there)
     }, 1500);
     return () => clearInterval(t);
   }, []);
@@ -750,9 +753,7 @@ function Content() {
   const doOptimize = () => oneAtATime(appid, async () => {
     if (fpsDraft !== undefined || unloaded) return; // a new FPS target is being saved, or its data are on their way: what's on screen isn't for it yet
     // the evaluation is of another game, priority or target, or this was pressed on a drawing that isn't there any more: its parts aren't this one's
-    // (another game on screen too, or in Steam before the panel notices: `still` lets what had begun for the one before end, but nothing begins for it.
-    // With no game in Steam the panel stays on this one)
-    if (evStale || onScreen.appid !== appid || (currentAppId() ?? appid) !== appid || !still(preset, recFps)()) return;
+    if (evStale || !begins() || !still(preset, recFps)()) return;
     setBusy(true);
     const parts = ev?.state.actions.find((a) => a.id === "optimize")?.parts ??
       ([...(info.can_apply_graphics && nChanged > 0 ? ["graphics"] : []), ...(tdpTodo ? ["power"] : []),
