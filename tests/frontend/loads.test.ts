@@ -522,6 +522,12 @@ await test("at Home with graphics waiting: a pick is asked for with nothing told
     p.gets.slice(2).forEach((g) => g.go({ word: "now", left: 1, gfx_pending: "calidad" })), await p.settled();
     eq([p.orders, p.shown()[1], p.kept[1].panel.state], [[], ["A", "now"], "not_optimized"], `pick: ${pick}, back`);
   }
+  const { p } = await onGame(); // the same change that was held, on its page: it's asked for
+  void p.api().reload(1);
+  p.gets[1].go({ word: "waiting", left: 1, gfx_pending: "calidad" }), await p.settled();
+  p.orders.length = 0;
+  p.api().setPresetIdx(2), await p.draw();
+  eq(p.orders, ["obs 1"], "on its page");
 });
 
 await test("another owner as it's being read anew: its own is what's shown and kept, and nothing of the one before", async () => {
