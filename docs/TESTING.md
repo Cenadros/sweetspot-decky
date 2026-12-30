@@ -13,7 +13,7 @@ Status: ⬜ pending · ✅ OK · ❌ failure (with note) · ➖ not applicable
 | Moonlighter 2 (non-Steam) | researched with AI | ✓ 1 setting | AI-made profile |
 | Diablo IV (Battle.net, non-Steam) | bundled | ✓ 28 settings | Needs your Battle.net login → you play it |
 | Diablo IV (Steam) | bundled | no file | Proton/TDP only |
-| NFS Hot Pursuit R., REPLACED, Spider-Man R., Metro 2033 R. | bundled | no file | Optimize without graphics: Proton + launch options + TDP |
+| NFS Hot Pursuit R., REPLACED, Spider-Man R., Metro 2033 R. | bundled | no file | Optimize without graphics: Proton + TDP. Not launch options: no bundled profile recommends any (see "Launch options") |
 | BALL x PIT (2062430) | none | — | Unknown game: what it shows, learning settings |
 
 ## Automated: clean install
@@ -141,6 +141,41 @@ graphics to start with and frame generation.
 | S4 | Its Battery at 40 FPS | the watts are an estimate and it says from what; whether they hold 40 is what's to be measured |
 | S5 | A game with a lighter priority measured at 60, never optimized in Quality, at 60 FPS | it says it starts from that one's graphics and watts, and Optimize writes them |
 | S6 | A game with frame generation, played with it off, on and in "Auto" | only the first may verify; the other two show their FPS and say why not |
+
+## Launch options
+
+None of the 9 bundled profiles recommends launch options, so none of the games above can try them: only a profile of the player's own can, for now. A6 below
+stays as it was written, and what it can check is Proton.
+
+`tests/frontend/restore.test.ts` covers applying them and "Restore my original options" with doubles: the panel's own lines, a made-up Steam and backend, and in
+part a simulated clock. `tests/test_late_clicks.py` has the backend's copy. What they hold to:
+
+- An option goes with its value, and each DLL of `WINEDLLOVERRIDES` on its own. What the player, or another plugin, has or adds later stays. What only a shell can
+  read, or can't be told apart, isn't touched, and it's said.
+- The copy of the original ones, also when there were none, goes only once Steam has been seen with them, and only that very copy. On an error, no answer,
+  another game, or something left that wasn't the player's, it stays.
+- What Steam says counts only if the game's watcher and the press itself both say it, and what was asked for before has been seen. Until then nothing is
+  written, not even the same again.
+- Once the plugin has been unloaded, a button kept from before does nothing.
+
+Known limits: if Steam never shows what was asked for, or the watcher stops hearing, that game's two buttons change nothing until the plugin is loaded again,
+which also forgets that a change was still to be seen. If
+the copy can't be told apart or something was added since, it stays, and the panel has no way to discard it. If the backend takes over 5 s to keep the copy, there may
+be one though nothing was written.
+
+### Launch options: physical validation (pending)
+
+None of these has been done. They need a profile of one's own that recommends some, and a game whose options may be changed.
+
+| | What | Expected |
+|---|---|---|
+| L1 | A game with no launch options: Apply, then Restore | both are done. **If the panel says they couldn't be read, Steam leaves the field out when there are none**: do this one first |
+| L2 | A game with its own, with quotes and variables: Apply, then Restore | what Steam shows at the end is what there was |
+| L3 | How long Steam takes to show a change, and whether each listener hears its notices in order | well under 5 s, and never an old one after a new one |
+| L4 | Change them by hand in Steam between Apply and Restore | what was put by hand stays, and it's said that they aren't the same as the original ones |
+| L5 | Restart Steam and the console between Apply and Restore | the copy is still there and they're put back |
+| L6 | Load the plugin again with a change still to be confirmed | the buttons work, and nothing is said to be restored that isn't |
+| L7 | The same on the Steam Deck | the same |
 
 ## A. Without opening games (I do these)
 | # | Test | Games | Status |
