@@ -1010,11 +1010,11 @@ function Content() {
   };
 
   const doLaunch = () => onLaunch(async (o, steam) => {
+    if (!(await launchAsked.clear(appid, steam))) return t("toast.launch.unconfirmed");
     if (!(await steam.until(() => true, 5000))) return t("toast.launch.not_now"); // (not said isn't having none: that would be kept as the player's)
-    const plan = () => launchMerge.merge(steam.now() ?? "", recLaunch, knownLaunch, pdcTokens);
-    if (!(await launchAsked.clear(appid, steam, plan().value))) return t("toast.launch.unconfirmed");
-    const now = steam.now(), m = plan();
+    const now = steam.now();
     if (now === null) return t("toast.launch.not_now");
+    const m = launchMerge.merge(now, recLaunch, knownLaunch, pdcTokens);
     const copy = () => O.within(o<launchMerge.Copy | null>("launch_original")(appid), undefined);
     const before = await copy();
     if (before === undefined || (await O.within(o<boolean>("save_launch_original")(appid, now), null)) !== true) return t("common.error");
@@ -1032,7 +1032,7 @@ function Content() {
   const doRestoreLaunch = () => onLaunch(async (o, steam) => {
     const r = await launchMerge.launchBack({
       copy: () => o<launchMerge.Copy | null>("launch_original")(appid), drop: (id) => o<boolean>("drop_launch_original")(appid, id), refused: (e) => e instanceof Refused,
-      steam, known: knownLaunch, protect: pdcTokens, clear: (to) => launchAsked.clear(appid, steam, to),
+      steam, known: knownLaunch, protect: pdcTokens, clear: () => launchAsked.clear(appid, steam),
       put: (to) => { o.perhaps(); return launchAsked.put(appid, to, steam, (x) => SteamClient.Apps.SetAppLaunchOptions(appid, x)); },
     });
     return r === "none" ? null : t(`toast.launch.${r === "done" ? "restored" : r}`);

@@ -296,7 +296,7 @@ export const alike = (a: string, b: string) => serialize(parse(a)) === serialize
  * what was hoped for. Each game has its watcher from the first press on, also with the panel closed, that hears everything in order; and as that
  * one could have been left behind, each press listens anew too, and only what both say is gone by. */
 export function asking() {
-  type Due = { to: string; seen: boolean };
+  type Due = { seen: boolean };
   const games = new Map<number, { watcher: Live; due: Due | null }>();
   let ended = false;
   return {
@@ -311,17 +311,17 @@ export function asking() {
       }
       return both(g.watcher, live(register));
     },
-    /** Whether what `steam` says can be gone by, waiting for a while if it can't. The very same that's due may be asked for again: seeing it is enough. */
-    clear: async (appid: number, steam: Live, to: string | null, ms = 5000): Promise<boolean> => {
+    /** Whether what `steam` says can be gone by, waiting for a while if it can't. Until then nothing's asked for, not even the same again: seeing the first
+     * one would be taken for the second, that may still come over what the player has put since. */
+    clear: async (appid: number, steam: Live, ms = 5000): Promise<boolean> => {
       const due = games.get(appid)?.due;
-      if (!due || due.seen || (to !== null && alike(due.to, to))) return true;
-      return steam.until(() => due.seen, ms);
+      return !due || due.seen || steam.until(() => due.seen, ms);
     },
     /** Asks for it; true: Steam's been seen with it */
     put: async (appid: number, to: string, steam: Live, write: (x: string) => void, ms = 5000): Promise<boolean> => {
       const g = games.get(appid);
       if (ended || !g) return false;
-      const due: Due = (g.due = { to, seen: false });
+      const due: Due = (g.due = { seen: false });
       void g.watcher.until((x) => alike(x, to) && (due.seen = true));
       try {
         write(to);
@@ -345,7 +345,7 @@ export function wanted(now: string, original: string, known: string[], protect: 
 /** copy and drop are orders: they throw if the game isn't that one any more (orders.ts), which goes on up. clear and put: asking()'s, for this game. */
 export async function launchBack(d: {
   copy: () => Promise<Copy | null>; drop: (id: string) => Promise<boolean>; refused: (e: unknown) => boolean;
-  steam: Live; clear: (to: string | null) => Promise<boolean>; put: (to: string) => Promise<boolean>; known: string[]; protect: string[]; ms?: number;
+  steam: Live; clear: () => Promise<boolean>; put: (to: string) => Promise<boolean>; known: string[]; protect: string[]; ms?: number;
 }): Promise<Back> {
   const ms = d.ms ?? 5000;
   const soon = <T,>(p: Promise<T>) => { // (a backend that never answers doesn't hold the game's buttons for ever)
@@ -363,11 +363,11 @@ export async function launchBack(d: {
   };
   const first = await look();
   if (!first) return first === null ? "none" : "not_now";
+  if (!(await d.clear())) return "unconfirmed"; // something asked for before is still to be seen
   if (!(await d.steam.until(() => true, ms))) return "not_now";
-  const plan = () => wanted(d.steam.now() ?? "", first.text, d.known, d.protect);
-  if (!(await d.clear(plan()))) return "unconfirmed"; // something asked for before is still to be seen
-  const now = d.steam.now(), to = plan();
+  const now = d.steam.now();
   if (now === null) return "not_now";
+  const to = wanted(now, first.text, d.known, d.protect);
   if (to === null) return "unclear";
   // Right before writing: still this game's, this copy and these options
   if ((await look())?.id !== first.id || d.steam.now() !== now) return "not_now";

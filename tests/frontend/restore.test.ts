@@ -247,7 +247,7 @@ async function press(o: { now?: string | null; text?: string | null; known?: str
   const tell = (x: any) => { for (const f of [...reads]) f({ strLaunchOptions: x }); };
   const out = await launchMerge.launchBack({
     copy: async () => { n++; o.at?.(n, tell); return o.looks ? o.looks(n) : o.text == null ? null : { text: o.text, id: "1" }; },
-    drop: async (id) => { did.push(`drop ${id}`); return o.drop ? o.drop() : true; }, refused: (e) => e instanceof Refused, clear: (to) => asked.clear(1, steam, to, 15),
+    drop: async (id) => { did.push(`drop ${id}`); return o.drop ? o.drop() : true; }, refused: (e) => e instanceof Refused, clear: () => asked.clear(1, steam, 15),
     put: (to) => { did.push("written"); return asked.put(1, to, steam, (x) => { did.push(x); const y = o.as ? o.as(x) : x; if (y !== undefined) tell(y); }, 15); }, steam, known: o.known ?? ["-w 1080"], protect: o.protect ?? [], ms: 15,
   }).catch((e) => (e instanceof Refused ? "refused" : Promise.reject(e)));
   return [out, ...did];
@@ -410,13 +410,13 @@ await test("shown while it's being put back, or after the panel was closed: gone
   });
 });
 
-await test("Steam never shows it, or shows something else first: never taken for done; the same can be asked for again", async () => {
+await test("Steam never shows it, or shows something else first: never taken for done, nor asked for twice", async () => {
   for (const [l, words] of LANGS) await clocked(async (pass) => {
     const p = await slow(words, pass), un = words["toast.launch.unconfirmed"];
     void p.apply(OTHER), await pass(6000);
     eq([p.toasts.slice(1), p.set.length], [[un], 1], `${l}: another recommendation isn't put over what's not known`);
     void p.apply(OURS), await pass(6000);
-    eq([p.toasts.slice(2), p.set.length, p.set[0] === p.set[1], p.kept.is], [[un], 2, true, "-novid"], `${l}: asked for again`);
+    eq([p.toasts.slice(2), p.set.length, p.kept.is], [[un], 1, "-novid"], `${l}: nor the same again: it's still to be seen`);
     void p.apply(OURS), await pass(1000), p.lag(false), await pass(6000);
     eq([p.toasts.at(-1)!.startsWith(words["toast.launch.applied"]), p.subs()], [true, 1], l);
     // the other way round: put back, not seen, and applied over what was there before
@@ -445,6 +445,18 @@ await test("each one that listens to Steam hears it in its own time: what one ha
     eq([p.toasts.length, p.toasts.includes(words["toast.launch.restored"]), p.kept.is, p.set.length], [2, false, "-novid", 1], `${l}: ${name}`);
     p.lag(false), void p.back(), await pass(6000); // all of them know by now
     eq([p.toasts.at(-1), p.kept.is, p.now(), p.set.length], [words["toast.launch.restored"], null, "-novid", 2], `${l}: ${name}, and then put back`);
+  });
+});
+
+await test("applied again before it's seen, with the player's own put by hand in between: neither written over nor taken for put back", async () => {
+  for (const [l, words] of LANGS) for (const own of ["-novid", "-theirs"]) await clocked(async (pass) => {
+    const p = await slow(words, pass), first = p.set[0], said = (x: string) => (p.hears("watcher", x), p.hears("press", x));
+    p.write(own);
+    void p.apply(OURS), await pass(12000);
+    eq([p.set.length, p.now(), p.toasts.at(-1)], [1, own, words["toast.launch.unconfirmed"]], `${l}: ${own}`);
+    said(first), said(own), p.lag(false); // each thing in its order
+    void p.back(), await pass(12000);
+    eq([p.now(), p.set.length, p.kept.is, p.toasts.at(-1)], own === "-novid" ? [own, 1, null, words["toast.launch.restored"]] : [own, 1, "-novid", words["toast.launch.unclear"]], `${l}: ${own}, as Steam has it by now`);
   });
 });
 
