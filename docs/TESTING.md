@@ -101,8 +101,10 @@ at Home) they work, and what comes is shown for the game that's still drawn.
 
 What's kept there is `tests/frontend/loads.test.ts`'s: it runs the first part of the panel as it's written, over a made-up backend that notes the panel's state, what
 it sees and the mark "new" (`tests/test_look_keeps.py` checks with the real one what each call keeps). At Home only the player's picks are looked at. What was read there is
-read anew once the game's page is open again, and so are the watts that were being read as it went by: also if it's at Home again meanwhile, or another owner's by then. Not covered: a stay
-at Home of less than a second and a half with nothing drawn, that may go unseen; how long Steam gives no game as one opens or closes, and whether its slider stays where it was left when a move isn't taken. Only a console can tell.
+read anew once the game's page is open again, and so are the watts that were being read as it went by: also if it's at Home again meanwhile, or another owner's by then. With the
+menu open, coming back is seen though nothing's drawn as it happens: the panel looks at which game Steam has every second and a half, and asks for that reading once, and
+not again if it fails. With the menu closed it's read as it's opened. What may go unseen is another thing: going to Home and back between two of those looks, with nothing
+drawn there, while the watts were being read. Not covered: how long Steam gives no game as one opens or closes, and whether its slider stays where it was left when a move isn't taken. Only a console can tell.
 
 ### Block 04: physical validation (pending)
 
