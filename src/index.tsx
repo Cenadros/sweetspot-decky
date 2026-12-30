@@ -619,7 +619,7 @@ function Content() {
     if (id !== appid) {
       setInfo(null);
       shownWhose.current = undefined;
-      readAnew.current = false; // (that was the other one's; this one's data are asked for right here)
+      if (readAnew.current) readAnew.current = "asked"; // (this one's data are asked for right here; till they're in, nothing of the other one's goes out)
       forgetGame();
     }
     setUnsteady(null);

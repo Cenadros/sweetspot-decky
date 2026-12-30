@@ -531,6 +531,34 @@ await test("back at the same game with nothing but the poll to tell: it's read a
       eq([p.gets.length, p.seen, p.orders, p.shown()[1]], [n, ...(fails ? [[], [], ["A", "home"]] : [[18], ["panel 1", "obs 1"], ["A", "now"]])], `and no more, ${fails}`);
     }
   }
+  { // another game, and the first one again: each one's own, once, and never what was read at Home. eager: something of the first one changes as it's left
+    for (const eager of [false, true]) {
+      const p = await back();
+      p.kept[2] = { goal: "bateria", isNew: true };
+      p.steam.id = 2, p.o.watts = 12;
+      if (eager) p.api().setEv((e: any) => ({ ...e, obs_epoch: 7 }));
+      await p.poll(), await polls(p);
+      eq([p.gets.slice(2).map((x) => x.id), p.seen], [[2], []], `the second one, ${eager}`);
+      await p.answer(2, "its own"), await polls(p);
+      eq([p.gets.length, p.seen, p.orders], [3, [12], ["panel 2", "obs 2"]], `looked at as ever, ${eager}`);
+      p.steam.id = 1, p.o.watts = 18, await polls(p);
+      eq([p.gets.length, p.gets[3].id], [4, 1], `the first one again, ${eager}`);
+      await p.answer(3, "now"), await polls(p);
+      eq([p.gets.length, p.seen, p.shown().slice(0, 2)], [4, [12, 18], [1, ["A", "now"]]], `${eager}`);
+    }
+  }
+  { // another owner of the same one by then, and the list in between
+    const p = await back();
+    p.kept[1] = { goal: "bateria", isNew: true, whose: "B" };
+    await polls(p), await p.answer(2, "B's"), await polls(p);
+    eq([p.gets.length, p.seen, p.shown().slice(0, 2)], [3, [18], [1, ["B", "B's"]]], "another owner");
+    const q = await back();
+    q.steam.id = null, await q.reopen(), eq(q.shown()[0], null, "the list");
+    q.steam.id = 1, await polls(q);
+    eq([q.gets.length, q.orders], [3, []], "from the list, once");
+    await q.answer(2, "now"), await polls(q);
+    eq([q.gets.length, q.seen, q.shown()[1]], [3, [18], ["A", "now"]]);
+  }
   { // with the menu closed nothing's asked for: it is as it's opened
     const p = await back();
     p.steam.id = null, p.o.visible = false, await p.draw(), p.steam.id = 1;
