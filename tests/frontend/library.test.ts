@@ -324,5 +324,63 @@ await test("the notice as a game opens doesn't wait for its watts till it's anot
   }
 });
 
+/** The list on screen, with what it says, whether it's still being read, and its button to read it again */
+function asked(lang: "es" | "en") {
+  const c = console_(lang), v = c.show(c.made.GameList), d = dict[lang];
+  const button = () => v.nodes((n) => n.type === "DialogButton" && v.textOf(n) === d["m3.retry"]);
+  const says = () => ({ none: v.text().includes(d.noGame), failed: v.text().includes(d["tr.err"]), waits: v.nodes((n) => n.type === "Spinner").length, retry: button().length, rows: v.nodes((n) => n.props.className === "aa-game").length });
+  return { c, v, says, press: () => button()[0].props.onClick() };
+}
+const NO = { none: false, failed: false, waits: 0, retry: 0, rows: 0 }, WAITS = { ...NO, waits: 1 }, FAILED = { ...NO, failed: true, retry: 1 }, NONE = { ...NO, none: true };
+const GAME = { appid: 1, panel: null, gfx_optimized: null, has_goals: true, goal: null, eval: evalOf("optimized", "ok") };
+
+await test("the games can't be read: it's said and can be asked for again, and it isn't told as having none; with none, there's nothing to try again", async () => {
+  for (const lang of LANGS) {
+    const a = asked(lang), b = asked(lang);
+    eq([a.says(), b.says()], [WAITS, WAITS], lang);
+    a.c.lists[0].no(), await a.v.drawn();
+    b.c.lists[0].ok([]), await b.v.drawn();
+    for (const ms of [0, 60000]) {
+      await a.c.pass(ms), await a.v.drawn(), await b.c.pass(ms), await b.v.drawn();
+      eq([a.says(), b.says()], [FAILED, NONE], `${lang}, ${ms} ms later`);
+    }
+    eq([a.c.lists.length, b.c.lists.length], [1, 1], "nor is it asked for by itself");
+  }
+});
+
+await test("asked for again: one at a time, as many times as it fails, and what comes is what's shown", async () => {
+  for (const lang of LANGS) for (const [games, then] of [[[GAME], { ...NO, rows: 1 }], [[], NONE]] as const) {
+    const { c, v, says, press } = asked(lang);
+    c.lists[0].no(), await v.drawn();
+    for (const n of [2, 3]) {
+      press(), press(), await v.drawn(), press();
+      eq([c.lists.length, says()], [n, FAILED], `${lang}: once, and the button stays for the pad's focus`);
+      if (n === 2) c.lists[1].no(), await v.drawn(), eq(says(), FAILED, "it fails again");
+    }
+    const old = v.nodes((n) => n.type === "DialogButton" && v.textOf(n) === dict[lang]["m3.retry"])[0].props.onClick;
+    c.lists[2].ok([...games]), await v.drawn();
+    eq([says(), c.lists.length], [then, 3], lang);
+    if (games.length) eq(v.text().includes("Game 1"), true);
+    v.close(), old(), await settle();
+    eq(c.lists.length, 3, "nothing's asked by a button of a list that's gone");
+  }
+});
+
+await test("the list is closed with an answer on its way, the first one or one asked for again: nothing's changed by it, and opened again it asks for its own", async () => {
+  for (const lang of LANGS) for (const again of [false, true]) for (const how of ["ok", "no"] as const) {
+    const { c, v, says, press } = asked(lang), what = `${lang}, ${again}, ${how}`;
+    if (again) c.lists[0].no(), await v.drawn(), press();
+    const n = c.lists.length, before = says(), drawn = v.drawings.length;
+    v.close();
+    how === "ok" ? c.lists[n - 1].ok([GAME]) : c.lists[n - 1].no();
+    await v.drawn();
+    eq([says(), v.drawings.length, c.lists.length], [before, drawn, n], what);
+    const w = c.show(c.made.GameList);
+    eq(c.lists.length, n + 1, what);
+    c.lists[n].ok([GAME]), await w.drawn();
+    eq(w.text().includes("Game 1"), true, what);
+  }
+});
+
 console.log(`\n${passed}/${passed + failed} passed`);
 if (failed) process.exit(1);

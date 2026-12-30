@@ -2182,8 +2182,19 @@ const listGames = callable<[], ListItem[]>("list_games");
 /** No game chosen: the games SweetSpot knows, with their state (design board "Tus juegos"). */
 function GameList() {
   const [items, setItems] = useState<ListItem[] | null>(null);
+  const [lost, setLost] = useState(false); // they couldn't be read: that isn't having none
+  const asking = useRef(false), here = useRef(true);
+  const load = () => { // (one at a time: what's asked for again waits for its own answer)
+    if (asking.current || !here.current) return;
+    asking.current = true;
+    listGames()
+      .then((r) => { asking.current = false; if (here.current) setItems(r), setLost(false); })
+      .catch(() => { asking.current = false; if (here.current) setLost(true); });
+  };
   useEffect(() => {
-    listGames().then(setItems).catch(() => setItems([]));
+    here.current = true;
+    load();
+    return () => { here.current = false; };
   }, []);
   const installed = (id: number) => {
     try {
@@ -2233,7 +2244,12 @@ function GameList() {
       <div className="aa-head">
         <div className="aa-title">{t("list.title")}</div>
       </div>
-      {items == null ? (
+      {items == null && lost ? (
+        <div className="aa-card aa-pane">
+          <div className="aa-note">{t("tr.err")}</div>
+          <DialogButton className="aa-secondary" onClick={load}>{t("m3.retry")}</DialogButton>
+        </div>
+      ) : items == null ? (
         <Spinner style={{ width: "32px", margin: "auto" }} />
       ) : rows.length === 0 ? (
         <div className="aa-card aa-pane">
