@@ -207,6 +207,9 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - "See the diagnosis", at the end of "Your games": a summary of what SweetSpot can do with your games and what it has
   measured, made of counts and middle values, with no game names, paths nor accounts. It's only shown on your screen: it isn't kept nor sent.
   If a shortcut may open another game by now, its data are left out. At its end, "Copy the diagnosis" puts that very text in the clipboard, in place of what's there: only if you press it.
+- "Restore my original options" only says it's done once Steam has them, and the copy is kept until then. If it can't be told which launch options
+  are yours, or they have just changed, nothing is changed and it says so. Applying the recommended ones is also said to be done only once Steam has them, and
+  while a change can't be confirmed no other is made over it.
 
 ### Novedades
 
@@ -412,6 +415,9 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - «Ver diagnóstico», al final de «Tus juegos»: un resumen de lo que SweetSpot puede hacer con tus juegos y de lo que ha
   medido, hecho de recuentos y valores centrales, sin nombres de juegos, rutas ni cuentas. Solo se muestra en tu pantalla: no se guarda ni se envía.
   Si un acceso directo puede abrir ya otro juego, sus datos se dejan fuera. Al final, «Copiar diagnóstico» pone ese mismo texto en el portapapeles, en lugar de lo que haya: solo si lo pulsas.
+- «Restaurar mis opciones originales» solo dice que lo ha hecho cuando Steam ya las tiene, y hasta entonces conserva la copia. Si no se puede saber qué opciones
+  de arranque son tuyas, o acaban de cambiar, no cambia nada y lo dice. Al aplicar las recomendadas también espera a que Steam las tenga para decirlo y,
+  mientras un cambio no se pueda confirmar, no hace otro encima.
 
 ## [0.1.6] - 2026-12-20
 

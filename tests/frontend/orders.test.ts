@@ -228,7 +228,7 @@ await test("the panel gives no order any other way, and each says the view it's 
   const main = readFileSync(new URL("../../main.py", import.meta.url), "utf8");
   const block = main.slice(main.indexOf("ORDERS = {"), main.indexOf("class _AnothersGame"));
   const names = [...block.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]).filter((x) => !["now", "held", "own"].includes(x));
-  eq([names.length, names.includes("graphics_as_asked")], [37, true]);
+  eq([names.length, names.includes("graphics_as_asked")], [38, true]);
   // what the launch of a game does by itself, with no view: what waited for it, by its own order
   const byItself = new Set(["tdp_pending_done", "panel_left", "panel_intent"]);
   for (const f of readdirSync(dir, { recursive: true }) as string[]) {
@@ -244,10 +244,10 @@ await test("the panel gives no order any other way, and each says the view it's 
     eq(/const o = ordersOn\(order, info\.whose\);/.test(body), true, `${f}: before it's opened`);
   }
   eq([(trial.match(/<PrepareModal appid=\{appid\} whose=\{tr\.whose\}/g) || []).length, (research.match(/<PreviewModal appid=\{appid\} whose=\{whose\}/g) || []).length], [2, 1]);
-  // Steam's own, that the backend doesn't write: asked right before
+  // Steam's own, that the backend doesn't write: asked right before (launchBack asks for the copy again, an order: restore.test.ts)
   for (const m of index.matchAll(/SteamClient\.Apps\.(SpecifyCompatTool|SetAppLaunchOptions)\(/g)) {
     const before = index.slice(Math.max(0, m.index! - 700), m.index!);
-    eq(/if \(!\(await stands\(\)\)\) return;\s*$|"save_launch_original"[^]*=== null\) return;\s*$|if \(orig === null\) return;\s*$/.test(before), true, index.slice(m.index!, m.index! + 60));
+    eq(/if \(!\(await stands\(\)\)\) return;\s*$|"save_launch_original"[^\n]*!== true\) return[^\n]*\n\s*if \(steam\.now\(\) !== now\) \{[^}]*return[^}]*\}\s*if \(!\(await launchAsked\.put\([^\n]*$|copy: \(\) => o<[^]*"launch_original"[^]*put: \(to\) => [^\n]*$/.test(before), true, index.slice(m.index!, m.index! + 60));
   }
   eq(/doFpsCap\(null, o\)[^]{0,120}?if \(o\.refused\(\) !== null\) return sayRefused\(o\);[^]{0,80}?toaster\.toast/.test(index), true, "a restore stopped before its FPS limit says it was");
   eq(/setBattery\(null\)/.test(index.slice(index.indexOf("const forgetGame = "), index.indexOf("const reloadPdc = "))), true, "nor the other one's battery");

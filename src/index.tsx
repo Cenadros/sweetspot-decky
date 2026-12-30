@@ -295,6 +295,7 @@ const onScreen: { appid: number | null; whose?: string; preset: string; fps: num
 const sayRefused = (o: Orders) =>
   void toaster.toast({ title: "SweetSpot", body: refusedText(o.refused() ?? { why: "unknown", kept: [], maybe: true }) });
 const oneAtATime = O.once(); // Optimize, Restore and "Lower to N FPS" of a game, never two at once
+const launchAsked = launchMerge.asking(); // the launch options asked for that Steam hasn't been seen with yet
 
 // ------------------------------------------------------------ Steam (internal)
 
@@ -975,6 +976,29 @@ function Content() {
       return null;
     }
   };
+  /** The game's launch options, one press at a time and with the buttons off; said if it wasn't for the game there is now. Loaded again once it's over. */
+  const onLaunch = async (f: (o: Orders, steam: launchMerge.Live) => Promise<string | null>) => {
+    if (launchAsked.ended() || oneAtATime.busy(appid)) return; // (a button of a plugin that has gone does nothing)
+    const o = ordersOn(order, info.whose);
+    setBusy(true);
+    try {
+      await oneAtATime(appid, async () => {
+        const steam = launchAsked.listen(appid, (said) => SteamClient.Apps.RegisterForAppDetails(appid, said));
+        try {
+          const body = await f(o, steam);
+          if (body) toaster.toast({ title: "SweetSpot", body });
+        } catch (e) {
+          if (o.refused() !== null) sayRefused(o);
+          else toaster.toast({ title: "SweetSpot", body: t("common.error") });
+        } finally {
+          steam.stop();
+        }
+      });
+    } finally {
+      setBusy(false);
+    }
+    await reload(appid);
+  };
 
   const doProton = async () => {
     if (!p?.proton) return;
@@ -985,27 +1009,33 @@ function Content() {
     await reload(appid);
   };
 
-  const doLaunch = async () => {
-    const m = launchMerge.merge(details.launch, recLaunch, knownLaunch, pdcTokens);
-    if ((await press<boolean>(ordersOn(order, info.whose), "save_launch_original", details.launch)) === null) return;
-    SteamClient.Apps.SetAppLaunchOptions(appid, m.value);
-    toaster.toast({
-      title: "SweetSpot",
-      body:
-        t("toast.launch.applied") +
-        (m.kept.length ? ` · ${t("toast.launch.kept", { n: m.kept.length })}` : "") +
-        (m.conflicts.length ? ` · ${t("toast.launch.conflicts", { vars: m.conflicts.join(", ") })}` : ""),
-    });
-    await reload(appid);
-  };
+  const doLaunch = () => onLaunch(async (o, steam) => {
+    if (!(await launchAsked.clear(appid, steam))) return t("toast.launch.unconfirmed");
+    if (!(await steam.until(() => true, 5000))) return t("toast.launch.not_now"); // (not said isn't having none: that would be kept as the player's)
+    const now = steam.now();
+    if (now === null) return t("toast.launch.not_now");
+    const m = launchMerge.merge(now, recLaunch, knownLaunch, pdcTokens);
+    if (launchMerge.alike(m.value, now)) return t(m.unreadable || m.conflicts.length ? "toast.launch.not_added" : "toast.launch.already"); // nothing to keep nor write
+    const copy = () => O.within(o<launchMerge.Copy | null>("launch_original")(appid), undefined);
+    const before = await copy();
+    if (before === undefined || (await O.within(o<boolean>("save_launch_original")(appid, now), null)) !== true) return t("common.error");
+    if (steam.now() !== now) {
+      const mine = before === null ? await copy() : null; // nothing's written: a copy made just now would say later what they no longer had
+      if (mine?.text === now) await O.within(o<boolean>("drop_launch_original")(appid, mine.id), null);
+      return t("toast.launch.not_now");
+    }
+    if (!(await launchAsked.put(appid, m.value, steam, (x) => SteamClient.Apps.SetAppLaunchOptions(appid, x)))) return t("toast.launch.unconfirmed");
+    return t(m.conflicts.length ? "toast.launch.applied_partly" : "toast.launch.applied") + (m.kept.length ? ` · ${t("toast.launch.kept", { n: m.kept.length })}` : "");
+  });
 
-  const doRestoreLaunch = async () => {
-    const orig = await press<string | null>(ordersOn(order, info.whose), "pop_launch_original");
-    if (orig === null) return;
-    SteamClient.Apps.SetAppLaunchOptions(appid, launchMerge.restore(details.launch, orig, knownLaunch, pdcTokens));
-    toaster.toast({ title: "SweetSpot", body: t("toast.launch.restored") });
-    await reload(appid);
-  };
+  const doRestoreLaunch = () => onLaunch(async (o, steam) => {
+    const r = await launchMerge.launchBack({
+      copy: () => o<launchMerge.Copy | null>("launch_original")(appid), drop: (id) => o<boolean>("drop_launch_original")(appid, id), refused: (e) => e instanceof Refused,
+      steam, known: knownLaunch, protect: pdcTokens, clear: () => launchAsked.clear(appid, steam),
+      put: (to) => { o.perhaps(); return launchAsked.put(appid, to, steam, (x) => SteamClient.Apps.SetAppLaunchOptions(appid, x)); },
+    });
+    return r === "none" ? null : t(`toast.launch.${r === "done" ? "restored" : r === "not_now" ? "back_not_now" : r}`);
+  });
 
   const doCapture = () => {
     const o = ordersOn(order, info.whose);
@@ -1760,14 +1790,14 @@ function Content() {
               )}
               {p?.launch_options?.reason && <div className="aa-note aa-pad">{tx(p.launch_options.reason)}</div>}
               {!launchOk && (
-                <DialogButton className="aa-secondary" onClick={doLaunch}>
+                <DialogButton className="aa-secondary" disabled={working} onClick={doLaunch}>
                   {t("game.launch.apply")}
                 </DialogButton>
               )}
             </>
           )}
           {launchSaved && (
-            <DialogButton className="aa-secondary" onClick={doRestoreLaunch}>
+            <DialogButton className="aa-secondary" disabled={working} onClick={doRestoreLaunch}>
               {t("game.launch.restore")}
             </DialogButton>
           )}
@@ -3603,6 +3633,7 @@ export default definePlugin(() => {
   icon: <AllyIcon />,
   onDismount() {
     clearInterval(timer);
+    launchAsked.end();
     removeQamTab();
     routerHook.removePatch("/library/app/:appid", libraryPatch);
     removeEventListener("ally_event", listener);

@@ -2799,6 +2799,16 @@ def _last_turn(wait: float | None = None):
             return
 
 
+def _launch_copy(appid: int) -> dict | None:
+    """The game's launch options from before SweetSpot's first ones, and which copy it is: another that says the same isn't it."""
+    try:
+        with (BACKUP_DIR / str(appid) / "launch_original.txt").open(newline="") as f:
+            st = os.fstat(f.fileno())
+            return {"text": f.read(), "id": f"{st.st_ino}-{st.st_mtime_ns}"}
+    except FileNotFoundError:
+        return None
+
+
 def _write_own(path: Path, text: str):
     """_write_atomic, with a temporary file of this process's own, that's gone if it can't be written. (Its name isn't one of the game's: a change of hands doesn't take it along.)"""
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
@@ -4348,7 +4358,7 @@ def _operated_for(appid: int) -> str | None:
 #   "held"  it waits for other threads: a shortcut's file lock, that a change of hands waits for, is held all along
 #   "own"   it takes that lock itself, or goes on by itself afterwards, and looks at whose it is by its own
 ORDERS = {**dict.fromkeys(("view_stands", "set_game_goal", "set_fps_target", "set_fps_cap", "set_override", "clear_overrides", "clear_capture", "set_tdp_pending", "asked_stands", "tdp_pending_done", "panel_intent", "panel_left",
-                           "record_apply", "dismiss_live", "save_launch_original", "pop_launch_original", "learn_cancel", "presets_cancel"), "now"),
+                           "record_apply", "dismiss_live", "save_launch_original", "launch_original", "drop_launch_original", "learn_cancel", "presets_cancel"), "now"),
           **dict.fromkeys(("capture_preset", "learn_start", "learn_finish", "set_native_tdp", "discard_research", "trial_prepare", "trial_set_limit", "trial_cancel", "trial_retry", "trial_keep"), "held"),
           **dict.fromkeys(("apply_graphics", "graphics_as_asked", "restore_last", "restore_backup", "queue_graphics", "forget_detection", "learn_presets", "research_game", "cancel_research"), "own")}
 
@@ -9454,17 +9464,19 @@ class Plugin:
         f = BACKUP_DIR / str(appid) / "launch_original.txt"
         if not f.exists():
             f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_text(original)
+            _write_own(f, original)  # (cut short, it'd say that there were none)
         return True
 
-    async def pop_launch_original(self, appid: int):
-        """Return and delete the saved original launch options."""
-        f = BACKUP_DIR / str(appid) / "launch_original.txt"
-        if not f.exists():
-            return None
-        text = f.read_text()
-        f.unlink()
-        return text
+    async def launch_original(self, appid: int) -> dict | None:
+        """The saved original launch options, that stay: {"text", "id": which copy it is}, or None if there's none."""
+        return _launch_copy(appid)
+
+    async def drop_launch_original(self, appid: int, which: str) -> bool:
+        """They're back in Steam: that copy goes, and no other that has taken its place. True: it's gone by this."""
+        if (_launch_copy(appid) or {}).get("id") != which:
+            return False
+        (BACKUP_DIR / str(appid) / "launch_original.txt").unlink()
+        return True
 
     async def has_launch_original(self, appid: int) -> bool:
         return (BACKUP_DIR / str(appid) / "launch_original.txt").exists()
