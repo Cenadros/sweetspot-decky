@@ -1928,26 +1928,54 @@ function Editor({ appid, whose, onStray, cameBack, preset, onChange }: {
   const here = view.current;
   const [got, setGot] = useState<{ of: typeof here; rows: EditorRow[] } | null>(null);
   const rows = got?.of === here ? got.rows : null;
+  const [lost, setLost] = useState<{ of: typeof here; again: boolean } | null>(null); // they couldn't be read: it's said, instead of waiting for ever or showing what may not be there any more
   const reads = useRef(0); // only the newest read counts, whichever answers last
+  const again = useRef<number | null>(null); // the read the player asked for that's still to answer
+  const alive = useRef(true); // it's still on screen
   const load = () => {
     const of = view.current, n = ++reads.current;
-    return readsOf(look, whose)<EditorRow[]>("get_editor")(of.appid, of.preset).then((r) => { if (n === reads.current) setGot({ of, rows: r }); }).catch((e) => {
-      if (!(e instanceof Another)) throw e;
-      if (n === reads.current) onStray(of.appid, whose); // (another game's by now: the data are loaded again, and these rows with them if it's this one after all)
+    return readsOf(look, whose)<EditorRow[]>("get_editor")(of.appid, of.preset).then((r) => { if (n === reads.current) setGot({ of, rows: r }), setLost(null); }).catch((e) => {
+      if (n !== reads.current) return;
+      setLost((x) => x && { ...x, again: false });
+      if (e instanceof Another) return onStray(of.appid, whose); // (another game's by now: the data are loaded again, and these rows with them if it's this one after all)
+      setGot(null);
+      setLost({ of, again: false });
     });
   };
   const edit = async (name: string, ...args: unknown[]) => {
-    if (view.current !== here) return; // a menu left open from before: what it was opened on isn't on screen
+    if (!alive.current || view.current !== here) return; // a menu left open from before: what it was opened on isn't on screen
     const o = ordersOn(order, whose);
-    await o(name)(appid, preset, ...args).catch((e) => { if (!(e instanceof Refused)) throw e; });
+    await o(name)(appid, preset, ...args).catch((e) => {
+      // (it may have been kept or not: what there is is read again. Said only where it was pressed: anywhere else, also once you're back, it'd seem another's)
+      if (!(e instanceof Refused) && alive.current && view.current === here) toaster.toast({ title: "SweetSpot", body: t("common.error") });
+    });
     if (o.refused() !== null) sayRefused(o); // these rows are another game's: onChange loads it
-    else if (view.current.appid === appid && view.current.preset === preset) await load(); // (not of the priority there is now, if it's another)
+    else if (alive.current && view.current.appid === appid && view.current.preset === preset) await load(); // (not of the priority there is now, if it's another)
     onChange();
   };
   useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
+  useEffect(() => {
     setGot(null);
+    setLost(null);
     load();
   }, [here, cameBack]);
+  const retry = () => { // (the button stays till they come, so that the pad's focus has where to be; pressed again meanwhile, it asks for nothing more)
+    if (!alive.current || view.current !== here || again.current === reads.current) return;
+    setLost({ of: here, again: true });
+    const mine = load();
+    const n = (again.current = reads.current);
+    void mine.finally(() => { if (again.current === n) again.current = null; });
+  };
+  if (!rows && lost?.of === here)
+    return (
+      <>
+        <div className="aa-note aa-pad">{t("editor.failed")}</div>
+        <DialogButton className="aa-secondary" onClick={retry}>{t(lost.again ? "common.retrying" : "m3.retry")}</DialogButton>
+      </>
+    );
   if (!rows) return <Spinner style={{ width: "24px", margin: "8px auto" }} />;
   if (!rows.length) return <div className="aa-note">{t("editor.empty")}</div>;
   const anyChanged = rows.some((r) => r.changed);
@@ -2182,8 +2210,20 @@ const listGames = callable<[], ListItem[]>("list_games");
 /** No game chosen: the games SweetSpot knows, with their state (design board "Tus juegos"). */
 function GameList() {
   const [items, setItems] = useState<ListItem[] | null>(null);
+  const [lost, setLost] = useState<false | "said" | "again">(false); // they couldn't be read: that isn't having none. again: being read once more
+  const asking = useRef(false), here = useRef(true);
+  const load = () => { // (one at a time: what's asked for again waits for its own answer)
+    if (asking.current || !here.current) return;
+    asking.current = true;
+    setLost((x) => x && "again");
+    listGames()
+      .then((r) => { asking.current = false; if (here.current) setItems(r), setLost(false); })
+      .catch(() => { asking.current = false; if (here.current) setLost("said"); });
+  };
   useEffect(() => {
-    listGames().then(setItems).catch(() => setItems([]));
+    here.current = true;
+    load();
+    return () => { here.current = false; };
   }, []);
   const installed = (id: number) => {
     try {
@@ -2233,7 +2273,13 @@ function GameList() {
       <div className="aa-head">
         <div className="aa-title">{t("list.title")}</div>
       </div>
-      {items == null ? (
+      {items == null && lost ? (
+        <div className="aa-card aa-pane">
+          <div className="aa-note">{t("list.failed")}</div>
+          {/* (the same button all along, and never disabled: the pad's focus is on it) */}
+          <DialogButton className="aa-secondary" onClick={load}>{t(lost === "again" ? "common.retrying" : "m3.retry")}</DialogButton>
+        </div>
+      ) : items == null ? (
         <Spinner style={{ width: "32px", margin: "auto" }} />
       ) : rows.length === 0 ? (
         <div className="aa-card aa-pane">

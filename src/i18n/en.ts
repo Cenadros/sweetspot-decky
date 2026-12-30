@@ -7,6 +7,7 @@ export const en: Record<keyof typeof es, string> = {
   "common.cancel": "Cancel",
   "common.save": "Save",
   "common.error": "Error",
+  "common.retrying": "Retrying…",
 
   // Preset display names
   "preset.bateria": "Battery",
@@ -59,6 +60,7 @@ export const en: Record<keyof typeof es, string> = {
   "editor.changedByYou": "{n} changed by you",
   "editor.changedByYou.one": "{n} changed by you",
   "editor.empty": "This profile has no editable settings.",
+  "editor.failed": "I couldn't read its settings.",
   "editor.hint": "Change whatever you like: it's saved in “{preset}” and applied when you press “Optimize”.",
   "editor.reset": "Back to the recommendation",
 
@@ -386,6 +388,7 @@ export const en: Record<keyof typeof es, string> = {
   "v8.toast.optimized": "{game}: optimized for {goal}.",
   "v8.toast.queued": "{game}: power and FPS set. Graphics as soon as you close the game.",
   "list.title": "Your games",
+  "list.failed": "I couldn't read the list of your games.",
   "list.optimized": "optimized",
   "list.notOptimized": "to optimize",
   "list.learningN": "learning",
