@@ -16,6 +16,22 @@ Status: ⬜ pending · ✅ OK · ❌ failure (with note) · ➖ not applicable
 | NFS Hot Pursuit R., REPLACED, Spider-Man R., Metro 2033 R. | bundled | no file | Optimize without graphics: Proton + TDP. Not launch options: no bundled profile recommends any (see "Launch options") |
 | BALL x PIT (2062430) | none | — | Unknown game: what it shows, learning settings |
 
+## Automated: every backend test
+
+`python3 scripts/run_tests.py`, from the repository's folder, runs every `tests/test_*.py` once, each in its own process and with its own temporary
+folder. It's what "Check" runs on each pull request and on `main`, with Python 3.11 and with 3.14. A new file needs nothing: the
+list is what `tests/test_*.py` gives. One file alone is still `python3 tests/test_x.py`.
+
+- Order: first the eight that check how long something takes, one by one with nothing beside them (`ALONE` in the script); then the rest, two at a
+  time (`--jobs N`). A new test that measures real time goes in `ALONE`. With `SWEETSPOT_FIXTURES` set, all go one by one.
+- Failures: a file that fails doesn't stop the others. What each one said is shown whole when it ends, and all that failed are named again at the
+  end, with how they ended. The exit code is 0 only if every file ran once and ended with 0. It's 1 if any failed or was killed, if there
+  are no files, if one of `ALONE` isn't there (nothing runs then) or if a file appeared meanwhile.
+- Stopped with SIGINT or SIGTERM, it begins nothing else, ends what it had started, shows what that had said and ends with 1.
+
+`python3 tests/test_run_tests.py` checks all this with made-up files. The beta and release workflows still run the files one by one and stop at the
+first that fails.
+
 ## Automated: clean install
 
 `python3 tests/test_clean_install.py` runs SweetSpot's backend against fictional games on a simulated ROG Ally X and
