@@ -266,27 +266,48 @@ await test("WINEDLLOVERRIDES, DLL by DLL: the player's come back though they're 
   eq(trip("WINEDLLOVERRIDES='a=n' %command%", DLLS("made=n")), ["WINEDLLOVERRIDES='a=n;made=n' %command%", [], "WINEDLLOVERRIDES='a=n' %command%"], "its quotes");
 });
 
+await test("what another plugin says is its own stays, in whatever order it says it, and SweetSpot's goes though a word of it is the same", () => {
+  const back = (now: string, ours: string, protect: string[]) => launchMerge.restore(now, "", [ours], protect);
+  eq(back("UP=1 MADE=1 upwrap %command%", "MADE=1 %command%", ["UP=1", "upwrap", "MADE=1"]), "UP=1 MADE=1 upwrap %command%", "a variable after a program");
+  eq(back('OPT="a b" MADE=1 %command%', 'OPT="a b" MADE=1 %command%', ["-x", "OPT=a b"]), 'OPT="a b" %command%', "with spaces");
+  eq(back(DLLS("dxgi=n,b;made=n"), DLLS("dxgi=n,b;made=n"), ["upwrap", "WINEDLLOVERRIDES=dxgi=n,b"]), DLLS("dxgi=n,b"), "a DLL");
+  eq(back("%command% -late 5 -w 1080", "-late 5 -w 1080", ["-late 5"]), "%command% -late 5", "an option and its value in one");
+  eq(back("gs -w 1 -- pw -f -- %command%", "gs -w 1 -- %command%", ["pw", "-f", "--"]), "pw -f -- %command%");
+  eq(back("%command% -w 1080 -late 1080", "-w 1080", ["-late", "1080"]), "%command% -late 1080");
+});
+
 await test("where it can't be told what's what, nothing's touched and it's said that ours isn't set", () => {
-  for (const x of ['sh -c "a %command%"', "%command% -a; b", "a | b %command%", "%command% -a && b", '%command% -name "a']) eq(trip(x, "-w 1080"), [x, ["-w"], x], x);
+  for (const x of ['sh -c "a %command%"', "%command% -a; b", "a | b %command%", "%command% -a && b", "X=$(cat f) %command%", "A=a\\ b %command%", '%command% -name "a']) eq(trip(x, "-w 1080"), [x, ["-w"], x], x);
   eq(trip("+set a 1", "+set b 2"), ["+set a 1", ["+set"], "+set a 1"], "it may be the same option twice, or two");
+  eq(trip("/h 1080 /w 720", "/w 1080"), ["/h 1080 /w 720", ["/w 1080"], "/h 1080 /w 720"], "which value goes with which isn't known");
+  eq([launchMerge.contains("/h 1080 /w 720", "/w 1080"), launchMerge.contains("-w 1080 map", "-w 1080")], [false, true]);
+  for (const [x, ours, says] of [["wa 60 %command%", "wa 30 %command%", "wa"], ["env A=1 wb %command%", "env B=1 %command%", "env"]]) eq(trip(x, ours), [x, [says], x], "a program with what's given to it");
   eq(trip("ga -w 1 %command%", "gb %command%"), ["gb ga -w 1 %command%", [], "ga -w 1 %command%"], "its options have no end: ours doesn't go among them");
+});
+
+await test("one of ours that's in both priorities doesn't stop the other one that's repeated", () => {
+  const one = "%command% +set a 1 +set b 2", two = "%command% +set a 2 +set b 2", m = launchMerge.merge(one, two, [one, two]);
+  eq([launchMerge.contains(m.value, two), launchMerge.contains(m.value, "+set a 1"), m.conflicts, launchMerge.restore(m.value, "-x", [one, two])], [true, false, [], "-x"]);
 });
 
 await test("any options, and any two of ours one after the other: put back they're the player's, in their order; nothing of anybody else's goes, and doing it twice is the same", () => {
   let seed = 7;
   const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff, (seed >> 8) % n), pick = <T,>(a: T[]) => a[rnd(a.length)];
+  const whole = (x: string) => (x.includes("%command%") ? x : `%command% ${x}`);
   const some = (n: number, f: () => string) => Array.from({ length: rnd(n) }, f);
   const line = (dlls: number) => [...some(3, () => pick(["A=1", "A=2", 'B="q r"'])), ...some(dlls, () => `WINEDLLOVERRIDES="${pick(["d=n", "d=n;e=b", "d,f=n", "e=b"])}"`), ...some(3, () => pick(["wa", "wb", "gs -w 1 --", "gs -w 2 --"])),
     "%command%", ...some(2, () => "map"), ...some(4, () => pick(["-w", "-h", "-novid", "+s"]) + pick(["", " 1", " 1080", " -1", ' "a b"']))].join(" ");
   for (let i = 0; i < 6000; i++) {
     const theirs = line(3), one = line(2), two = line(2), known = [one, two], at = `${theirs} | ${one} | ${two}`;
     const a = launchMerge.merge(theirs, one, known), b = launchMerge.merge(a.value, two, known);
-    eq([launchMerge.merge(a.value, one, known).value, !a.conflicts.length], [a.value, launchMerge.contains(a.value, one)], at);
+    for (const [m, ours] of [[a, one], [b, two]] as const) eq([launchMerge.merge(m.value, ours, known).value, !m.conflicts.length], [m.value, launchMerge.contains(m.value, ours)], at);
+    const its = ["LATE=1", "A=1", "pw", "-late", "1080"].sort(() => rnd(3) - 1), held = launchMerge.restore(`LATE=1 A=1 ${whole(b.value).replace("%command%", "pw %command%")} -late 1080`, theirs, known, its);
+    eq(launchMerge.contains(held, "LATE=1 pw %command% -late 1080") && / A=1 /.test(held), true, `${at} | ${its} | ${held}`);
     for (const x of [a.value, b.value]) {
       const back = launchMerge.restore(x, theirs, known);
       eq([means(back), launchMerge.restore(back, theirs, known)], [means(theirs), back], at);
       eq(means(launchMerge.restore(`${x} -late 1080`, theirs, known)), means(`${theirs} -late 1080`), at);
-      eq(launchMerge.contains(launchMerge.restore(`LATE=1 ${x} -w 2`, theirs, known), "LATE=1 %command% -w 2"), true, at);
+      eq(launchMerge.contains(launchMerge.restore(`LATE=1 ${whole(x)} -w 2`, theirs, known), "LATE=1 %command% -w 2"), true, at);
     }
   }
 });
