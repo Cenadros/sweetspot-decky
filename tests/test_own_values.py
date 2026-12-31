@@ -1,5 +1,5 @@
 """The graphics values the player set themselves, when their file can't be read or is damaged: that isn't having set none. Optimize writes nothing in their place, what's queued
-waits, and setting another one loses none. Made-up games in a folder of the run's own.  Usage: python3 tests/test_own_values.py"""
+waits, setting another one loses none, the editor shows no others, and nothing's learned from a session closed like that. Made-up games in a folder of the run's own.  Usage: python3 tests/test_own_values.py"""
 import contextlib
 import json
 import os
@@ -8,7 +8,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_session_ids import GOAL, R, S, eq, file_of, game, m, run  # noqa: E402
+import watch_bench as W  # noqa: E402
+from test_origin_real import SHORT, SPARE, entries, go  # noqa: E402
+from test_session_ids import GOAL, R, S, eq, file_of, game, m, rows as kept_rows, run  # noqa: E402
 
 TESTS = []
 
@@ -250,6 +252,16 @@ def what_they_captured_too():
         eq([x.read_bytes() for x in m.CAPTURES_DIR.glob(f"{a}.json.damaged-*")], [raw[:-6]], name)
 
 
+def called() -> tuple:
+    """How the plugin got to look at it: ((function, line), ...)"""
+    out, f = [], sys._getframe(2)
+    while f:
+        if f.f_code.co_filename.endswith("main.py"):
+            out.append((f.f_code.co_name, f.f_lineno))
+        f = f.f_back
+    return tuple(out)
+
+
 @contextlib.contextmanager
 def fails_in(path, *who, after=0, upto=None):
     """That file can't be read by those functions alone, as they're about to use it: whoever else reads it is told what it says. after: how many times it can before; upto: and the last one it can't. → what was asked"""
@@ -257,7 +269,7 @@ def fails_in(path, *who, after=0, upto=None):
 
     def read(self, *x, **k):
         if self == path and sys._getframe(1).f_code.co_name in who:
-            times.append(1)
+            times.append(called())
             if after < len(times) <= (upto or len(times)):
                 raise OSError(5, "made up")
         return real(self, *x, **k)
@@ -385,6 +397,106 @@ def the_editor_shows_none_it_cant_tell():
             eq(rows(), was, name)
     a = game()
     eq({r["key"]: r["changed"] for r in run(m.Plugin().get_editor(a, GOAL))}[S], False, "with none of theirs, as ever")
+
+
+@contextlib.contextmanager
+def closing(path, who, after, upto=None):
+    """It can't be read by those as a game's being closed, and only then. → what was asked"""
+    real, times = m.Plugin._on_exit, []
+
+    async def close(self, a):
+        with fails_in(path, who, after=after, upto=upto) as asked:
+            try:
+                return await real(self, a)
+            finally:
+                times.extend(asked)
+    m.Plugin._on_exit = close
+    try:
+        yield times
+    finally:
+        m.Plugin._on_exit = real
+
+
+def learned(a) -> dict:
+    """All that's kept of what was learned of it, but when"""
+    return {way: {k: v for k, v in e.items() if k != "at"} for way, e in entries(a).items()}
+
+
+def with_theirs(which) -> tuple:
+    """A game to be learned from that has something of the player's. → (id, the file it's in, who reads it)"""
+    a, p = W.game(), m.Plugin()
+    if which == "set":
+        run(p.set_override(a, GOAL, S, "3"))
+        return a, kept(a), "_load_overrides"
+    eq(run(p.capture_preset(a, "calidad"))["ok"], True)  # (another priority's: this one's goes on being learned)
+    return a, captured(a), "_load_captures"
+
+
+def a_close_unread(which, before, last, sure=False):
+    """That last session is closed without being able to read them, in any of its looks or in just one, for each way to it: it's kept with what it measured, and nothing's learned nor confirmed by it unless all that
+    it's learned by was read. The next one, read, learns what that one would have."""
+    def ready():
+        a, path, who = with_theirs(which)
+        go(a, *before)
+        return a, path, who
+
+    a, path, who = ready()
+    was = learned(a)
+    with closing(path, who, 10 ** 6) as times:
+        go(a, last)
+    would, first = learned(a), {}
+    for n, how in enumerate(times):
+        first.setdefault(how, n)
+    assert first and would != was, (which, "it's a session to learn from")
+
+    def decides(how):  # (what's looked at for anything else says nothing of what's learned. What _learn_from asks for on another thread starts there)
+        return {"_learn_context", "_close_session", "_reconsider", "_learn_from"} & {f for f, _ in how} or how[-1][0] in ("_optimal_table", "_load_profile", "_gfx_now", "_read_values")
+    assert any(decides(how) for how in first) and not all(decides(how) for how in first), which
+    for how, after, upto in [("all", 0, None), *((how, n, n + 1) for how, n in first.items())]:
+        a, path, who = ready()
+        was, raw, had = learned(a), path.read_bytes(), len(kept_rows(a))
+        with closing(path, who, after, upto):
+            go(a, last)
+        got, row = learned(a), kept_rows(a)[-1]
+        eq([len(kept_rows(a)), row["fps"], row["min"], path.read_bytes()], [had + 1, round(m._game_fps(a, GOAL) * last[0]), 12, raw], (which, how, "it's kept"))
+        if how == "all" or decides(how):
+            eq(got, was, (which, how))
+            go(a, last)
+            got = learned(a)  # (the next one)
+        eq(got, would, (which, how))
+
+
+@test
+def a_close_that_cant_read_them_doesnt_vote():
+    for which in ("set", "capture"):
+        a_close_unread(which, [SHORT], SHORT)
+
+
+@test
+def nor_does_it_confirm_whats_on_offer():
+    for which in ("set", "capture"):
+        a_close_unread(which, [SHORT, SHORT, "optimize"], SHORT)
+
+
+@test
+def nor_does_it_take_back_an_offer():
+    for which in ("set", "capture"):
+        a_close_unread(which, [SPARE, SPARE], SHORT)
+
+
+@test
+def what_they_captured_isnt_learned_from():
+    """This very priority's captured, and what's in the file is what would be recommended without it: a close that can't read it doesn't take it for played as recommended."""
+    a, p = W.game(), m.Plugin()
+    f = file_of(a)
+    was = f.read_text()
+    f.write_text(re.sub(r"ShadowQuality=\w+", "ShadowQuality=0", was))
+    eq(run(p.capture_preset(a, GOAL))["ok"], True)
+    f.write_text(was)
+    with closing(captured(a), "_load_captures", 0) as times:
+        go(a, SHORT, SHORT)
+    assert times
+    eq([learned(a), len(kept_rows(a)), [r.get("opt") for r in kept_rows(a)]], [{}, 2, [None, None]])
 
 
 if __name__ == "__main__":
