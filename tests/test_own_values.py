@@ -1,0 +1,241 @@
+"""The graphics values the player set themselves, when their file can't be read or is damaged: that isn't having set none. Optimize writes nothing in their place, what's queued
+waits, and setting another one loses none. Made-up games in a folder of the run's own.  Usage: python3 tests/test_own_values.py"""
+import contextlib
+import json
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_session_ids import GOAL, R, S, eq, file_of, game, m, run  # noqa: E402
+
+TESTS = []
+
+
+def test(fn):
+    TESTS.append(fn)
+    return fn
+
+
+def kept(a) -> Path:
+    return m.OVERRIDES_DIR / f"{a}.json"
+
+
+def captured(a) -> Path:
+    return m.CAPTURES_DIR / f"{a}.json"
+
+
+def with_captures() -> tuple:
+    """A game whose settings the player captured as they had them, for each of two priorities, and has others in its file since. → (id, what's kept)"""
+    a = game()
+    f = file_of(a)
+    was = f.read_text()
+    f.write_text(re.sub(r"ShadowQuality=\w+", "ShadowQuality=0", was))
+    for goal in (GOAL, "calidad"):
+        eq(run(m.Plugin().capture_preset(a, goal))["ok"], True)
+    f.write_text(was)
+    return a, json.loads(captured(a).read_text())
+
+
+def theirs() -> tuple:
+    """A game with a value of the player's in each of two priorities. → (id, what they set)"""
+    a, p = game(), m.Plugin()
+    run(p.set_override(a, GOAL, S, "0"))
+    run(p.set_override(a, "calidad", R, "1"))
+    return a, {GOAL: {S: "0"}, "calidad": {R: "1"}}
+
+
+@contextlib.contextmanager
+def unread(a, e=None, path=None):
+    path = path or kept(a)
+    real = Path.read_text
+
+    def read(self, *x, **k):
+        if self == path:
+            raise e or OSError(5, "made up")
+        return real(self, *x, **k)
+    Path.read_text = read
+    raw, Path.read_bytes = Path.read_bytes, lambda self: read(self).encode() if self == path else raw(self)
+    try:
+        yield
+    finally:
+        Path.read_text, Path.read_bytes = real, raw
+
+
+@contextlib.contextmanager
+def damaged(a, text, path=None):
+    path = path or kept(a)
+    was = path.read_text()
+    path.write_text(text)
+    try:
+        yield
+    finally:
+        path.write_text(was)
+
+
+def ways(a) -> dict:
+    return {"unread": lambda: unread(a), "cut short": lambda: damaged(a, kept(a).read_text()[:-6]), "empty": lambda: damaged(a, ""), "another shape": lambda: damaged(a, "[]")}
+
+
+@test
+def optimize_writes_nothing_in_their_place():
+    """Seen with it unread too, so that what's asked for is just what'd be written. Then it's back, and theirs is what's written."""
+    for name in ways(0):
+        a, _ = theirs()
+        before, p = file_of(a).read_text(), m.Plugin()
+        with ways(a)[name]():
+            saw = m._proposal(m._load_profile(a), GOAL)
+            r = run(p.apply_graphics(a, GOAL, saw, m._accepted_for(a)))
+            eq([r["ok"], r["code"], file_of(a).read_text() == before, m._stamps(a)], [False, "context_unknown", True, []], name)
+            eq([run(p.queue_graphics(a, GOAL, saw, m._accepted_for(a))), (m._get_last(a) or {}).get("gfx_pending")], [False, None], name)
+        eq([run(p.apply_graphics(a, GOAL))["ok"], "ShadowQuality=0" in file_of(a).read_text()], [True, True], name)
+
+
+@test
+def whats_queued_waits():
+    a, _ = theirs()
+    before, p = file_of(a).read_text(), m.Plugin()
+    assert run(p.queue_graphics(a, GOAL, m._proposal(m._load_profile(a), GOAL), m._accepted_for(a))) is True
+    with unread(a), no_wait():
+        run(p._apply_queued(a, GOAL))
+    eq([file_of(a).read_text() == before, m._get_last(a)["gfx_pending"]], [True, GOAL])
+    run(p._apply_queued(a, GOAL))
+    eq(["ShadowQuality=0" in file_of(a).read_text(), m._get_last(a).get("gfx_pending")], [True, None])
+
+
+@contextlib.contextmanager
+def no_wait():
+    was, m.CONTEXT_WAIT = m.CONTEXT_WAIT, 0
+    try:
+        yield
+    finally:
+        m.CONTEXT_WAIT = was
+
+
+CHANGES = {"set": (lambda p, a: p.set_override(a, GOAL, R, "1"), {GOAL: {R: "1"}}), "clear": (lambda p, a: p.clear_overrides(a, GOAL), {})}
+
+
+def refused(a, change):
+    try:
+        run(change(m.Plugin(), a))
+    except OSError:
+        return
+    raise AssertionError("it was said to be done")
+
+
+def there(a) -> dict:
+    """All that's kept of the game's own values, byte by byte."""
+    return {x.name: x.read_bytes() for x in m.OVERRIDES_DIR.iterdir() if x.name.startswith((f"{a}.", f".{a}."))}
+
+
+@test
+def another_value_loses_none():
+    """It can't be read for a moment: nothing's written, nor set aside. The next time it's done, and the other priority's stays."""
+    for name, (change, _) in CHANGES.items():
+        for e in (PermissionError(13, "made up"), OSError(5, "made up")):
+            a, had = theirs()
+            was = there(a)
+            with unread(a, e):
+                refused(a, change)
+            eq(there(a), was, (name, e))
+            run(change(m.Plugin(), a))
+            eq([json.loads(kept(a).read_text())["calidad"], len(there(a))], [had["calidad"], 1], (name, e))
+
+
+@test
+def damaged_its_kept_whole():
+    """Whatever it had, also what isn't text."""
+    for name, (change, left) in CHANGES.items():
+        for cut in (lambda b: b[:-6], lambda b: b"\xff\x00\r\n" + b, lambda b: b"[]\r\n"):
+            a, _ = theirs()
+            kept(a).write_bytes(raw := cut(kept(a).read_bytes()))
+            run(change(m.Plugin(), a))
+            now = there(a)
+            eq([json.loads(now.pop(kept(a).name)), list(now.values()), all(".damaged-" in n for n in now)], [left, [raw], True], (name, raw))
+
+
+@test
+def it_cant_be_saved():
+    """Neither whole nor damaged is it lost, nor out of its place: gone from there, it'd be as if they had set none."""
+    real = m.os.replace
+    for name, (change, _) in CHANGES.items():
+        for bad in (False, True):
+            for what in ("saved", "copied", "either") if bad else ("saved",):  # damaged, its copy may be what can't be kept
+                a, _ = theirs()
+                if bad:
+                    kept(a).write_bytes(kept(a).read_bytes()[:-6])
+                raw = kept(a).read_bytes()
+
+                def fails(src, dst):
+                    if what != "copied" and Path(dst) == kept(a) or what != "saved" and ".damaged-" in Path(dst).name:
+                        raise OSError(28, "made up")
+                    return real(src, dst)
+                m.os.replace = fails
+                try:
+                    refused(a, change)
+                finally:
+                    m.os.replace = real
+                now = there(a)
+                eq([now.pop(kept(a).name, None), set(now.values()) <= {raw}, any(".tmp" in n for n in now)], [raw, True, False], (name, bad, what))
+                if bad:
+                    eq(run(m.Plugin().apply_graphics(a, GOAL))["ok"], False, (name, what))
+
+
+@test
+def with_none_or_as_ever():
+    """None set, and a file that has none left, are none: Optimize works, and so do setting and clearing."""
+    a, p = game(), m.Plugin()
+    eq(kept(a).exists(), False)
+    eq(run(p.apply_graphics(a, GOAL, m._proposal(m._load_profile(a), GOAL), m._accepted_for(a)))["ok"], True)
+    run(p.set_override(a, GOAL, S, "0")), run(p.clear_overrides(a, GOAL))
+    eq([json.loads(kept(a).read_text()), run(p.apply_graphics(a, GOAL))["ok"]], [{}, True])
+
+
+CAPTURES = {"capture": lambda p, a: p.capture_preset(a, GOAL), "clear": lambda p, a: p.clear_capture(a, GOAL)}
+
+
+@test
+def what_they_captured_too():
+    """The same goes for the settings they captured from the game: not to be read, damaged or impossible to save."""
+    a, _ = with_captures()
+    before = file_of(a).read_text()
+    for bad in (lambda: unread(a, PermissionError(13, "made up"), captured(a)), lambda: damaged(a, "{", captured(a))):
+        with bad():
+            r = run(m.Plugin().apply_graphics(a, GOAL, m._proposal(m._load_profile(a), GOAL), m._accepted_for(a)))
+            eq([r["ok"], r.get("code"), file_of(a).read_text() == before], [False, "context_unknown", True])
+    eq([run(m.Plugin().apply_graphics(a, GOAL))["ok"], "ShadowQuality=0" in file_of(a).read_text()], [True, True])
+    real = m.os.replace
+    for name, change in CAPTURES.items():
+        a, had = with_captures()
+        raw = captured(a).read_bytes()
+        with unread(a, None, captured(a)):
+            refused(a, change)
+
+        def fails(src, dst):
+            if Path(dst) == captured(a):
+                raise OSError(28, "made up")
+            return real(src, dst)
+        m.os.replace = fails
+        try:
+            refused(a, change)
+        finally:
+            m.os.replace = real
+        eq([x.read_bytes() for x in m.CAPTURES_DIR.iterdir() if str(a) in x.name], [raw], name)
+        run(change(m.Plugin(), a))
+        eq(json.loads(captured(a).read_text())["calidad"], had["calidad"], name)
+        captured(a).write_bytes(raw[:-6])
+        run(change(m.Plugin(), a))
+        eq([x.read_bytes() for x in m.CAPTURES_DIR.glob(f"{a}.json.damaged-*")], [raw[:-6]], name)
+
+
+if __name__ == "__main__":
+    bad = 0
+    for f in TESTS:
+        try:
+            f()
+            print("ok   ", f.__name__)
+        except Exception as e:  # noqa: BLE001
+            bad += 1
+            print("FAIL ", f.__name__, type(e).__name__, str(e)[:300])
+    print(f"{len(TESTS) - bad}/{len(TESTS)} passed")
+    sys.exit(bool(bad))

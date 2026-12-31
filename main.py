@@ -1718,18 +1718,6 @@ def _load_captures(appid: int) -> dict:
     return d if isinstance(d, dict) else {}
 
 
-def _captures_to_change(appid: int) -> dict:
-    """_load_captures, to be written again: a file that isn't what it should be is kept apart first."""
-    f = CAPTURES_DIR / f"{appid}.json"
-    try:
-        whole = not f.exists() or isinstance(json.loads(f.read_text(encoding="utf-8")), dict)
-    except ValueError:
-        whole = False
-    if not whole:
-        _aside(f, "not captured settings")
-    return _load_captures(appid)
-
-
 def _found(appid: int):
     """What was found by searching, as it's kept, whatever it says. None: nothing."""
     f = DISCOVERED_DIR / f"{appid}.json"
@@ -2475,14 +2463,40 @@ def _diff_rows(appid: int, pr: dict, ai: set | None = None) -> list:
 
 def _load_overrides(appid: int) -> dict:
     try:
-        return json.loads((OVERRIDES_DIR / f"{appid}.json").read_text())
+        d = json.loads((OVERRIDES_DIR / f"{appid}.json").read_text())
     except (OSError, ValueError):
         return {}
+    return d if isinstance(d, dict) else {}
 
 
-def _save_overrides(appid: int, data: dict):
-    OVERRIDES_DIR.mkdir(parents=True, exist_ok=True)
-    (OVERRIDES_DIR / f"{appid}.json").write_text(json.dumps(data, indent=2, ensure_ascii=False))
+def _change_own(path: Path, change):
+    """A file of values the player set or captured (one per game), changed and saved in one go. Raises OSError when it can't be read now or can't be saved: what there is stays, in its
+    place. A damaged one is copied whole before it's written over."""
+    found: dict = {}
+    data = _to_change(path, found)
+    was = json.dumps(data)
+    change(data)
+    if "why" not in found and json.dumps(data) == was:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if "why" in found:
+        _keep_copy(to := _aside_name(path), found["raw"])
+        decky.logger.error(f"{path.name} can't be read ({found['why']}): kept in {to.name}")
+    _write_own(path, json.dumps(data, indent=2, ensure_ascii=False))
+
+
+def _own_known(appid: int) -> bool:
+    """The values the player set or captured can be told, there being none included. Not to be read, or damaged, isn't having none: what would be written then isn't theirs.
+    (Captures that are read whole and aren't a list of priorities name none of them, as ever.)"""
+    for d in (OVERRIDES_DIR, CAPTURES_DIR):
+        try:
+            if not isinstance(json.loads((d / f"{appid}.json").read_text(encoding="utf-8")), dict) and d == OVERRIDES_DIR:
+                return False
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError):
+            return False
+    return True
 
 
 FPS_LABEL = re.compile(r"fps|fotogramas", re.I)
@@ -8467,6 +8481,8 @@ class Plugin:
             now, like = _proposal(profile, preset), (((profile or {}).get("presets") or {}).get(preset) or {}).get("like")
             # reading the profile took a moment: the player's latest choice stands, never put back
             _ordered_for(appid)
+            if not _own_known(appid):
+                raise OSError("the player's own values can't be read")
             if turns[appid] != mine or _accepted_for(appid) != accepted or seen and now != seen:
                 return "changed"
             _hold_auto(appid, preset)
@@ -8996,6 +9012,8 @@ class Plugin:
                 return {"ok": False, "code": "busy", "rolled_back": True, "error": tr("err.write.busy")}
             if _moved_on(appid, asked) or _accepted_for(appid) != accepted:
                 return {"ok": False, "code": "moved_on", "error": tr("err.proposalChanged")}
+            if not quick and not _own_known(appid):
+                return {"ok": False, "code": "context_unknown", "error": tr("err.write.unexpected")}
             # The screen and the charger may change the proposal by themselves, with nobody choosing anything. What's compared
             # goes by one look (so what's written does too). A look with something unread proves no change: it waits
             code = "context_unknown"
@@ -9249,10 +9267,7 @@ class Plugin:
                 files.append({"file": spec["file"], "format": spec["format"], "key": key, "value": val})
         if not files:
             return {"ok": False, "error": tr("err.noSettingsInFile")}
-        caps = _captures_to_change(appid)
-        caps[preset] = {"captured_at": time.strftime("%Y-%m-%d %H:%M"), "files": files}
-        CAPTURES_DIR.mkdir(parents=True, exist_ok=True)
-        (CAPTURES_DIR / f"{appid}.json").write_text(json.dumps(caps, indent=2, ensure_ascii=False))
+        _change_own(CAPTURES_DIR / f"{appid}.json", lambda caps: caps.update({preset: {"captured_at": time.strftime("%Y-%m-%d %H:%M"), "files": files}}))
         decky.logger.info(f"Captured preset {preset} of {appid}: {len(files)} values")
         return {"ok": True, "count": len(files)}
 
@@ -9322,22 +9337,15 @@ class Plugin:
         return await asyncio.to_thread(_editor_rows, appid, preset)
 
     async def set_override(self, appid: int, preset: str, key: str, value) -> dict:
-        data = _load_overrides(appid)
-        data.setdefault(preset, {})[key] = value
-        _save_overrides(appid, data)
+        _change_own(OVERRIDES_DIR / f"{appid}.json", lambda data: data.setdefault(preset, {}).update({key: value}))
         return {"ok": True}
 
     async def clear_overrides(self, appid: int, preset: str) -> dict:
-        data = _load_overrides(appid)
-        data.pop(preset, None)
-        _save_overrides(appid, data)
+        _change_own(OVERRIDES_DIR / f"{appid}.json", lambda data: data.pop(preset, None))
         return {"ok": True}
 
     async def clear_capture(self, appid: int, preset: str) -> dict:
-        caps = _captures_to_change(appid)
-        if preset in caps:
-            del caps[preset]
-            (CAPTURES_DIR / f"{appid}.json").write_text(json.dumps(caps, indent=2, ensure_ascii=False))
+        _change_own(CAPTURES_DIR / f"{appid}.json", lambda caps: caps.pop(preset, None))
         return {"ok": True}
 
     async def get_tdp_pending(self) -> dict:
