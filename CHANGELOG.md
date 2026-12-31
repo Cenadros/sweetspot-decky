@@ -86,7 +86,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - If a game's data are read twice in a row, or you go to another game and back, a late answer from the first read no
   longer puts older power, battery or session data back in the panel.
 - The Quality priority is called Quality everywhere (it was "Image" in places).
-- If "Your games" can't be read, it says so and lets you try again. It looked as if there were none.
+- If "Your games" can't be read, it says so and lets you try again. It looked as if there were none. If it takes long, it says so too, and after a minute you can ask for it again, instead of
+  waiting for ever with nothing to press. Whatever comes first is shown, however long it takes.
 - When you change the priority with the settings editor open, the other priority's settings can no longer stay in it,
   nor can a change made on them be saved.
 - If the settings editor can't read a game's settings, it says so and lets you try again, instead of waiting for ever. And if a change can't be saved,
@@ -298,7 +299,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Si los datos de un juego se leen dos veces seguidas, o pasas a otro juego y vuelves, una respuesta tardía de la
   primera lectura ya no devuelve al panel datos anteriores de potencia, batería o sesiones.
 - La prioridad Calidad se llama Calidad en todas partes (en algunos sitios ponía «Imagen»).
-- Si no se puede leer «Tus juegos», lo dice y te deja reintentarlo. Parecía que no había ninguno.
+- Si no se puede leer «Tus juegos», lo dice y te deja reintentarlo. Parecía que no había ninguno. Si tarda mucho, también lo dice, y al cabo de un minuto puedes volver a pedirla, en vez de
+  esperar para siempre sin nada que pulsar. Se muestra la primera que llegue, tarde lo que tarde.
 - Al cambiar de prioridad con el editor de ajustes abierto, ya no pueden quedar en él los de la otra prioridad, ni
   guardarse un cambio hecho sobre ellos.
 - Si el editor de ajustes no puede leer los de un juego, lo dice y te deja reintentarlo, en vez de quedarse esperando para siempre. Y si un cambio no se

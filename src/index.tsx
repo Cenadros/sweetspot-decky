@@ -2266,23 +2266,45 @@ type ListItem = {
 };
 const listGames = callable<[], ListItem[]>("list_games");
 
+const LIST_LONG_MS = 60000; // the longest list seen took 32 s, in the simulator with 1000 games: asking for it twice before would only make both slower. Provisional
+const LISTS_MAX = 2; // on their way at once, for each time it's opened: one that never ends can't be called off
+
 /** No game chosen: the games SweetSpot knows, with their state (design board "Tus juegos"). */
 function GameList() {
   const [items, setItems] = useState<ListItem[] | null>(null);
-  const [lost, setLost] = useState<false | "said" | "again">(false); // they couldn't be read: that isn't having none. again: being read once more
-  const asking = useRef(false), here = useRef(true);
-  const load = () => { // (one at a time: what's asked for again waits for its own answer)
-    if (asking.current || !here.current) return;
+  const [why, setWhy] = useState<"failed" | "slow" | null>(null); // there's no list yet, and that isn't having none: it couldn't be read, or it takes long
+  const [retry, setRetry] = useState<"try" | "again" | null>(null); // it can be asked for again. again: it has been
+  const [both, setBoth] = useState(false); // LISTS_MAX are on their way: there's nothing to press till one of them ends
+  const asking = useRef(false), here = useRef(true), asked = useRef(0), shown = useRef(0), going = useRef(0), times = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const quiet = () => times.current.splice(0).forEach((h) => clearTimeout(h));
+  const now = (n: number) => { going.current += n; if (here.current) setBoth(going.current >= LISTS_MAX); };
+  // A call to the backend has no time of its own, and may never end. Taking long isn't having failed: whatever comes is shown, unless one asked for later already has been.
+  // Never asked for again by itself, and one at a time till it's been LIST_LONG_MS: then the player may, once. With both still on their way it waits for either.
+  const load = () => {
+    if (asking.current || going.current >= LISTS_MAX || !here.current) return;
     asking.current = true;
-    setLost((x) => x && "again");
-    listGames()
-      .then((r) => { asking.current = false; if (here.current) setItems(r), setLost(false); })
-      .catch(() => { asking.current = false; if (here.current) setLost("said"); });
+    const k = ++asked.current;
+    now(1);
+    setRetry((x) => (x && going.current < LISTS_MAX ? "again" : null));
+    quiet();
+    times.current = [
+      setTimeout(() => setWhy("slow"), WAIT_MS),
+      setTimeout(() => { asking.current = false; setRetry("try"); }, LIST_LONG_MS),
+    ];
+    listGames().then((r) => {
+      now(-1);
+      if (!here.current) return;
+      quiet(), asking.current = false;
+      if (k > shown.current) shown.current = k, setItems(r);
+    }, () => {
+      now(-1);
+      if (here.current && k === asked.current) quiet(), asking.current = false, setWhy("failed"), setRetry("try");
+    });
   };
   useEffect(() => {
     here.current = true;
     load();
-    return () => { here.current = false; };
+    return () => { here.current = false; quiet(); };
   }, []);
   const installed = (id: number) => {
     try {
@@ -2332,11 +2354,12 @@ function GameList() {
       <div className="aa-head">
         <div className="aa-title">{t("list.title")}</div>
       </div>
-      {items == null && lost ? (
+      {items == null && why ? (
         <div className="aa-card aa-pane">
-          <div className="aa-note">{t("list.failed")}</div>
+          <div className="aa-note">{t(both ? "list.both" : why === "slow" ? "list.slow" : "list.failed")}</div>
           {/* (the same button all along, and never disabled: the pad's focus is on it) */}
-          <DialogButton className="aa-secondary" onClick={load}>{t(lost === "again" ? "common.retrying" : "m3.retry")}</DialogButton>
+          {retry && !both ? <DialogButton className="aa-secondary" onClick={load}>{t(retry === "again" ? "common.retrying" : "m3.retry")}</DialogButton>
+            : <Spinner style={{ width: "32px", margin: "auto" }} />}
         </div>
       ) : items == null ? (
         <Spinner style={{ width: "32px", margin: "auto" }} />

@@ -398,6 +398,8 @@ export const en: Record<keyof typeof es, string> = {
   "v8.toast.queued": "{game}: power and FPS set. Graphics as soon as you close the game.",
   "list.title": "Your games",
   "list.failed": "I couldn't read the list of your games.",
+  "list.slow": "The list is taking a while. If you have many games, it may take a little longer.",
+  "list.both": "I've asked for it again and I'm still waiting for both answers. The list will show as soon as one comes.",
   "list.optimized": "optimized",
   "list.notOptimized": "to optimize",
   "list.learningN": "learning",

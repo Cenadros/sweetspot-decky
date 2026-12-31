@@ -32,6 +32,7 @@ const CODE = [
   piece(index, "function LibraryButton({", "function patchLibraryApp("),
   piece(index, "function onAllyEvent(", "  if (kind === \"learn_cmd\")") + "}",
 ].join("\n").replace(/^export /gm, "");
+const ms = (text: string, name: string) => Number(piece(text, `const ${name} = `, ";").split("= ")[1]);
 const js = ts.transpileModule(CODE, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None, jsx: ts.JsxEmit.React, jsxFactory: "h", jsxFragmentFactory: "Fragment" } }).outputText;
 const settle = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); };
 type Held = { of: number; ok: (x: any) => void; no: () => void };
@@ -67,7 +68,7 @@ function console_(lang: "es" | "en") {
   const env: Record<string, unknown> = {
     dict: lang === "es" ? es : en, es, useState, useRef, useEffect, h: (type: any, props: any, ...children: any[]): Node => ({ type, props: props ?? {}, children }), Fragment: "fragment",
     listGames: ask(lists), gameStatus: ask(status), pdcTdp: ask(watts), PRESET_LABEL: PRESET[lang], appName: (a: number) => `Game ${a}`, openAllyTab: () => went.push("panel"),
-    Navigation: { Navigate: (x: string) => went.push(x) }, toaster: { toast: (x: any) => toasts.push(x) }, CSS: "", RS_CSS: "", Focusable: "Focusable", DialogButton: "DialogButton", Spinner: "Spinner", AllyIcon: "icon",
+    Navigation: { Navigate: (x: string) => went.push(x) }, toaster: { toast: (x: any) => toasts.push(x) }, CSS: "", RS_CSS: "", WAIT_MS: ms(src("loads.ts"), "WAIT_MS"), LIST_LONG_MS: ms(index, "LIST_LONG_MS"), LISTS_MAX: ms(index, "LISTS_MAX"), Focusable: "Focusable", DialogButton: "DialogButton", Spinner: "Spinner", AllyIcon: "icon",
     UpdateCard: none, AdvancedSettings: none, DiagnosisRow: none, UpdateFooter: none, UpdateToggle: none, lastTab: "", steamPerfWant: none, steamPerfTrial: none, trialEvent: none,
     window: { appStore: { GetAppOverviewByAppID: () => ({ installed: true }) }, addEventListener: (n: string, f: any) => void (events.get(n) ?? events.set(n, new Set()).get(n)!).add(f), removeEventListener: (n: string, f: any) => void events.get(n)?.delete(f) },
     setTimeout: (f: () => void, ms: number) => (timers.set(++id, [now + ms, f]), id), clearTimeout: (k: number) => void timers.delete(k),
@@ -383,6 +384,97 @@ await test("the list is closed with an answer on its way, the first one or one a
     eq(c.lists.length, n + 1, what);
     c.lists[n].ok([GAME]), await w.drawn();
     eq(w.text().includes("Game 1"), true, what);
+  }
+});
+
+/** What it says while it takes long: SLOW still waits by itself, OFFER can also be asked for again, BOTH has been and there's nothing to press */
+const SLOW = { ...NO, slow: true, waits: 1 }, OFFER = { ...NO, slow: true, retry: "try" }, BOTH = { ...NO, both: true, waits: 1 }, ONE = { ...NO, rows: 1 }, TWO = { ...NO, rows: 2 };
+const NEWER = [GAME, { ...GAME, appid: 2 }];
+function waited(lang: "es" | "en") {
+  const a = asked(lang), has = (k: string) => a.v.text().includes(dict[lang][k]);
+  const says = () => ({ ...a.says(), ...(has("list.slow") && { slow: true }), ...(has("list.both") && { both: true }) });
+  const same = (x: any, what: string) => eq(Object.entries(says()).sort(), Object.entries(x).sort(), `${lang}: ${what}`);
+  const pass = async (ms: number) => { await a.c.pass(ms), await a.v.drawn(); };
+  /** Nothing in all that time, and asked for again */
+  const twice = async () => { await pass(60000), a.press(), await pass(0), same(BOTH, "asked for again"); };
+  return { ...a, says, same, pass, twice, end: async (i: number, how: any[] | "no") => { how === "no" ? a.c.lists[i].no() : a.c.lists[i].ok(how); await pass(0); } };
+}
+
+await test("no answer: it's said, later it can be asked for again once, and nothing's asked for by itself", async () => {
+  for (const lang of LANGS) {
+    const { c, v, same, pass, end } = waited(lang);
+    await pass(14999), same(WAITS, "as ever till then");
+    await pass(1), same(SLOW, "said, and still waiting");
+    await pass(44999), same(SLOW, "a long one that's as it should be isn't offered to be asked for twice");
+    await pass(1), same(OFFER, "a way out");
+    await pass(3600000), same(OFFER, "an hour later");
+    eq([c.lists.length, c.timers.size], [1, 0], "only what was asked for, and no time running");
+    const old = v.nodes((n) => n.type === "DialogButton")[0].props.onClick;
+    old(), old(), await pass(0), old(), await pass(0), same(BOTH, "it's explained, with no button that does nothing");
+    for (let i = 0; i < 60; i++) await pass(60000), old();
+    await pass(0), same(BOTH, "an hour pressing it");
+    eq([c.lists.length, c.timers.size], [2, 0], "never more than two");
+    await end(1, [GAME]), same(ONE, "it came after all");
+    eq([c.lists.length, c.timers.size], [2, 0]);
+  }
+});
+
+await test("one that takes long is shown when it comes, whenever it is", async () => {
+  for (const lang of LANGS) for (const ms of [31800, 61000, 600000]) {
+    const { c, same, pass, end } = waited(lang);
+    await pass(ms), await end(0, [GAME]), same(ONE, `${ms}`);
+    eq([c.lists.length, c.timers.size], [1, 0]);
+  }
+});
+
+await test("two on their way: either is shown as it comes, and the older never takes the place of the newer", async () => {
+  for (const lang of LANGS) for (const ms of [0, 1000, 120000]) {
+    const a = waited(lang), b = waited(lang);
+    await a.twice(), await a.pass(ms), await a.end(0, [GAME]), a.same(ONE, "the older one first: it's a good one");
+    await a.pass(120000), a.same(ONE, "with the other still on its way");
+    await a.end(1, NEWER), a.same(TWO, "the newer one takes its place");
+    await b.twice(), await b.pass(ms), await b.end(1, NEWER), b.same(TWO, "the newer one first");
+    await b.end(0, [GAME]), b.same(TWO, "and the older one comes to nothing");
+    eq([a.c.lists.length, b.c.lists.length, a.c.timers.size, b.c.timers.size], [2, 2, 0, 0]);
+  }
+});
+
+await test("two on their way and one fails: there's a way to go on, and the other is still good", async () => {
+  for (const lang of LANGS) for (const ms of [0, 120000]) {
+    const a = waited(lang), b = waited(lang), d = waited(lang);
+    await a.twice(), await a.pass(ms), await a.end(1, "no"), a.same(FAILED, "the newer one fails: it can be asked for again");
+    await a.pass(120000), a.same(FAILED, "it stays said");
+    await a.end(0, [GAME]), a.same(ONE, "the older one comes");
+    eq([a.c.lists.length, a.c.timers.size], [2, 0]);
+    await b.twice(), await b.pass(ms), await b.end(1, "no"), b.press(), await b.pass(0), b.same(BOTH, "asked for again with the first still on its way");
+    await b.pass(60000), b.same(BOTH, "two again, and no more");
+    await b.end(2, NEWER), await b.end(0, [GAME]), b.same(TWO, "the newest stays");
+    eq([b.c.lists.length, b.c.timers.size], [3, 0]);
+    await d.twice(), await d.pass(ms), await d.end(0, "no"), d.same(ms ? OFFER : SLOW, "the older one fails: the newer one's waited for as any other");
+    await d.pass(60000), d.same(OFFER, "and it can be asked for again in its time");
+    await d.end(1, "no"), d.same(FAILED, "neither came");
+    d.press(), await d.pass(0), d.same(AGAIN, "one on its way");
+    await d.end(2, NEWER), d.same(TWO, "it's fine in the end");
+    eq([d.c.lists.length, d.c.timers.size], [3, 0]);
+  }
+});
+
+await test("closed while it takes long: no time's left running, nothing's changed nor asked for, and opened again it has its own two", async () => {
+  for (const lang of LANGS) for (const ms of [0, 20000, 61000]) for (const again of ms > 60000 ? [false, true] : [false]) for (const order of [[0, 1], [1, 0]]) {
+    const { c, v, says, pass, press } = waited(lang);
+    await pass(ms);
+    if (again) press(), await pass(0);
+    const n = c.lists.length, before = says();
+    v.close();
+    eq(c.timers.size, 0, `${ms}`);
+    const w = c.show(c.made.GameList), button = () => w.nodes((x) => x.type === "DialogButton");
+    await c.pass(60000), await w.drawn(), button()[0].props.onClick(), await w.drawn();
+    eq([c.lists.length, button().length], [n + 2, 0], "whatever was left of the one before");
+    for (const i of order) if (i < n) i ? c.lists[i].no() : c.lists[i].ok([GAME]);
+    await pass(120000), await w.drawn();
+    eq([says(), c.lists.length, w.text().includes("Game 1"), button().length], [before, n + 2, false, 0], `${lang}, ${ms}, ${again}`);
+    w.close();
+    eq(c.timers.size, 0);
   }
 });
 
