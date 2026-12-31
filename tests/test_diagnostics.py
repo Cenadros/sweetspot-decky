@@ -69,16 +69,19 @@ def strings(x):
 @test
 def lows_the_verdict_could_not_use_are_not_counted():
     """The same readings as noted by the plugin, judged by performance.py: 60 FPS every 10 s, with six bad lows the minute after waking up."""
-    def noted(source="gamescope", low=54, bad=54, slept=0, guided=True):
+    def noted(source="gamescope", low=54, bad=54, slept=0, guided=True, before=True):
         fps = [[60, bad if 420 <= t < 480 else low, 8, t, source, slept if t >= 420 else 0] for t in range(240, 840, 10)]
-        win = trial.window([x[:4] for x in fps], [], 240, 840)  # (as windows were saved before: with every reading)
+        win = trial.window([x[:4] for x in fps] if before else fps, [], 240, 840)  # (windows were saved before with every reading)
         own = {"low": evidence._first(win, 10)["low"], "win": win, "trial": {"id": "t", "n": 1}} if guided else {"low": performance.tenth([x["low"] for x in performance.readings(fps)[0]])}
         return [{**r, "target": 60, "fps": 60, **own, "perf": performance.judge(fps, 60)} for r in sessions()]
-    for what, rows, low, n, p50 in (("awake", noted(), 54, 6, 90), ("slept", noted(bad=12, slept=120), 12, 0, None), ("bad, and awake", noted(bad=12), 12, 6, 20),
+    for what, rows, low, n, p50 in (("awake", noted(), 54, 6, 90), ("slept", noted(bad=12, slept=120), 12, 0, None), ("slept, a new window", noted(bad=12, slept=120, before=False), 54, 0, None),
+                                    ("slept, nothing to be seen", noted(slept=120), 54, 0, None), ("awake, a new window", noted(before=False), 54, 6, 90), ("bad and awake, a new window", noted(bad=12, before=False), 12, 6, 20),
+                                    ("bad, and awake", noted(bad=12), 12, 6, 20),
                                     ("Power Control's", noted("panel", 12, 12), 12, 0, None), ("not guided, slept", noted(bad=12, slept=120, guided=False), 54, 6, 90),
                                     ("not guided, Power Control's", noted("panel", 12, 12, guided=False), 12, 0, None)):
         was = json.dumps(rows)
         eq([r["low"] for r in rows], [low] * 6, what)
+        eq([evidence.lows(D._short(r)) for r in rows], [evidence.lows(r) for r in rows], what + ": Measure and the diagnosis go by the same")
         d, _ = handed(facts(sessions=rows))
         m = d["metrics"]
         eq([m["low_of_target_pct"]["n"], m["low_of_target_pct"]["p50"], m["fps_of_target_pct"]["n"], m["fps_of_target_pct"]["p50"]], [n, p50, 6, 100], what)

@@ -289,8 +289,10 @@ def lows(rec: dict) -> float | None:
     if p.get("low") is None or left.get("source"):
         return None
     if left.get("resume") or left.get("invalid"):
-        # any other session's was noted without those: it's the one that was judged
-        return low if not rec.get("win") and performance._num(low) and low == p["low"] else None
+        # any other session's was noted without those: it's the one that was judged. A trial's is known by its id where its window isn't at hand
+        trial = rec.get("trial")
+        guided = rec.get("win") or isinstance(trial, dict) and trial.get("id")
+        return low if not guided and performance._num(low) and low == p["low"] else None
     return low
 
 

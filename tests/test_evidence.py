@@ -247,6 +247,9 @@ def a_window_with_readings_left_out_does_not_tell_its_lows():
     # one that isn't cut to a window was noted without them already: its own is the one judged, and it's told
     whole = {k: v for k, v in played(2, 13, 12, 120).items() if k not in ("win", "trial")}
     eq((E.lows({**whole, "low": 54}), E.lows({**whole, "low": 12})), (54, None))
+    # what's known of a guided one without its window (the diagnosis doesn't read it) goes the same way; a trial with no id, or that can't be read, is nobody's
+    eq([E.lows({**whole, "low": 54, "trial": x}) for x in ({"id": "t", "n": 2}, {"scene": "Harbour"}, None, "?")], [None, 54, 54, 54])
+    eq(E.lows({**whole, "low": 54, "win": played(2, 13)["win"]}), None, "nor one with a window and no id")
 
 
 @test
