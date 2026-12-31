@@ -2,6 +2,7 @@
 verified, only applied, waiting for the game to open, only measured, with the power limit now of another owner, and with a setting changed since. Made-up games (watch_bench.py's folder): no hardware, no Steam.
 tests/frontend/fixtures/library_state.json is those answers, for tests/frontend/library.test.ts to draw them with the list's and the button's own code; made again with
 SWEETSPOT_FIXTURES=1.  Usage: python3 tests/test_library_state.py"""
+import contextlib
 import json
 import os
 import sys
@@ -10,7 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_session_ids as h  # noqa: E402
 from test_first_screen import limit  # noqa: E402
-from watch_bench import GOAL, game, m, play, settings  # noqa: E402
+from watch_bench import GOAL, S, at, game, m, play, settings  # noqa: E402
 
 eq, run, TESTS = h.eq, h.run, []
 FIXTURE = Path(__file__).parent / "frontend" / "fixtures" / "library_state.json"
@@ -111,6 +112,80 @@ def told(name) -> dict:
 
 
 TOLD = {name: told(name) for name in MADE}
+
+
+def learned(a, there, value):
+    """What's been learned of its shadows, played there"""
+    d = m._load_tune()
+    with at(*there):
+        d.setdefault(str(a), {})[m._tune_key(GOAL, m._game_fps(a, GOAL), m._tune_ctx(a, GOAL))] = {"gfx": {S: value}, "new": [] if value == "3" else [S], "at": 1}
+    m.TUNE_FILE.write_text(json.dumps(d))
+
+
+@contextlib.contextmanager
+def listed_by(games, screen, plugged):
+    """The list has only those, and the nth look at the screen and at the charger say that. How many there were"""
+    looks, was = {"screen": 0, "plugged": 0}, (m._screen_now, m._plugged_now, m._game_ids)
+
+    def look(k, says):
+        looks[k] += 1
+        return says(looks[k])
+    m._screen_now, m._plugged_now, m._game_ids = lambda: look("screen", screen), lambda b=None: look("plugged", plugged), lambda every: set(games)
+    try:
+        yield looks
+    finally:
+        m._screen_now, m._plugged_now, m._game_ids = was
+
+
+HOME_, WHEN = ("own", False), [*((lambda n, k=k: n >= k) for k in range(1, 13)), *((lambda n, k=k: n < k) for k in range(1, 13)), lambda n: n % 2]
+
+
+@test
+def a_games_row_goes_by_one_look():
+    """The console's docked, or plugged in, as the list is read: a game's row is as it'd be there or here, never put together from both. Also if how it is can't be worked out, that then what's
+    told is what the panel found and the graphics that match"""
+    real = m._game_eval
+
+    def bad(*x, **k):
+        raise OSError("made up")
+    mixed, most = [], 0
+    for there in (("external", False), ("own", True)):
+        for panel in (None, "optimized", "improve"):
+            a = game()
+            learned(a, HOME_, "3"), learned(a, there, "1")
+            if panel:
+                m._set_last(a, panel={"state": panel, "goal": GOAL, "fps": 60, "auto": True, "todo": 1})
+            for how in (real, bad):
+                m._game_eval = how
+                try:
+                    def row(on):
+                        with listed_by([a], lambda n: there[0] if on(n) else HOME_[0], lambda n: there[1] if on(n) else HOME_[1]) as looks:
+                            return run(m.Plugin().list_games())[0], looks
+                    either = [row(lambda n: False)[0], row(lambda n: True)[0]]
+                    assert either[0] != either[1], "there they aren't the same"
+                    rows = [row(on) for on in WHEN]
+                    mixed += [(there, panel, how is real) for got, _ in rows if got not in either]
+                    most = max(most, *(max(looks.values()) for _, looks in rows))
+                finally:
+                    m._game_eval = real
+    eq([mixed, most], [[], 1])
+
+
+@test
+def each_game_has_its_own_look_and_nothing_else_goes_by_it():
+    a, b, none = game(), game(), 1777000001
+    for x in (a, b):
+        learned(x, HOME_, "3"), learned(x, ("external", False), "1")
+    keep = lambda: {str(f): f.read_bytes() for f in Path(m.TUNE_FILE).parent.rglob("*") if f.is_file()}  # noqa: E731
+    with listed_by([a, b], lambda n: "own", lambda n: False):
+        run(m.Plugin().list_games())  # (what looking at them notes is noted)
+    was = keep()
+    with listed_by([a, b], lambda n: "own" if n == 1 else "external", lambda n: False) as looks:
+        rows = run(m.Plugin().list_games())
+    eq([sorted(str(x["gfx_optimized"]) for x in rows), looks], [sorted([GOAL, "None"]), {"screen": 2, "plugged": 2}], "docked in between: the first here, and the other there")
+    eq([m._HERE.get(), keep() == was], [None, True], "nor is it kept, nor is anything written by it")
+    with listed_by([none], lambda n: "own", lambda n: False) as looks:
+        eq([run(m.Plugin().list_games()), looks], [[], {"screen": 0, "plugged": 0}], "with nothing to tell nobody looks")
 
 
 @test
