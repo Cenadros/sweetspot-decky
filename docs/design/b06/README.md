@@ -56,6 +56,13 @@ noise is bigger than that 5 %, nobody can tell, and it stays with the most effic
 Only those said to hold with an explicit yes, with APU watts above zero and an image, both finite, are chosen from; with none, nothing is. A noise that's negative or
 not a finite number is one nobody knows. The order they come in doesn't count: with the same watts and image twice, it's the one whose noise is known, and is less.
 
+**From sessions to candidates** (`measured`): each set of graphics, by its last sessions, two at least, played as now, at this version, in the one place the player said,
+with its resolution known. The watts are the median of the processor's, their noise is `noise`'s (one session with none, or that aren't a finite number above zero, and the set wasn't measured), and it holds its target only if all of them did, smoothly. The rest
+is left out, with why. `tests/test_measured.py` goes from the sessions to the choice. Nothing calls it either.
+
+**What's missing is the image's order.** It's given, and a set without it is no candidate. On one setting's own scale the step is one. Between settings nobody has decided how
+a step of shadows compares with one of reflections, and it isn't made up here: it's a product decision still to be taken.
+
 ## Hypotheses, for block 09
 
 The floors (FPS 3 %, lows 5 %, watts 3 % or 0.3 W, 2 °C), two sessions and a third, and the 5 % for a step of image.
