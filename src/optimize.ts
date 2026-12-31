@@ -23,10 +23,10 @@ export type Plan = {
   goal: string;
   target: number | null; // the FPS target it's for
   seen: string | null;
-  running: boolean;
+  running: boolean; // as the panel had it when it was pressed: how it is now, Deps.open
   parts: Part[]; // what the backend says can be applied now
   graphics: boolean; // there are graphics to change
-  waiting?: boolean; // an earlier Optimize's graphics are still to be written, with the game closed
+  waiting?: boolean; // an earlier Optimize's graphics are still to be written
   power: { watts: number; fps: number | null } | null; // fps: Power Control's Auto-TDP, with that target
   fps: number | null; // null: no FPS limit can be set for this game
 };
@@ -46,10 +46,13 @@ export type Asked = { goal: string; target: number | null; w?: number | null; ov
 export type Deps = {
   /** Still on screen as it was accepted. A part can take seconds to be confirmed, and the player may move on meanwhile. */
   still: () => boolean;
+  /** The game is open right now, by what Steam says: keeping the priority or queueing takes a moment, and it may be closed or opened meanwhile. */
+  open: () => boolean;
   /** "changed": what's on screen isn't of the game the shortcut opens now. */
   setGoal: (appid: number, goal: string) => Promise<boolean | "changed">;
   applyGraphics: (appid: number, goal: string, seen: string | null, asked: Asked) => Promise<{ ok: boolean; code?: string; error?: string }>;
-  queueGraphics: (appid: number, goal: string, seen: string | null, asked: Asked) => Promise<boolean | "changed">;
+  /** "closed": kept, but the backend doesn't see it open either, so nobody's looking for its close. */
+  queueGraphics: (appid: number, goal: string, seen: string | null, asked: Asked) => Promise<boolean | "changed" | "closed">;
   /** The graphics are already as asked: an earlier Optimize that still waits goes, with nothing written. Refused if they aren't after all. */
   graphicsAsAsked: (appid: number, goal: string, seen: string | null, asked: Asked) => Promise<{ ok: boolean; code?: string; error?: string }>;
   power: PowerDeps;
@@ -94,26 +97,34 @@ async function confirmPower(d: Pick<PowerDeps, "read" | "sleep">, appid: number,
 
 async function graphics(d: Deps, p: Plan): Promise<Result> {
   const part = "graphics" as const, asked: Asked = { goal: p.goal, target: p.target };
-  const queue = async (): Promise<Result> => {
+  let queueing = false;
+  const queue = async (last: boolean): Promise<Result> => {
+    queueing = true;
     const q = await d.queueGraphics(p.appid, p.goal, p.seen, asked);
-    return q === true ? { part, state: "pending", when: "close" } : { part, state: "failed", reason: q === "changed" ? CHANGED : "queue_failed" };
+    if (q === "closed" && !last && !d.open()) return await write(true); // closed as it was queued: that close is over
+    return q === true || q === "closed" ? { part, state: "pending", when: "close" } : { part, state: "failed", reason: q === "changed" ? CHANGED : "queue_failed" };
   };
-  try {
-    if (p.running) return await queue();
+  /** The backend only writes it once it has seen it closed for a while. queued: this very one is, and what's written takes its place */
+  const write = async (queued: boolean): Promise<Result> => {
+    queueing = false;
     const r = await d.applyGraphics(p.appid, p.goal, p.seen, asked);
     if (r?.ok) return { part, state: "applied" };
-    if (r?.code === "running") return await queue(); // opened since the panel looked
+    if (r?.code === "running") return await queue(true); // opened since
+    if (queued && r?.code === "busy") return { part, state: "pending", when: "close" };
     if (r?.code === "moved_on") return { part, state: "failed", reason: CHANGED };
     return { part, state: "failed", reason: r?.code ?? "write_failed", error: r?.error };
+  };
+  try {
+    return await (d.open() ? queue(false) : write(false));
   } catch (e) {
-    return { part, state: "failed", reason: p.running ? "queue_failed" : "error", error: String(e) };
+    return { part, state: "failed", reason: queueing ? "queue_failed" : "error", error: String(e) };
   }
 }
 
 /** Nothing to change, and an earlier Optimize still waiting, for this priority or for another: it'd be written later over whatever is changed since. */
 async function asAsked(d: Deps, p: Plan): Promise<Result> {
   const part = "graphics" as const;
-  if (!p.waiting) return { part, state: "unchanged" };
+  if (!p.waiting || (p.running && d.open())) return { part, state: "unchanged" }; // (open all along: it's for its close)
   try {
     const r = await d.graphicsAsAsked(p.appid, p.goal, p.seen, { goal: p.goal, target: p.target });
     if (r?.ok) return { part, state: "unchanged" };

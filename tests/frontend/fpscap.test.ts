@@ -58,6 +58,12 @@ await test("opened since the panel looked: the backend says it waits for Steam, 
   eq(calls.reads, 2);
 });
 
+await test("closed since the panel looked: the backend says it waits for the launch, and so it's said; one it says only at first doesn't count", async () => {
+  eq(await applyFpsCap(backend(true, [WAIT_STEAM, WAIT_OPEN]).deps, 1, 40, true), "open");
+  eq(await applyFpsCap(backend(true, [WAIT_OPEN, WAIT_STEAM]).deps, 1, 40, true), "confirm", "opened, and the backend hadn't seen it yet");
+  eq(await applyFpsCap(backend(true, [WAIT_OPEN, WAIT_OPEN, DONE]).deps, 1, 40, true), "confirmed");
+});
+
 await test("game open: applied only once Steam confirms this value", async () => {
   const { deps, calls } = backend(true, [WAIT_STEAM, WAIT_STEAM, DONE]);
   const r = await applyFpsCap(deps, 1, 40, true);

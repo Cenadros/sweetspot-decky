@@ -8453,11 +8453,12 @@ class Plugin:
         _choose_goal(appid, goal)
         return True
 
-    async def queue_graphics(self, appid: int, preset, seen: str | None = None, asked: dict | None = None):
+    async def queue_graphics(self, appid: int, preset, seen: str | None = None, asked: dict | None = None, tell: bool = False):
         """Optimize with the game running: its graphics are written as soon as it has fully closed (games read their
         settings only at startup), if they're still what was accepted: the same priority, FPS target and
         values. None cancels. seen: the fingerprint of what the player saw (get_game's "proposals"); asked: the priority
-        and FPS target it was accepted for. "changed", and nothing queued, if any of them is another by now."""
+        and FPS target it was accepted for. "changed", and nothing queued, if any of them is another by now.
+        tell: "closed" if it's queued and the game isn't seen open, nor its close is still being looked at: nobody will write it till the next one."""
         appid = int(appid)
         turns = self.__dict__.setdefault("_queue_turn", {})
         mine = turns[appid] = turns.get(appid, 0) + 1
@@ -8497,6 +8498,8 @@ class Plugin:
             if int(appid) not in follow and await asyncio.to_thread(_game_running, int(appid)) and int(appid) not in follow:
                 task = follow[int(appid)] = asyncio.get_running_loop().create_task(self._follow_queue(int(appid)))
                 task.add_done_callback(lambda t: follow.pop(int(appid)) if follow.get(int(appid)) is t else None)
+            if tell and int(appid) not in {*follow, *getattr(self, "_sessions", {}), *getattr(self, "_running_now", set()), *getattr(self, "_watch_active", set())}:
+                return "closed"
         return True
 
     async def view_stands(self, appid: int) -> bool:

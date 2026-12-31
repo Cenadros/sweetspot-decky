@@ -74,6 +74,7 @@ async function optimize(b: ReturnType<typeof backend>, running = false) {
     queueGraphics: (...a) => orElse<boolean | "changed">(o<boolean | "changed">("queue_graphics")(...a), "changed"),
     record: (...a) => orElse(o("record_apply")(...a), false),
     still: () => true,
+    open: () => running,
     power: {
       write: async (id, w) => {
         const stands = await orElse(o<boolean>("asked_stands")(id, asked, null), false).catch(() => null);

@@ -3475,6 +3475,77 @@ def a_queue_whose_close_cannot_be_confirmed_stays():
 
 
 @test
+def closed_as_it_was_being_queued():
+    """The panel had it open, and by the time it's queued it's gone: the backend says whether anybody's going to see that close. If nobody is, the panel asks for it to be written: it takes the
+    place of what's queued, once it's confirmed closed, and nothing's left for later nor written twice. Opened again meanwhile, it goes on queued."""
+    a, d = steam("Se Fue", {"s.x86_64": ELF, "settings.ini": INI})
+    look(a)
+
+    async def go(p):
+        RUNNING.add(a)
+        eq(await p.queue_graphics(a, "calidad", None, None, True), True, "open: its close is followed")
+        await p.queue_graphics(a, None)
+        await t.step()
+        RUNNING.clear()
+        for k in ("_sessions", "_running_now", "_watch_active"):
+            setattr(p, k, {a: {}} if k == "_sessions" else {a})
+            eq(await p.queue_graphics(a, "calidad", None, None, True), True, f"its close is still the watcher's: {k}")
+            setattr(p, k, {} if k == "_sessions" else set())
+        eq(await p.queue_graphics(a, "calidad"), True, "not asked")
+        eq(await p.queue_graphics(a, "calidad", None, None, True), "closed")
+        await t.step(30)
+        eq(((d / "settings.ini").read_text(), m._get_last(a)["gfx_pending"]), (INI, "calidad"), "nobody writes it")
+        RUNNING.add(a)
+        r = await p.apply_graphics(a, "calidad")
+        eq((r["ok"], r["code"], (d / "settings.ini").read_text(), m._get_last(a)["gfx_pending"], m._stamps(a)), (False, "running", INI, "calidad", []), "opened again")
+        RUNNING.clear()
+        p._last_seen = {}
+        eq((await p.apply_graphics(a, "calidad"))["ok"], True)
+        await t.step(30)
+    was, m.CLOSED_WAIT_S = m.CLOSED_WAIT_S, 0
+    try:
+        with followed() as t:
+            run(go(m.Plugin()))
+    finally:
+        m.CLOSED_WAIT_S = was
+    eq(((d / "settings.ini").read_text() != INI, m._get_last(a).get("gfx_pending"), len(m._stamps(a))), (True, None, 1))
+
+
+@test
+def opened_again_before_its_close_is_confirmed():
+    """Optimize as the game's closing (the panel asks for it to be written at once if Steam has it closed): opened again before it's been gone for CLOSED_QUIET_S, nothing's written nor
+    copied, and it's said that it's open. Left for its close then, that one writes it, once."""
+    a, d = steam("Otra Vez", {"o.x86_64": ELF, "settings.ini": INI})
+    look(a)
+    was, m.CLOSED_WAIT_S, m.CLOSED_QUIET_S = (m.CLOSED_WAIT_S, m.CLOSED_QUIET_S), 3, 2
+    p = m.Plugin()
+
+    async def go():
+        RUNNING.add(a)
+        press = asyncio.ensure_future(p.apply_graphics(a, "calidad"))
+        await asyncio.sleep(0.3)
+        RUNNING.clear()  # gone for a moment, less than what's waited for
+        await asyncio.sleep(1.2)
+        RUNNING.add(a)
+        r = await press
+        eq((r["ok"], r.get("code"), (d / "settings.ini").read_text(), m._stamps(a), (m._get_last(a) or {}).get("preset")), (False, "running", INI, [], None))
+        with followed() as t:
+            RUNNING.add(a)
+            m.CLOSED_QUIET_S = 0
+            assert await p.queue_graphics(a, "calidad")
+            await t.step()
+            eq((d / "settings.ini").read_text(), INI, "still open")
+            RUNNING.clear()
+            await t.step(30)
+    try:
+        run(go())
+    finally:
+        m.CLOSED_WAIT_S, m.CLOSED_QUIET_S = was
+        RUNNING.clear()
+    eq(((d / "settings.ini").read_text() != INI, m._get_last(a).get("gfx_pending"), m._get_last(a)["preset"], len(m._stamps(a))), (True, None, "calidad", 1))
+
+
+@test
 def a_shortcut_that_changes_after_a_session_nobody_saw():
     a = 3100018910
     f, alfa, bravo = alfa_bravo(a, "fugaz2")
