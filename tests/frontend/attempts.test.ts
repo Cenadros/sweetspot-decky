@@ -117,7 +117,7 @@ function panel() {
     onScreen: { get appid() { return s.appid; }, get whose() { return s.whose; } }, currentAppId: () => onGame(), shownWhose: { get current() { return s.whose; }, set current(w: string) { s.whose = w; } },
     setUserPicked: (x: boolean) => { s.picked = x; }, setPresetIdx: (i: number) => { s.idx = i; }, setEv: (e: any) => { s.ev = e; }, setFpsDraft: (x: any) => { s.draft = x; draw(); },
     forgetGame: () => { s.picked = false; tries.game(); }, sayRefused: () => toasts.push("refused"), toaster: { toast: () => toasts.push("error") },
-    loadGame: (l: any, f: any, c: any, i: number, fresh: boolean, apply: (x: any) => void) => loadGame(l, f, c, i, fresh, (x) => batch(() => apply(x))),
+    loadGame: (l: any, f: any, c: any, i: number, fresh: boolean, apply: (x: any) => void) => loadGame(l, { ...f, late: undefined }, c, i, fresh, (x) => batch(() => apply(x))),
     steady: (f: () => unknown) => f(), pause: nothing, orUnsteady: () => (e: unknown) => { throw e; }, setUnsteady: nothing, Unsteady: class {},
     getGame: (a: number) => new Promise((ok, no) => gets.push({ of: String(a), ok: (g) => ok({ whose: a === 1 ? "A" : "B", fps_target: g.target, ...g }), no: () => no(new Error("made up")) })),
     getAppDetails: async () => null, listCustomTools: async () => [], hasLaunchOriginal: async () => false };

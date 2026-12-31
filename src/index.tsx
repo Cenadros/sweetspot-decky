@@ -546,11 +546,13 @@ function Content() {
   // Only the newest load of the game on screen is shown: an older answer arriving late (a research that ended, a
   // proposal discarded, switching games and back) never brings back what was there before
   const loads = useRef(perGame()).current;
+  useEffect(() => loads.stop, []);
   const [unsteady, setUnsteady] = useState<string | null>(null); // it couldn't be loaded, or it can't be told which game it is: why
   const reload = (id: number, fresh = false, attempt = tries.now(), goals = tries.telling(id)) =>
     loadGame(loads, { game: (a, f) => steady(() => getGame(a, f), () => pause(1000)), details: getAppDetails, tools: listCustomTools, saved: hasLaunchOriginal,
       // (what was on screen stays; with nothing on it, it's said instead of waiting for ever: the backend's own words only if they're for the player)
-      lost: (e) => setUnsteady((e instanceof Unsteady && e.message) || t("panel.failed")) },
+      lost: (e) => setUnsteady((e instanceof Unsteady && e.message) || t("panel.failed")),
+      late: () => { setUnsteady(t("panel.failed")); asked.current = null; setAgain(false); } },
       currentAppId, id, fresh, // fresh ("Check again"): no look reused
       ({ g, d, tools, saved }) => applyGame(id, fresh, g, d, tools, saved, attempt, goals))
       .catch(orUnsteady(() => {})); // (whoever asked goes on; any other failure is one for them too)
@@ -558,13 +560,14 @@ function Content() {
   const loadAlone = (id: number, fresh?: boolean) => void reload(id, fresh).catch((e) => console.error("SweetSpot: it couldn't be loaded", e));
   const reloadRef = useRef(reload);
   reloadRef.current = reload;
-  // "Try again", with nothing else on screen: its button stays till that load ends, so that the pad's focus has where to be; pressed again meanwhile, it
+  // "Try again", with nothing else on screen: its button stays till that load ends or takes too long, so that the pad's focus has where to be; pressed again meanwhile, it
   // asks for nothing more. However it fails, it can be pressed again; on another game it's another one's (asked.current is dropped)
   const [again, setAgain] = useState(false);
   const asked = useRef<object | null>(null);
   const retry = (load: () => Promise<unknown>) => {
     if (asked.current || appidRef.current !== appid) return;
     const mine = (asked.current = {});
+    openedSince.current = false;
     setAgain(true);
     void load().catch((e) => console.error("SweetSpot: it couldn't be loaded", e)).then(() => { if (asked.current === mine) asked.current = null, setAgain(false); });
   };
@@ -597,6 +600,7 @@ function Content() {
   };
   const infoRef = useRef(info);
   infoRef.current = info;
+  const openedSince = useRef(false); // the menu was opened after its first load began
 
   const qamVisible = useQuickAccessVisible();
   const visibleNow = useRef(qamVisible);
@@ -638,10 +642,15 @@ function Content() {
       if (readAnew.current) readAnew.current = "asked"; // (this one's data are asked for right here; till they're in, nothing of the other one's goes out)
       forgetGame();
     }
-    setUnsteady(null);
-    asked.current = null;
-    setAgain(false);
-    if (id !== appid || !askedAnew) loadAlone(id, id !== appid); // (two at once of the same: only the last one counts, and if it failed the other's was lost)
+    // (its first load is still on its way: another isn't asked for beside it, and what's said of it stays. As the menu's opened, it's read again once it's in)
+    if (id === appid && !info && loads.pending(id)) openedSince.current = qamVisible || openedSince.current;
+    else {
+      openedSince.current = false;
+      setUnsteady(null);
+      asked.current = null;
+      setAgain(false);
+      if (id !== appid || !askedAnew) loadAlone(id, id !== appid); // (two at once of the same: only the last one counts, and if it failed the other's was lost)
+    }
     // Listen live to Steam changes (Proton and launch options), wherever they come from
     let reg: { unregister: () => void } | undefined;
     try {
@@ -653,6 +662,11 @@ function Content() {
     }
     return () => reg?.unregister();
   }, [qamVisible, switchTick]);
+  useEffect(() => {
+    if (!appid || !info || !openedSince.current) return;
+    openedSince.current = false;
+    loadAlone(appid);
+  }, [info]);
 
   if (!appid) return <GameList />;
 

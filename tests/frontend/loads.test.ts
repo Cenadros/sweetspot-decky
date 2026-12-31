@@ -2,7 +2,7 @@
 // bring back an older state. Run: node --experimental-strip-types tests/frontend/loads.test.ts (CI: frontend job).
 import { readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
-import { loadGame, perGame } from "../../src/loads.ts";
+import { loadGame, perGame, WAIT_MS } from "../../src/loads.ts";
 import { another, Another, looks, orUnsteady, readsOf, steady, strays, Unsteady } from "../../src/looks.ts";
 import { attempts } from "../../src/attempts.ts";
 import * as M from "../../src/measure.ts";
@@ -333,6 +333,9 @@ function content() {
   let at = 0, due = true, polls: (() => void)[] = [], api: any;
   const same = (a?: unknown[], b?: unknown[]) => !!a && !!b && a.length === b.length && a.every((x, i) => Object.is(x, b[i]));
   const steam = { id: 1 as number | null }, kept: any = { 1: { goal: "equilibrado", isNew: true } }, orders: string[] = [], gets: { id: number; go: (g: any) => void; no: () => void }[] = [], on = pad();
+  const timers = new Map<number, [number, () => void]>();
+  let now = 0, last = 0; // the loads' time, that goes by only as the test says
+  const clock = { set: (f: () => void, ms: number) => (timers.set(++last, [now + ms, f]), last), clear: (h: any) => void timers.delete(h) };
   const powers: (() => void)[] = [], seen: (number | null)[] = [], o = { holdPower: false, watts: 15, epoch: 0, visible: true };
   const answer = (id: number, word: string) => ({ word, goal: kept[id].goal, whose: kept[id].whose ?? "A", obs_epoch: o.epoch });
   let run: any[] = [];
@@ -351,7 +354,7 @@ function content() {
     pdcLaunchTokens: async () => [], pdcMeasured: async () => null, look: async () => ({ done: true, out: {} }), readsOf, Another,
     getAppDetails: async () => ({ compat: "", launch: "" }), listCustomTools: async () => [], hasLaunchOriginal: async () => false, getDevice: async () => ({}), deviceCache: {}, lastTab: "perfil",
     useQuickAccessVisible: () => o.visible, useTrial: () => ({}), oneAtATime: { busy: () => false }, researchListeners: new Set(), reloadOn: () => false, forgetOutcome: () => {}, setDynamic: () => {}, t: String, PANEL_SAVED: "",
-    PRESETS: ["bateria", "equilibrado", "calidad"], GOALS: ["bateria", "equilibrado", "calidad"], looks, another, steady, orUnsteady, Unsteady, strays, pause: async () => {}, perGame, loadGame, attempts,
+    PRESETS: ["bateria", "equilibrado", "calidad"], GOALS: ["bateria", "equilibrado", "calidad"], looks, another, steady, orUnsteady, Unsteady, strays, pause: async () => {}, perGame: () => perGame(clock), loadGame, attempts,
     h, Fragment: "fragment", PanelSection: "PanelSection", PanelSectionRow: "PanelSectionRow", DialogButton: "DialogButton", Spinner: "Spinner", appName: (id: number) => `Game ${id}`,
   };
   const body = new Function(...Object.keys(env), "api", `{ ${CONTENT} }`) as (...a: any[]) => any;
@@ -373,6 +376,13 @@ function content() {
     draw: async () => { due = true; await settled(); },
     poll: async () => { polls.forEach((f) => f()); await settled(); },
     answer: async (i: number, word: string, left = 0) => { gets[i].go({ word, left }); await settled(); },
+    /** That time goes by, with the poll going on */
+    pass: async (ms: number) => {
+      now += ms;
+      for (const [i, [at, f]] of [...timers]) if (at <= now && timers.delete(i)) f();
+      polls.forEach((f) => f()), await settled();
+    },
+    timers, close: () => effects.forEach((x) => x.end?.()),
     /** The menu is closed and opened again */
     reopen: async () => { o.visible = false, due = true; await settled(); o.visible = true, due = true; await settled(); },
     /** Picks a priority, as doPickGoal does */
@@ -938,11 +948,11 @@ await test("a game's first load fails: it's said, in the plugin's own words, ins
   eq(unheard, [], "and no failure's left for nobody");
 });
 
-await test("the menu opened again before the first load ends: only the newest one says whether it came, whichever ends last", async () => {
+await test("asked for again before the first load ends: only the newest one says whether it came, whichever ends last", async () => {
   for (const how of ["call", "unsteady"] as const) for (const then of ["comes", "call", "unsteady"] as const) for (const oldLast of [false, true]) {
     const p = content(), what = `${how}, ${then}, ${oldLast}`;
-    await p.settled(), await p.reopen();
-    const [old, ...more] = p.gets, now = more.at(-1)!; // (one more as it's closed)
+    await p.settled(), void p.api().reload(1).catch(() => {}), await p.settled(); // (a research of its own ended)
+    const [old, now] = p.gets;
     const newest = async () => { then === "comes" ? now.go({ word: "now" }) : await FAILS[then](p, now); await p.settled(); };
     const ends = then === "comes" ? "panel" : SAID[then];
     if (!oldLast) await FAILS[how](p, old), eq(p.on.screen(), "", `${what}: still on its way`);
@@ -951,8 +961,8 @@ await test("the menu opened again before the first load ends: only the newest on
     if (oldLast) await FAILS[how](p, old), eq(p.on.screen(), ends, `${what}: nothing's changed by the old one`);
   }
   const p = content(); // the newest fails, and an older one comes after it: it isn't shown, as ever
-  await p.settled(), await p.reopen();
-  await FAILS.call(p, p.gets.at(-1)!), await p.answer(0, "old");
+  await p.settled(), void p.api().reload(1).catch(() => {}), await p.settled();
+  await FAILS.call(p, p.gets[1]), await p.answer(0, "old");
   eq([p.on.screen(), p.shown()[1]], [FAILED, null]);
 });
 
@@ -1006,6 +1016,87 @@ await test("whoever waits for a load: true only if it's the one shown; false if 
     await p.settled(), await p.answer(p.gets.length - 1, "now");
     eq([await good, p.shown()[1]], ["true", ["A", "now"]], `${shown}`);
   }
+  eq(unheard, []);
+});
+
+await test("no answer to a game's first load: said after a while, with a way to try again; nothing's asked for by itself, nor by closing and opening the menu, and a slow answer is still shown", async () => {
+  for (const opened of [false, true]) {
+    const p = content();
+    await p.settled(), await p.pass(WAIT_MS - 1);
+    eq([p.on.screen(), p.gets.length], ["", 1], "not yet");
+    if (opened) await p.reopen(), eq([p.on.screen(), p.gets.length], ["", 1], "opened again: that one's still on its way");
+    await p.pass(1), p.on.down();
+    for (let i = 0; i < 5; i++) await p.pass(WAIT_MS);
+    if (opened) await p.reopen();
+    eq([p.on.screen(), p.on.button(), p.gets.length, p.orders, p.timers.size], [FAILED, RETRY, 1, [], 0], `${opened}`);
+    await p.answer(0, "slow");
+    eq([p.on.screen(), p.shown()[1]], ["panel", ["A", "slow"]], `${opened}: slow, and it's the only one asked for`);
+    eq(p.gets.length, opened ? 2 : 1, `${opened}: read again once it's in, if the menu was opened since`);
+    if (opened) await p.answer(1, "now"), eq([p.shown()[1], p.gets.length, p.timers.size], [["A", "now"], 2, 0], "and once");
+  }
+});
+
+await test("tried again with no answer either: once at a time, the pad stays on it and it can be pressed again; and only the newest one's answer is shown", async () => {
+  for (const ends of ["comes", "call", "unsteady"] as const) {
+    const p = content();
+    await p.settled(), await p.pass(WAIT_MS), p.on.down();
+    p.on.press(), p.on.press(), await p.settled(), await p.pass(WAIT_MS - 1), await p.reopen();
+    eq([p.on.button(), p.gets.length, p.timers.size], [AGAIN, 2, 1], `${ends}: being asked for, also as the menu's opened again`);
+    await p.answer(0, "the first one's");
+    eq([p.on.button(), p.shown()[1]], [AGAIN, null], `${ends}: nobody waits for that one any more`);
+    await p.pass(1);
+    eq([p.on.button(), p.gets.length, p.timers.size], [RETRY, 2, 0], `${ends}: nor this one answers`);
+    p.on.press(), await p.settled();
+    eq([p.on.button(), p.gets.length], [AGAIN, 3], ends);
+    p.gets[1].no(), await p.settled();
+    eq([p.on.button(), p.on.screen()], [AGAIN, "panel.failed|" + AGAIN], `${ends}: the second one's failure isn't of the third`);
+    await p.pass(1000);
+    if (ends === "comes") await p.answer(2, "now");
+    else await FAILS[ends](p, p.gets[2]);
+    eq([p.on.screen(), p.timers.size, p.gets.length], [ends === "comes" ? "panel" : SAID[ends], 0, ends === "unsteady" ? 5 : 3], `${ends}: asked for since the menu was opened, it isn't read again`);
+  }
+});
+
+await test("a slow answer in time, and one that fails in time: nothing's said later of them", async () => {
+  const p = content();
+  await p.settled(), await p.pass(WAIT_MS - 1), await p.answer(0, "in time");
+  eq([p.on.screen(), p.timers.size], ["panel", 0]);
+  void p.api().reload(1), await p.settled(), await p.pass(WAIT_MS);
+  eq([p.on.screen(), p.shown()[1], p.gets.length], ["panel", ["A", "in time"], 2], "with its data on screen, one that doesn't come takes nothing away");
+  await p.answer(1, "later"), eq(p.shown()[1], ["A", "later"]);
+  const q = content();
+  await q.settled(), await FAILS.unsteady(q, q.gets[0]), await q.pass(WAIT_MS);
+  eq([q.on.screen(), q.timers.size], [SAID.unsteady, 0], "it keeps why");
+});
+
+await test("another game, and back, with no answer: each visit has its own time, and what's late of another one says nothing", async () => {
+  const p = content();
+  p.kept[2] = { goal: "equilibrado", isNew: true, whose: "B" };
+  await p.settled(), await p.pass(WAIT_MS - 1000);
+  p.steam.id = 2, await p.poll(), await p.pass(1000);
+  eq([p.on.screen(), p.gets.length], ["", 2], "the first game's time isn't this one's");
+  p.steam.id = 1, await p.poll(), await p.pass(WAIT_MS - 1000);
+  eq([p.on.screen(), p.gets.map((x) => x.id)], ["", [1, 2, 1]], "nor is the second one's, nor the first visit's");
+  await p.answer(0, "first visit"), await p.answer(1, "B's");
+  eq([p.on.screen(), p.shown()], ["", [1, null, null]]);
+  await p.pass(1000);
+  eq([p.on.screen(), p.timers.size], [FAILED, 0], "its own");
+  p.on.down(), p.on.press(), await p.settled(), p.steam.id = 2, await p.poll();
+  eq([p.on.screen(), p.gets.length], ["", 5], "tried again, and another game by then: none of it's left");
+  await p.pass(WAIT_MS), eq(p.on.screen(), FAILED), await p.answer(3, "A's"), await p.answer(4, "B's own");
+  eq([p.on.screen(), p.shown().slice(0, 2)], ["panel", [2, ["B", "B's own"]]]);
+});
+
+await test("the panel closes with a load on its way: no time's left running, nor runs for one that begins later", async () => {
+  const p = content();
+  await p.settled();
+  void p.api().reload(1).catch(() => {}), await p.settled();
+  eq([p.gets.length, p.timers.size], [2, 1], "only the newest one's");
+  p.close();
+  eq(p.timers.size, 0);
+  void p.api().reload(1).catch(() => {}), await p.settled();
+  eq(p.timers.size, 0);
+  p.gets.forEach((x) => x.no()), await p.settled();
   eq(unheard, []);
 });
 
