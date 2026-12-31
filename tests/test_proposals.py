@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT / "py_modules"))
 sys.path.insert(0, str(ROOT / "tests"))
 from advisor import evidence, experiment as X, gains as G, powersearch, proposals as P, watching as W  # noqa: E402
 from test_experiment import FILES, at, saved, ses, whole  # noqa: E402
-from test_gains import FOUR, R, ROWS, S, T, TOP  # noqa: E402
+from test_gains import FOUR, R, ROWS, S, T, TOP, read_by  # noqa: E402
 from test_one_session import kept_now  # noqa: E402
 from test_watching import close  # noqa: E402
 
@@ -1184,6 +1184,54 @@ def worse_with_the_change_is_said():
     eq([P._worse(y), P._worse({**y, "sides": [rows, spare(1)]}), P._worse({**y, "sides": [rows, []]}), P._worse({**y, "sides": [[], rows]})], [True, False, False, False])
     stutters = [{**r, "perf": {**r["perf"], "state": "unstable"}} for r in spare(1)]
     eq(P._worse({**y, "sides": [rows, stutters]}), True, "the same FPS, and not smooth any more")
+    # nobody saw how smooth it was, in one or in the others: that isn't worse. Below the target it is, whoever read it
+    unseen = [{**r, "perf": {**r["perf"], "state": "reached", "low": None}} for r in spare(2)]
+    under = [{**r, "perf": {**r["perf"], "low": None}} for r in gpu(1, values=low, base=58.5)]
+    eq([P._worse({**y, "sides": s}) for s in ([rows, unseen[:1]], [unseen, stutters], [unseen, unseen[:1]], [unseen, under])], [False, False, False, True])
+
+
+@test
+def worse_is_told_by_the_last_one_against_what_was_read_before():
+    """Three sessions before, up to three with the change, and which reader each had: the notice is about the last one, by its own figures only."""
+    low = {**TOP, S: "2"}
+    def side(values, base, who, lows, hidden=5):
+        rows = ses(values, len(who), {}, base=base)
+        return [read_by([r], "panel" if w == "p" else "gamescope", x / 60, hidden)[0] for r, w, x in zip(rows, who, lows)]
+    def told(was, now, a=(59, 59, 59), b=(49, 49, 49), to=69, base=62, hidden=5):
+        rows, news = side(TOP, base, was, a, hidden), side(low, to, now, b, hidden)
+        e = G.propose(ROWS, TOP, {}, G.context(rows[-1]))
+        eq(e["values"], low)
+        x = X.applied(X.accept(X.offer("t", e, TOP, [G.print_of(rows[0]), G.print_of(news[0])], whole(TOP), FILES, G.context(rows[-1]), rows), 0), 1)
+        eq([x["state"], len(x["sides"][0])], ["applied", len(was)])
+        for t, r in enumerate(news):
+            x = X.session(x, r, 9 + t)
+        eq(x["sides"], [rows, news], "each of them was noted")
+        o, worse = choose(rows + news, game(rows + news, low), test=x), P._worse(x)
+        # (with three of each it's over: what's said then is what it's concluded, and not this)
+        open_ = x["state"] == "applied"
+        eq([open_, o["why"] == "test_open", {"kind": "worse"} in o["notices"]], [len(now) < 3 or len(was) < 3, open_, open_ and worse])
+        return worse
+    one, every = ("pgg", "gpg", "ggp"), [w for n in (1, 2, 3) for w in map("".join, itertools.product("gp", repeat=n))]
+    for was in ("ggg", *one):
+        for now in every:
+            for hidden in (5, 60):
+                eq(told(was, now, hidden=hidden), now[-1] == "g", f"{was}, {now}: more FPS and the lows fallen, if the last one says so")
+            eq(told(was, now, b=(59, 59, 59), to=62), False, f"{was}, {now}: all the same, and only who read it changes")
+            eq(told(was, now, b=(57, 57, 57), to=62), False, f"{was}, {now}: less than the noise")
+            eq(told(was, now, to=57), True, f"{was}, {now}: the target's lost, and the FPS, whoever read it")
+            eq(told(was, now, base=75, to=65, b=(59, 59, 59)), True, f"{was}, {now}: the FPS fell, over the target too")
+        # only the last one counts, not what those before it said
+        eq([told(was, "ggg", b=(49, 49, 59)), told(was, "ggg", b=(59, 59, 49))], [False, True], was)
+        # seen to be smooth before, and seen not to be now, though it's within the noise of the lows
+        eq(told(was, "g", (49, 49, 49), (47, 47, 47), 62), True, was)
+    # those before don't agree on their lows: that's their noise
+    eq([told(w, "g", a, (52, 52, 52)) for w, a in (("ggg", (59, 50, 59)), ("pgg", (59, 59, 50)))], [False, False])
+    # fewer than two that say how the lows were: nobody knows
+    eq([told(w, "g") for w in ("ppg", "pgp", "gpp", "ppp", "gp", "pp")], [False] * 6)
+    eq(told("ppg", "g", (59, 59, 59), (40, 40, 40), 62), False, "nor that it isn't smooth any more")
+    eq(told("ppp", "p", to=57), True, "the target needs no lows")
+    eq([told(w, "p", base=59.4, to=58.2) for w in ("ppp", "pgp", "ggg")], [True] * 3, "nor does losing it by less than the noise of the FPS")
+    eq([told("pgg", "gg", (49, 49, 49), b, 62) for b in ((47, 49), (49, 47))], [False, True], "the one that isn't smooth has to be the last")
 
 
 @test

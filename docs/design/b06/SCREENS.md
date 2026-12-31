@@ -73,7 +73,7 @@ if it wasn't.
 | 25 | [Ended, nothing changed](screens/25-ended-with-nothing-changed.png) | any end with `applied: false` | there's nothing to go back from |
 | 26 | [Offer more image](screens/26-offer-more-image.png) · [en](screens/26-offer-more-image-en.png) | `exp.dir: up` | the target comes first |
 | 27 | [Couldn't be written](screens/27-could-not-write.png) | the write failed, here or going back | how it was left, and what to do |
-| 28 | [Worse during the test](screens/28-worse-during-the-test.png) · [en](screens/28-worse-during-the-test-en.png) | the last session with the change holds the target less than every one before, or its FPS or lows are under them by more than `gains.noise` | the way out now: `stop()`, then 18. Nothing's concluded |
+| 28 | [Worse during the test](screens/28-worse-during-the-test.png) · [en](screens/28-worse-during-the-test-en.png) | the last session with the change holds the target less than every one before, or its FPS or lows are under them by more than `gains.noise`. By its own figures only; how smooth it was before, by the sessions that say it, two at least | the way out now: `stop()`, then 18. Nothing's concluded |
 | 29 | [Apply without comparing](screens/29-apply-without-comparing.png) · [en](screens/29-apply-without-comparing-en.png) | from 01 or 26; no test | what's written, that nothing will be known of it, and what Restore puts back |
 | 30 | [This game's tests](screens/30-ask-for-it-again.png) · [en](screens/30-ask-for-it-again-en.png) | what was turned down, or ended as a hint | how to ask for it. Always the last card in Optimizar, if there's any; with a test going on it says "Cuando acabe la prueba en marcha", with no buttons |
 

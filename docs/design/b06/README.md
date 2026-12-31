@@ -18,6 +18,10 @@
   (fewer watts, better lows) is an improvement: it isn't kept nor remembered as one (`target_lost`). If only some do, it's seen again
   (`target_doubtful`), with nothing else moving too, and if a third doesn't settle it, nobody knows. Smoothness that
   couldn't be seen isn't the target lost: it's said apart (`smoothness_unknown`), and it's no improvement either.
+  That goes both ways (`less`): not seen in the reference, one that stutters with the change hasn't lost it either. Nor is it a notice of
+  "worse during the test", nor holding it more (`holds_more`): only another reader.
+- **Lows go by the sessions that have them**, at least two of each side: one that another reader measured says nothing of them, and doesn't
+  hide a fall the others repeat. With fewer, they aren't known: neither better nor worse.
 - **The power limit doesn't move**: one, known at both ends, and the same. An Auto-TDP, one that waits, one the player moved, one nobody
   set or one that can't be read may be measured, and proves nothing of the graphics (`power_not_fixed`).
 - **Nothing changed while it was played**, by what was noted at both ends and in between, and not by its verdict, that may have been
