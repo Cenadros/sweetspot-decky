@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { loadGame, perGame } from "../../src/loads.ts";
 import { another, Another, looks, orUnsteady, readsOf, steady, strays } from "../../src/looks.ts";
 import { attempts } from "../../src/attempts.ts";
+import * as M from "../../src/measure.ts";
 import { reloadOn, gameCard, type GameResearch } from "../../src/research.ts";
 
 let passed = 0, failed = 0;
@@ -287,18 +288,47 @@ const PART = (from: string, to: string) => {
   if (i < 0 || j < 0 || INDEX.indexOf(from, i + 1) >= 0) throw new Error(`the panel's code moved: ${from}`);
   return INDEX.slice(i, j);
 };
+const JSX = { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None, jsx: ts.JsxEmit.React, jsxFactory: "h", jsxFragmentFactory: "Fragment" } };
 const CONTENT = ts.transpileModule(PART("  const [appid, setAppid] = useState", "  if (!appid) return <GameList />;") + `
   api.now = { reload, tries, setEv, setPresetIdx, shown: () => [appid, info && [info.whose, info.word], ev && ev.word] };
-  if (!appid || !info || !details) return;
+  if (!appid) return "list";
+` + PART("  if (!info && unsteady !== null) {", "  const p = info.profile;") + `
   const preset = PRESETS[presetIdx], evStale = !!ev && ev.goal !== preset;
   const panelState = { state: info.left ? "not_optimized" : "optimized", goal: preset }, obs = { power: { current: pdc ? pdc.watts : null } };
-` + PART("  const epoch = ev?.obs_epoch ?? 0;", "\n  return (\n    <div className=\"aa-root\">"), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
+` + PART("  const epoch = ev?.obs_epoch ?? 0;", "\n  return (\n    <div className=\"aa-root\">") + `\n  return "panel";`, JSX).outputText;
+
+type Drawn = { type: unknown; props: any; children: any[] };
+const h = (type: unknown, props: any, ...children: any[]): Drawn => ({ type, props: props ?? {}, children });
+/** What's on screen for the pad: each button by its place, that React keeps the same one while neither it nor what it's in changes. The one the pad is on is
+ * lost as soon as one drawing goes without it, though another like it is drawn later. */
+function pad() {
+  let on: string | null = null, tree: any = null;
+  const spots = (n: any, at = "", out = new Map<string, Drawn>()) => {
+    if (Array.isArray(n)) n.forEach((x, i) => spots(x, `${at}/${x?.props?.key ?? i}`, out));
+    else if (n && typeof n === "object") {
+      const here = `${at}<${String(n.type)}>`;
+      if (n.type === "DialogButton") out.set(here, n);
+      spots(n.children, here, out);
+    }
+    return out;
+  };
+  const text = (n: any): string => (Array.isArray(n) ? n.map(text).join("|") : n && typeof n === "object" ? text(n.children) : typeof n === "string" ? n : "");
+  return {
+    drawn: (x: any) => { tree = x; if (on !== null && !spots(x).has(on)) on = null; },
+    /** Down to the first button there is */
+    down: () => { on = [...spots(tree).keys()][0] ?? null; return on !== null; },
+    button: () => (on === null ? null : text(spots(tree).get(on))),
+    press: () => { if (on === null) throw new Error("the pad has nothing to press"); spots(tree).get(on)!.props.onClick(); },
+    held: () => spots(tree).get(on!)!.props.onClick as () => void,
+    screen: () => text(tree),
+  };
+}
 
 function content() {
   const cells: any[] = [], effects = new Map<number, { deps: unknown[]; end?: () => void }>();
   let at = 0, due = true, polls: (() => void)[] = [], api: any;
   const same = (a?: unknown[], b?: unknown[]) => !!a && !!b && a.length === b.length && a.every((x, i) => Object.is(x, b[i]));
-  const steam = { id: 1 as number | null }, kept: any = { 1: { goal: "equilibrado", isNew: true } }, orders: string[] = [], gets: { id: number; go: (g: any) => void }[] = [];
+  const steam = { id: 1 as number | null }, kept: any = { 1: { goal: "equilibrado", isNew: true } }, orders: string[] = [], gets: { id: number; go: (g: any) => void; no: () => void }[] = [], on = pad();
   const powers: (() => void)[] = [], seen: (number | null)[] = [], o = { holdPower: false, watts: 15, epoch: 0, visible: true };
   const answer = (id: number, word: string) => ({ word, goal: kept[id].goal, whose: kept[id].whose ?? "A", obs_epoch: o.epoch });
   let run: any[] = [];
@@ -312,21 +342,22 @@ function content() {
     // what's kept
     setPanelState: async (id: number, x: any) => { if (x.whose !== (kept[id].whose ?? "A")) return false; orders.push(`panel ${id}`); kept[id].panel = x; if (x.state === "optimized") kept[id].isNew = false; return true; },
     gameStateCall: async (id: number, x: any) => { if (x.whose !== (kept[id].whose ?? "A")) return answer(id, "looked"); orders.push(`obs ${id}`); seen.push(x.power.current); kept[id].obs = x.power; return answer(id, "looked"); },
-    getGame: (id: number) => new Promise((ok) => gets.push({ id, go: (g) => ok({ i18n: {}, ...g, goal: kept[id].goal, whose: kept[id].whose ?? "A", eval: answer(id, g.word) }) })),
+    getGame: (id: number) => new Promise((ok, no) => gets.push({ id, no: () => no(new Error("made up")), go: (g) => ok({ i18n: {}, ...g, goal: kept[id].goal, whose: kept[id].whose ?? "A", eval: answer(id, g.word) }) })),
     pdcTdp: (id: number) => (o.holdPower ? ((w) => new Promise((ok) => powers.push(() => ok({ watts: w, min: 5, id }))))(o.watts) : Promise.resolve({ watts: o.watts, min: 5, id })),
     pdcLaunchTokens: async () => [], pdcMeasured: async () => null, look: async () => ({ done: true, out: {} }), readsOf, Another,
     getAppDetails: async () => ({ compat: "", launch: "" }), listCustomTools: async () => [], hasLaunchOriginal: async () => false, getDevice: async () => ({}), deviceCache: {}, lastTab: "perfil",
     useQuickAccessVisible: () => o.visible, useTrial: () => ({}), oneAtATime: { busy: () => false }, researchListeners: new Set(), reloadOn: () => false, forgetOutcome: () => {}, setDynamic: () => {}, t: String, PANEL_SAVED: "",
     PRESETS: ["bateria", "equilibrado", "calidad"], GOALS: ["bateria", "equilibrado", "calidad"], looks, another, steady, orUnsteady, strays, pause: async () => {}, perGame, loadGame, attempts,
+    h, Fragment: "fragment", PanelSection: "PanelSection", PanelSectionRow: "PanelSectionRow", DialogButton: "DialogButton", Spinner: "Spinner", appName: (id: number) => `Game ${id}`,
   };
-  const body = new Function(...Object.keys(env), "api", `{ ${CONTENT} }`) as (...a: any[]) => void;
+  const body = new Function(...Object.keys(env), "api", `{ ${CONTENT} }`) as (...a: any[]) => any;
   const box: any = {};
   const settled = async () => {
     for (let i = 0; i < 12; i++) {
       for (let n = 0; due; n++) {
         if (n > 50) throw new Error("it never stops drawing");
         due = false, at = 0, run = [];
-        body(...Object.values(env), box);
+        on.drawn(body(...Object.values(env), box));
         run.forEach((f) => f());
       }
       await tick();
@@ -334,7 +365,7 @@ function content() {
   };
   api = () => box.now;
   return {
-    steam, kept, orders, gets, powers, seen, o, settled, api, shown: () => box.now.shown(),
+    steam, kept, orders, gets, powers, seen, o, on, settled, api, shown: () => box.now.shown(),
     draw: async () => { due = true; await settled(); },
     poll: async () => { polls.forEach((f) => f()); await settled(); },
     answer: async (i: number, word: string, left = 0) => { gets[i].go({ word, left }); await settled(); },
@@ -815,6 +846,105 @@ await test("at Home, late: with the list there, another game, or another owner, 
     await p.answer(1, "B's");
     eq([p.shown(), p.orders, JSON.stringify(p.kept)], [[1, ["B", "B's"], "B's"], [], was]);
   }
+});
+
+// The pad's focus while the panel is loaded again
+const RETRY = "m3.retry", AGAIN = "common.retrying";
+/** A game's first load can't tell which game it is: said, with a button to try again, and the pad on it */
+async function stuck() {
+  const p = content();
+  p.kept[2] = { goal: "equilibrado", isNew: true, whose: "B" };
+  await p.settled();
+  for (let i = 0; i < 3; i++) p.gets.at(-1)!.go({ unsteady: true, error: "can't be told" }), await p.settled();
+  eq([p.on.screen(), p.on.down(), p.on.button()], ["can't be told|" + RETRY, true, RETRY]);
+  return p;
+}
+
+await test("tried again and it fails again, one way or another: the pad stays on the same button all along, and it asks once at a time", async () => {
+  const p = await stuck();
+  for (const how of ["unsteady", "failed", "unsteady"]) {
+    const n = p.gets.length;
+    p.on.press(), p.on.press(), await p.settled();
+    eq([p.on.button(), p.gets.length], [AGAIN, n + 1], `${how}: being asked for, once`);
+    p.on.press(), await p.settled();
+    eq(p.gets.length, n + 1, `${how}: nor pressed again meanwhile`);
+    if (how === "failed") p.gets.at(-1)!.no(), await p.settled();
+    else for (let i = 0; i < 3; i++) p.gets.at(-1)!.go({ unsteady: true, error: "can't be told" }), await p.settled();
+    eq([p.on.screen(), p.on.button()], ["can't be told|" + RETRY, RETRY], `${how}: and it can be pressed again`);
+  }
+});
+
+await test("tried again and it comes: the panel takes the button's place, and loaded again with the game the same it never goes away", async () => {
+  const p = await stuck();
+  p.on.press(), await p.settled();
+  await p.answer(p.gets.length - 1, "now");
+  eq([p.on.screen(), p.on.button(), p.shown()[1]], ["panel", null, ["A", "now"]]);
+  const n = p.gets.length, seen: string[] = [], drawn = p.on.drawn;
+  p.on.drawn = (x) => { drawn(x), seen.push(p.on.screen()); };
+  void p.api().reload(1), await p.settled(), await p.answer(n, "later");
+  await p.reopen(), await p.answer(n + 1, "opened again");
+  eq([[...new Set(seen)], p.shown()[1]], [["panel"], ["A", "opened again"]], "the panel, in every drawing");
+});
+
+await test("another game while it's tried again: its button isn't the one before's, what comes late changes nothing, and one kept from before asks for nothing", async () => {
+  for (const how of ["comes", "fails"]) for (const back of [false, true]) for (const last of [false, true]) {
+    const p = await stuck(), what = `${how}, ${back}, ${last}`, old = p.on.held();
+    p.on.press(), await p.settled();
+    const first = p.gets.at(-1)!;
+    p.steam.id = 2, await p.poll();
+    eq([p.on.button(), p.on.screen(), p.gets.at(-1)!.id], [null, "", 2], `${what}: the pad isn't left on a button of another game`);
+    if (back) p.steam.id = 1, await p.poll();
+    const n = p.gets.length, id = back ? 1 : 2;
+    if (!back) old(), await p.settled(), eq(p.gets.length, n, `${what}: one kept from before`);
+    const late = async () => { how === "comes" ? first.go({ word: "late" }) : first.no(); await p.settled(); };
+    if (!last) await late(), eq([p.on.screen(), p.shown()], ["", [id, null, null]], `${what}: late`);
+    for (let i = 0; i < 3; i++) p.gets.at(-1)!.go({ unsteady: true, error: "nor this one" }), await p.settled();
+    eq([p.on.screen(), p.on.button()], ["nor this one|" + RETRY, null], `${what}: its own, to be pressed anew`);
+    p.on.down(), p.on.press(), await p.settled();
+    eq([p.gets.at(-1)!.id, p.gets.length, p.on.button()], [id, n + 3, AGAIN], what);
+    if (last) await late(), eq([p.on.button(), p.shown()], [AGAIN, [id, null, null]], `${what}: this one's still being asked for`);
+  }
+});
+
+const MEASURE = ts.transpileModule(PART("function MeasureTab({", "  const d = s.d;\n  const hist = ") + `  return "data " + s.d.word;\n}`, JSX).outputText;
+/** Measure as it's written in src/index.tsx up to its data, with what it asks for held by the test */
+function measure() {
+  const cells: any[] = [], on = pad(), polls = new Set<() => void>(), asked: { fps: number; ok: () => void; no: () => void }[] = [];
+  let at = 0, due = true, run: (() => void)[] = [], props: any = { appid: 1, whose: "A", onStray: () => {}, cameBack: 0, goal: "equilibrado", fps: 60, active: true };
+  const useState = (x: any) => { const i = at++; if (!(i in cells)) cells[i] = x; return [cells[i], (v: any) => { const n = typeof v === "function" ? v(cells[i]) : v; if (!Object.is(n, cells[i])) cells[i] = n, due = true; }]; };
+  const useRef = (x: any) => { const i = at++; return (cells[i] ??= { current: x }); };
+  const useEffect = (f: any, deps: unknown[]) => { const i = at++, was = cells[i]; if (was && was.deps.every((x: any, k: number) => Object.is(x, deps[k]))) return; run.push(() => { was?.end?.(); cells[i] = { deps, end: f() }; }); };
+  const read = (name: string) => (appid: number, goal: string, fps: number) => new Promise((ok, no) => (name === "get_sessions" ? asked.push({ fps, ok: () => ok({ appid, goal, fps, word: fps }), no: () => no(new Error("made up")) }) : ok({ appid, goal, fps })));
+  const env: Record<string, unknown> = { useState, useRef, useEffect, M, h, Fragment: "fragment", readsOf: () => read, look: null, Another, t: String, appName: String, TrialCard: "TrialCard", DialogButton: "DialogButton", Spinner: "Spinner",
+    setInterval: (f: () => void) => (polls.add(f), f), clearInterval: (f: () => void) => polls.delete(f) };
+  const Tab = new Function(...Object.keys(env), `${MEASURE}\nreturn MeasureTab;`)(...Object.values(env));
+  const settled = async () => { for (let i = 0; i < 12; i++) { while (due) due = false, at = 0, run = [], on.drawn(Tab(props)), run.forEach((f) => f()); await tick(); } };
+  return { on, asked, settled, goes: async (more: any) => { props = { ...props, ...more }, due = true; await settled(); }, poll: async () => { polls.forEach((f) => f()); await settled(); } };
+}
+
+await test("Measure can't be loaded and it's tried again: the pad stays on the same button till it comes, and another target doesn't take it for its own", async () => {
+  const m = measure();
+  await m.settled(), m.asked[0].no(), await m.settled();
+  m.on.down();
+  for (const n of [1, 2]) {
+    eq(m.on.button(), RETRY);
+    m.on.press(), await m.settled(), m.on.press(), await m.settled();
+    eq([m.on.button(), m.asked.length], [AGAIN, n + 1], "once at a time");
+    m.asked[n].no(), await m.settled();
+  }
+  m.on.press(), await m.settled(), await m.poll(); // its own every 30 s, with that one still to answer
+  m.asked[3].no(), await m.settled();
+  eq([m.on.button(), m.asked.length], [AGAIN, 5], "the newest one counts");
+  m.asked[4].no(), await m.settled();
+  eq(m.on.button(), RETRY);
+  m.on.press(), await m.settled(), await m.goes({ fps: 40 });
+  eq([m.on.button(), m.asked.at(-1)!.fps], [null, 40], "another target: not the button of the one before");
+  m.asked[5].no(), await m.settled();
+  eq(m.on.screen().includes(RETRY), false, "nor what came late");
+  m.asked[6].no(), await m.settled();
+  m.on.down(), eq(m.on.button(), RETRY);
+  m.on.press(), await m.settled(), m.asked[7].ok(), await m.settled();
+  eq([m.on.screen(), m.on.button()], ["data 40", null]);
 });
 
 console.log(`\n${passed}/${passed + failed} passed`);

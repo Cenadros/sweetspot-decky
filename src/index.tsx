@@ -555,6 +555,16 @@ function Content() {
       .catch(orUnsteady((why) => currentAppId() === id && setUnsteady(why || t("common.error"))));
   const reloadRef = useRef(reload);
   reloadRef.current = reload;
+  // "Try again", with nothing else on screen: its button stays till that load ends, so that the pad's focus has where to be; pressed again meanwhile, it
+  // asks for nothing more. However it fails, it can be pressed again; on another game it's another one's (asked.current is dropped)
+  const [again, setAgain] = useState(false);
+  const asked = useRef<object | null>(null);
+  const retry = (load: () => Promise<unknown>) => {
+    if (asked.current || appidRef.current !== appid) return;
+    const mine = (asked.current = {});
+    setAgain(true);
+    void load().catch((e) => console.error("SweetSpot: it couldn't be loaded", e)).then(() => { if (asked.current === mine) asked.current = null, setAgain(false); });
+  };
   const [cameBack, setCameBack] = useState(0); // loaded again because something was another game's: the rest is read again too
   const strayed = useRef(strays((a) => reloadRef.current(a), (a, whose) => currentAppId() === a && shownWhose.current === whose,
     () => setCameBack((n) => n + 1))).current;
@@ -626,6 +636,8 @@ function Content() {
       forgetGame();
     }
     setUnsteady(null);
+    asked.current = null;
+    setAgain(false);
     if (id !== appid || !askedAnew) reload(id, id !== appid); // (two at once of the same: only the last one counts, and if it failed the other's was lost)
     // Listen live to Steam changes (Proton and launch options), wherever they come from
     let reg: { unregister: () => void } | undefined;
@@ -645,7 +657,7 @@ function Content() {
     return (
       <PanelSection title={appName(appid)}>
         <PanelSectionRow><div className="aa-note">{unsteady}</div></PanelSectionRow>
-        <PanelSectionRow><DialogButton onClick={() => { setUnsteady(null); reload(appid, true); }}>{t("m3.retry")}</DialogButton></PanelSectionRow>
+        <PanelSectionRow><DialogButton onClick={() => retry(() => reload(appid, true))}>{t(again ? "common.retrying" : "m3.retry")}</DialogButton></PanelSectionRow>
       </PanelSection>
     );
   }
@@ -2496,6 +2508,7 @@ function MeasureTab({
   const [evd, setEvd] = useState<M.Slot<MeasureEvidence> | null>(null);
   const [view, setView] = useState<MView>(null);
   const [back, setBack] = useState<string | null>(null); // the row to focus again when coming back from a detail
+  const [again, setAgain] = useState<string | null>(null); // the view being asked for again: its button stays meanwhile, with the pad's focus
   const seq = useRef({ s: 0, e: 0 });
   const viewRef = useRef(key);
   viewRef.current = key;
@@ -2513,7 +2526,8 @@ function MeasureTab({
         if (e instanceof Another) return onStray(appid, whose);
         // a failed refresh keeps the last good data of this view, marked as not updated (M.settle)
         if (n === seq.current.s && viewRef.current === k) setSes((p) => M.settle(p, k, { ok: false }));
-      });
+      })
+      .finally(() => { if (n === seq.current.s) setAgain(null); });
   };
   const loadEv = () => {
     const n = ++seq.current.e;
@@ -2559,8 +2573,8 @@ function MeasureTab({
         <div className="aa-card aa-pane aa-m3-warnb">
           <div className="aa-sub">{t("m3.err.title")}</div>
           <div className="aa-note">{t("m3.err.body")}</div>
-          <DialogButton className="aa-secondary" onClick={() => { setSes(null); loadSes(); loadEv(); }}>
-            {t("m3.retry")}
+          <DialogButton className="aa-secondary" onClick={() => { if (again === key) return; setAgain(key); loadSes(); loadEv(); }}>
+            {t(again === key ? "common.retrying" : "m3.retry")}
           </DialogButton>
         </div>
       </div>
