@@ -157,12 +157,12 @@ function panel() {
     };
   };
   /** Optimize's button as it's drawn now, with what's worked out here when there's no evaluation (left: what would be left to change), and what pressing it asks for */
-  const button = (lang: "es" | "en" = "en", left = 1, at: { open: boolean; apps?: unknown; queued?: string; says?: Record<string, unknown> } = { open: false }) => {
+  const button = (lang: "es" | "en" = "en", left = 1, at: { open: boolean; apps?: unknown; queued?: string; says?: Record<string, unknown>; as?: (name: string) => void } = { open: false }) => {
     const words = (lang === "es" ? es : en) as Record<string, string>, orders: string[] = [], said_: string[] = [], held: ((x: unknown) => void)[] = [];
     const t = (k: string, v: Record<string, unknown> = {}) => (words[k] ?? `no ${k}`).replace(/\{(\w+)\}/g, (_, x) => String(v[x]));
     const h = (type: any, props: any, ...kids: any[]) => ({ type, props: props ?? {}, kids });
     const optimizeLabel = new Function("t", "tx", `${CAPS}; return optimizeLabel;`)(t, String);
-    const said = async (_a: number, _w: string | null, name: string, args: unknown[]) => { orders.push(`${name} ${args[0] ?? ""}`.trim()); if (name === "set_game_goal") await new Promise((ok) => held.push(ok)); return { done: true, out: at.says?.[name] ?? (name === "graphics_as_asked" || name === "apply_graphics" ? { ok: true } : true) }; };
+    const said = async (_a: number, _w: string | null, name: string, args: unknown[]) => { orders.push(`${name} ${args[0] ?? ""}`.trim()); at.as?.(name); if (name === "set_game_goal") await new Promise((ok) => held.push(ok)); return { done: true, out: at.says?.[name] ?? (name === "graphics_as_asked" || name === "apply_graphics" ? { ok: true } : true) }; };
     const env: Record<string, unknown> = { h, Fragment: "all", t, optimizeLabel, O, oneAtATime: once, ordersOn, order: said, tries, ofThis, firstScreen, DialogButton: "button", unanswered: { current: null },
       info: { whose: s.whose, can_apply_graphics: true, running: at.open, proposals: null, gfx_pending: at.queued ?? null }, Router: { get RunningApps() { if (at.apps === "throws") throw new Error("made up"); return at.apps; } }, appid: s.appid, preset: PRESETS[s.idx], recFps: s.target, recTdp: 15, fpsDraft: s.draft, unloaded: unloaded(), ev: s.ev,
       working: s.busy || once.busy(s.appid), busy: s.busy, optimizedNow: left === 0, nTodo: left, nChanged: left, tdpTodo: left > 0, capTodo: false, capOk: true, useAuto: false, improve: false, gState: "rows", gTodo: [], gfxQueued: false, gManualOnly: false,
@@ -1125,6 +1125,46 @@ await test("closed since the panel looked: its close is over and nothing's left 
     await b.press(), await b.goalKept();
     eq([b.orders.filter((x) => /graphics/.test(x)), b.said, p.s.busy], [[`${want} equilibrado`], [want === "queue_graphics" ? "pending:close" : "applied"], false], `${open} ${JSON.stringify(apps)}`);
   }
+});
+
+/** Optimize pressed with the game open (or not), and what happens to it as each order is on its way. */
+const midway = async (at: { open: boolean; apps?: unknown; queued?: string; says?: Record<string, unknown>; as?: (name: string) => void }, left: number, meanwhile: () => void) => {
+  const p = panel();
+  await p.start();
+  p.s.ev = offering(p.s.ev, "graphics");
+  const b = p.button("en", left, at);
+  await b.press();
+  meanwhile();
+  await b.goalKept();
+  return [b.orders.filter((x) => /graphics/.test(x)), b.said, p.s.busy];
+};
+
+await test("closed or opened while the priority was being kept: it goes by how it is then", async () => {
+  for (const says of [undefined, { queue_graphics: "closed" }]) {
+    const at = { open: true, apps: [{ appid: 1 }] as unknown, says };
+    eq(await midway(at, 1, () => { at.apps = []; }), [["apply_graphics equilibrado"], ["applied"], false]);
+  }
+  for (const open of [false, true]) {
+    const at = { open, apps: [] as unknown };
+    eq(await midway(at, 1, () => { at.apps = [{ appid: 1 }]; }), [["queue_graphics equilibrado"], ["pending:close"], false], "opened");
+  }
+  const at = { open: true, apps: [{ appid: 1 }] as unknown, queued: "calidad" };
+  eq(await midway(at, 0, () => { at.apps = []; }), [["graphics_as_asked equilibrado"], ["unchanged"], false], "with an earlier one's still kept and nothing to change");
+});
+
+await test("closed as it was being queued, with nobody left in the backend to see it: it's asked to be written, and only said if it was", async () => {
+  const go = (q: unknown, r: unknown, then: unknown = []) => {
+    const at = { open: true, apps: [{ appid: 1 }] as unknown, says: { queue_graphics: q, ...(r ? { apply_graphics: r } : {}) }, as: (n: string) => { if (n === "queue_graphics") at.apps = then; } };
+    return midway(at, 1, () => {});
+  };
+  const queued = "queue_graphics equilibrado", written = "apply_graphics equilibrado";
+  eq(await go("closed", null), [[queued, written], ["applied"], false]);
+  eq(await go(true, null), [[queued], ["pending:close"], false], "the backend saw it open, or follows its close: it's the one that writes it, once");
+  for (const there of [[{ appid: 1 }], null, "throws"]) eq(await go("closed", null, there), [[queued], ["pending:close"], false], `Steam has it open, or doesn't say: ${JSON.stringify(there)}`);
+  eq(await go("closed", { ok: false, code: "running" }), [[queued, written, queued], ["pending:close"], false], "opened again: left for its close, and no more tries");
+  eq(await go("closed", { ok: false, code: "busy" }), [[queued, written], ["pending:close"], false], "it's being written, or can't be now: it goes on queued");
+  eq(await go("closed", { ok: false, code: "moved_on" }), [[queued, written], ["failed:proposal_changed"], false]);
+  eq(await go("closed", { ok: false, code: "outside" }), [[queued, written], ["failed:outside"], false]);
 });
 
 await test("not known to be closed for sure, or opened again before it is: nothing's said to be applied, and it's left for its close", async () => {

@@ -29,6 +29,7 @@ function con(o: Partial<O.Deps> & { held?: (O.Held | "throw")[]; took?: boolean 
   const held = o.held ?? [{ watts: 10, fps: null }];
   const deps: O.Deps = {
     still: () => true,
+    open: () => false,
     setGoal: async (a, g) => (log.push(`goal ${a} ${g}`), true),
     applyGraphics: async (a, g, s) => (log.push(`gfx ${a} ${g} ${s}`), { ok: true }),
     queueGraphics: async (a, g, s) => (log.push(`queue ${a} ${g} ${s}`), true),
@@ -97,13 +98,14 @@ await test("sent isn't applied: the power limit is read back", async () => {
 });
 
 await test("the game open, opened meanwhile, or its queue refused", async () => {
-  let c = con();
+  const open = () => true;
+  let c = con({ open });
   eq(states(await O.runOptimize(c.deps, plan({ running: true, parts: ["graphics"] }))), { graphics: "pending:close" });
   eq(c.log[1], "queue 7 bateria p1");
   c = con({ applyGraphics: async () => ({ ok: false, code: "running", error: "close it" }) });
   eq(states(await O.runOptimize(c.deps, plan({ parts: ["graphics"] }))), { graphics: "pending:close" }, "opened since the panel looked");
   for (const q of [async () => false, boom, async () => undefined] as any[]) {
-    c = con({ queueGraphics: q });
+    c = con({ open, queueGraphics: q });
     eq(states(await O.runOptimize(c.deps, plan({ running: true, parts: ["graphics"] }))), { graphics: "failed:queue_failed" });
     eq(c.rec, [{ graphics: { ok: false, reason: "queue_failed" } }]);
   }
@@ -113,7 +115,7 @@ await test("the game open, opened meanwhile, or its queue refused", async () => 
 
 await test("what's on screen went out of date: nothing else is written, and nothing is recorded as broken", async () => {
   for (const [o, running] of [[{ applyGraphics: async () => ({ ok: false, code: "proposal_changed", error: "x" }) }, false],
-    [{ queueGraphics: async () => "changed" }, true]] as any[]) {
+    [{ queueGraphics: async () => "changed", open: () => true }, true]] as any[]) {
     const c = con(o);
     const rs = await O.runOptimize(c.deps, plan({ running }));
     eq(states(rs), { graphics: "failed:proposal_changed", power: "failed:proposal_changed", fps_limit: "failed:proposal_changed" });
@@ -617,7 +619,7 @@ await test("it can't go: it's said, nothing else is written on what's out of dat
 
 await test("the panel asks for it with what's on screen", () => {
   const src = readFileSync(new URL("../../src/index.tsx", import.meta.url), "utf8");
-  for (const s of ["graphics: !!info.can_apply_graphics && nChanged > 0, waiting: !!info.can_apply_graphics && !(info.running && running) && !!info.gfx_pending,",
+  for (const s of ["graphics: !!info.can_apply_graphics && nChanged > 0, waiting: !!info.can_apply_graphics && !!info.gfx_pending,",
     '("graphics_as_asked")(...a), { ok: false, code: "moved_on" }),',
     'const parts = ev?.state.actions.find((a) => a.id === "optimize")?.parts ??',
     "if (evStale || !begins() || !still(preset, recFps)()) return;", // (the parts are never another priority's: attempts.test.ts)

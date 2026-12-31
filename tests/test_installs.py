@@ -3475,6 +3475,43 @@ def a_queue_whose_close_cannot_be_confirmed_stays():
 
 
 @test
+def closed_as_it_was_being_queued():
+    """The panel had it open, and by the time it's queued it's gone: the backend says whether anybody's going to see that close. If nobody is, the panel asks for it to be written: it takes the
+    place of what's queued, once it's confirmed closed, and nothing's left for later nor written twice. Opened again meanwhile, it goes on queued."""
+    a, d = steam("Se Fue", {"s.x86_64": ELF, "settings.ini": INI})
+    look(a)
+
+    async def go(p):
+        RUNNING.add(a)
+        eq(await p.queue_graphics(a, "calidad", None, None, True), True, "open: its close is followed")
+        await p.queue_graphics(a, None)
+        await t.step()
+        RUNNING.clear()
+        for k in ("_sessions", "_running_now", "_watch_active"):
+            setattr(p, k, {a: {}} if k == "_sessions" else {a})
+            eq(await p.queue_graphics(a, "calidad", None, None, True), True, f"its close is still the watcher's: {k}")
+            setattr(p, k, {} if k == "_sessions" else set())
+        eq(await p.queue_graphics(a, "calidad"), True, "not asked")
+        eq(await p.queue_graphics(a, "calidad", None, None, True), "closed")
+        await t.step(30)
+        eq(((d / "settings.ini").read_text(), m._get_last(a)["gfx_pending"]), (INI, "calidad"), "nobody writes it")
+        RUNNING.add(a)
+        r = await p.apply_graphics(a, "calidad")
+        eq((r["ok"], r["code"], (d / "settings.ini").read_text(), m._get_last(a)["gfx_pending"], m._stamps(a)), (False, "running", INI, "calidad", []), "opened again")
+        RUNNING.clear()
+        p._last_seen = {}
+        eq((await p.apply_graphics(a, "calidad"))["ok"], True)
+        await t.step(30)
+    was, m.CLOSED_WAIT_S = m.CLOSED_WAIT_S, 0
+    try:
+        with followed() as t:
+            run(go(m.Plugin()))
+    finally:
+        m.CLOSED_WAIT_S = was
+    eq(((d / "settings.ini").read_text() != INI, m._get_last(a).get("gfx_pending"), len(m._stamps(a))), (True, None, 1))
+
+
+@test
 def opened_again_before_its_close_is_confirmed():
     """Optimize as the game's closing (the panel asks for it to be written at once if Steam has it closed): opened again before it's been gone for CLOSED_QUIET_S, nothing's written nor
     copied, and it's said that it's open. Left for its close then, that one writes it, once."""
