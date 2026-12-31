@@ -5185,6 +5185,16 @@ def _one_look(at: dict | None = None):
         _HERE.reset(token)
 
 
+@contextlib.contextmanager
+def _one_look_later():
+    """_one_look, taken by the first that asks for it: nobody looks if nobody does. If it goes wrong it isn't kept, and the next one looks"""
+    token = _HERE.set(functools.cache(lambda: {"screen": _screen_now(), "plugged": _plugged_now()}))
+    try:
+        yield
+    finally:
+        _HERE.reset(token)
+
+
 CONTEXT_WAIT = 20  # seconds a queued write waits for the screen and the charger to be readable
 
 
@@ -8244,11 +8254,15 @@ class Plugin:
             return {"appid": a, "panel": panel, "gfx_optimized": gfx, "has_goals": _has_goals(a),
                     "goal": last.get("goal_key") or last.get("preset"), "eval": ev}
 
+        def by_one_look(a, every):  # its graphics, what the panel found and how it is, by where it's being played at one moment: this game's row and nothing else
+            with _one_look_later():
+                return one(a, every)
+
         def run(only=None) -> tuple:
             """({game: its row}, {shortcut: _held from before it was read})"""
             was = {a: _held(a) for a in (_game_ids(_sessions_all()) if only is None else only) if a >= STEAM_SHORTCUT_MIN}  # (before anything of theirs is read)
             every = _sessions_all()
-            rows = {a: one(a, every) for a in (_game_ids(every) if only is None else only)}
+            rows = {a: by_one_look(a, every) for a in (_game_ids(every) if only is None else only)}
             return rows, was
         out, left = {}, None
         for i in range(READ_TRIES):
