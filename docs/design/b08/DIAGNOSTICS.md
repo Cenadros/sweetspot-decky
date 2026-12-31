@@ -45,6 +45,9 @@ it was.
   kept under what isn't a game's id. In the panel they're in the one number of what's left aside; the text at the end has them apart.
 - One that **changes while it's read** is read again, three times at most; if it won't stay the same it isn't told either. Steam keeps them all in one
   file: written at every look, none of the shortcuts is told.
+- **`installs.json` is worked out once, and the screen and the charger are looked at once**, by the first game that needs it. The file, that has a row for each game, is read each time it's asked about,
+  so that a change of hands is seen, and within one diagnosis it's only worked out again if its text is another. None of it is kept for the next one. It isn't a bound on the whole cost: each of those reads,
+  several for each game, still takes, compares and copies all the rows, so those bytes may grow with the square of the games.
 - `src/diagnosis.ts` tells it in the player's language from that very text, and shows the text whole at the end. One of another schema isn't told.
 - If the panel was closed or left before it's ready, nothing opens.
 - **Few games or sessions say more**: with one game, its state is that game's. The player has all of it in front of them before it can be copied.

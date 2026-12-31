@@ -13,6 +13,7 @@ import hashlib
 import inspect
 import io
 import errno
+import functools
 import json
 import os
 import re
@@ -693,6 +694,20 @@ SHORTCUTS_WAIT = 5  # seconds given to a shortcuts file that isn't whole when a 
 _ONLY_LOOKING = contextvars.ContextVar("only_looking", default=False)  # nothing that looking at a game would note is written (_diagnosis_facts)
 
 
+_INSTALLS_SAID = contextvars.ContextVar("installs_said", default=None)  # within one diagnosis (_diagnosis_facts): {"text": what it said the last time it was read, "data": worked out}
+
+
+def _installs_read():
+    """What installs.json says now. It's read at every call, a change is seen at once; within one diagnosis, that asks some twenty times for each game, it's only worked out again if it says
+    something else. Whoever takes it may add to it: it's a copy (the rows in it are only looked at). Raises as reading and json do."""
+    text, kept = INSTALLS.read_text(), _INSTALLS_SAID.get()
+    if kept is None:
+        return json.loads(text)
+    if kept.get("text") != text:
+        kept.update(data=json.loads(text), text=text)
+    return dict(kept["data"]) if isinstance(kept["data"], dict) else kept["data"]
+
+
 def _install_note(appid: int, **kw) -> dict:
     """What is remembered about an install: the program a shortcut opens, and that a game was played without Proton
     making a prefix. Writes only a change."""
@@ -745,7 +760,7 @@ def _installs_known() -> dict:
     """installs.json; {} only if there's none. Raises NotKnown (an OSError) if it can't be read now, also one that isn't as it's written, till it's known to be damaged."""
     with _INSTALLS_LOCK:
         try:
-            data = json.loads(INSTALLS.read_text())
+            data = _installs_read()
             if not isinstance(data, dict):
                 raise ValueError("not a list of installs")
             return data
@@ -1908,7 +1923,7 @@ def _noted(appid: int) -> dict:
     """_owner without waiting for anybody: INSTALLS is put in place whole, and whoever reads a game's settings may have a lock that's taken
     after _INSTALLS_LOCK."""
     try:
-        note = (json.loads(INSTALLS.read_text()) or {}).get(str(appid))
+        note = (_installs_read() or {}).get(str(appid))
     except (OSError, ValueError, AttributeError):
         note = None
     return _owner(appid, note if isinstance(note, dict) else {})
@@ -5146,12 +5161,13 @@ def _plugged_now(b: dict | None = None) -> bool | None:
     return sensors.plugged((b or _battery())["status"])
 
 
-_HERE = contextvars.ContextVar("sweetspot_here", default=None)  # the look everything in an evaluation or a write goes by
+_HERE = contextvars.ContextVar("sweetspot_here", default=None)  # the look everything in an evaluation or a write goes by, or what takes it once somebody asks (_diagnosis_facts)
 
 
 def _here() -> dict:
     """{"screen", "plugged"}: where it's being played. Inside _one_look, always the same answer."""
-    return _HERE.get() or {"screen": _screen_now(), "plugged": _plugged_now()}
+    at = _HERE.get()
+    return at() if callable(at) else at or {"screen": _screen_now(), "plugged": _plugged_now()}
 
 
 @contextlib.contextmanager
@@ -5159,7 +5175,7 @@ def _one_look(at: dict | None = None):
     """All that's worked out inside goes by one single look at the screen and the charger: two readings in between may not say the
     same, and a proposal put together from both would be nobody's. at: a look taken before. Inside another, that one's kept."""
     if at is None and _HERE.get():
-        yield _HERE.get()
+        yield _here()
         return
     at = at or {"screen": _screen_now(), "plugged": _plugged_now()}
     token = _HERE.set(at)
@@ -7050,6 +7066,8 @@ def _diagnosis_facts(backend: str | None, running: set) -> dict:
     So a shortcut whose data may be another game's isn't told, neither its state nor its sessions: only how many there were. One that changes while it's read is read again,
     READ_TRIES times at most. The games told are the last MAX_ROWS of those with something to tell: if one's left out in the end, the one before has its place."""
     _ONLY_LOOKING.set(True)  # (this call's own: asyncio.to_thread gives it a copy of the context)
+    _INSTALLS_SAID.set({})
+    _HERE.set(functools.cache(lambda: {"screen": _screen_now(), "plugged": _plugged_now()}))  # one look for all the games, taken by the first that needs it. If it goes wrong it's only that one's, and the next one looks
     games, sessions, unsure, nobodys = {}, {}, {}, None  # games: the ones looked at (None: it couldn't be)
     kept: dict = {}  # the ones of a sure owner with something to tell, looked at or not: whether it can be read
     room = diagnostics.MAX_ROWS
