@@ -694,18 +694,28 @@ SHORTCUTS_WAIT = 5  # seconds given to a shortcuts file that isn't whole when a 
 _ONLY_LOOKING = contextvars.ContextVar("only_looking", default=False)  # nothing that looking at a game would note is written (_diagnosis_facts)
 
 
-_INSTALLS_SAID = contextvars.ContextVar("installs_said", default=None)  # within one diagnosis (_diagnosis_facts): {"text": what it said the last time it was read, "data": worked out}
+_INSTALLS_SAID = contextvars.ContextVar("installs_said", default=None)  # within one diagnosis (_diagnosis_facts) or one list of games (_installs_once): {"text": what it said the last time it was read, "data": worked out}
 
 
 def _installs_read():
-    """What installs.json says now. It's read at every call, a change is seen at once; within one diagnosis, that asks some twenty times for each game, it's only worked out again if it says
-    something else. Whoever takes it may add to it: it's a copy (the rows in it are only looked at). Raises as reading and json do."""
+    """What installs.json says now. It's read at every call, a change is seen at once; within one diagnosis or one list of games, that ask tens of times for each game, it's only worked out
+    again if it says something else. Whoever takes it may add to it: it's a copy (the rows in it are only looked at). Raises as reading and json do."""
     text, kept = INSTALLS.read_text(), _INSTALLS_SAID.get()
     if kept is None:
         return json.loads(text)
     if kept.get("text") != text:
         kept.update(data=json.loads(text), text=text)
     return dict(kept["data"]) if isinstance(kept["data"], dict) else kept["data"]
+
+
+@contextlib.contextmanager
+def _installs_once():
+    """installs.json worked out once in here while it says the same, for whoever is in it, with the threads it waits for, and nobody else: what's noted meanwhile, here or by others, is read as ever (_installs_read)"""
+    token = _INSTALLS_SAID.set({})
+    try:
+        yield
+    finally:
+        _INSTALLS_SAID.reset(token)
 
 
 def _install_note(appid: int, **kw) -> dict:
@@ -8223,6 +8233,10 @@ class Plugin:
                 "eval": await self._eval_safe(appid, light=True)}
 
     async def list_games(self) -> list:
+        with _installs_once():
+            return await self._list_games()
+
+    async def _list_games(self) -> list:
         """The games SweetSpot knows (applied, played or with a profile), with their state: the panel's list when no
         game is chosen. A shortcut that became another game meanwhile is read again; of one that won't stay the same, or whose data can't be told apart now, nothing's told but that it's there ("unsettled")."""
         backend = await asyncio.to_thread(self._power_backend)
