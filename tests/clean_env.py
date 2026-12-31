@@ -16,6 +16,7 @@ temporary directory is written. Variants:
 The script reports what it observes; tests/test_clean_install.py decides what is required and what is a known defect.
 """
 import asyncio
+import contextlib
 import hashlib
 import json
 import os
@@ -3630,6 +3631,28 @@ async def block02(p, FILES):
     return out
 
 
+def power_owner(p) -> dict:
+    """What the plugin keeps of who sets the power limit: what it found, till when, and the method itself if a scenario put another in its place."""
+    return {k: vars(p)[k] for k in ("_pb", "_pb_at", "_power_backend") if k in vars(p)}
+
+
+@contextlib.contextmanager
+def made_up_steamos(p, read):
+    """SteamOS Manager made up, for one scenario. The plugin looks for who sets the power limit once a minute, and once it's SteamOS Manager never again: found in
+    here, every scenario after it would have it. So it's held as it was, and all of it is put back however this ends; and the minute is always up in here, not only
+    where the machine is slow. → what there was"""
+    here, som = p._power_backend(), m._som_get
+    was = power_owner(p)
+    try:
+        m._som_get, p._power_backend, p._pb_at = read, lambda: here, 0
+        yield was
+    finally:
+        m._som_get = som
+        for k in ("_pb", "_pb_at", "_power_backend"):
+            vars(p).pop(k, None)
+        vars(p).update(was)
+
+
 async def block01(p, FILES):
     """Plan block 01 through the plugin: what sessions that hold, stutter, almost reach or can't say do to the
     recommendation, on a game nobody made a profile for. The power limit in force is the only thing faked besides the
@@ -3860,9 +3883,8 @@ async def block01(p, FILES):
         clean()
 
         # Steam manages the power and the game's limit is the player's own: in force while it runs, gone when it closes
-        old_read, on = m._som_get, {"w": 15}
-        m._som_get = lambda prop="TdpLimit": on["w"] if prop == "TdpLimit" else {"TdpLimitMin": 3, "TdpLimitMax": 30}[prop]
-        try:
+        on, som = {"w": 15}, m._som_get
+        with made_up_steamos(p, lambda prop="TdpLimit": on["w"] if prop == "TdpLimit" else {"TdpLimitMin": 3, "TdpLimitMax": 30}[prop]) as was:
             for name, src in (("own_in_steam", "steam"), ("helper_no_limit", "helper")):
                 m._power_now = lambda appid, backend, s=src: {"source": s, "limit": None, "pending": False}
                 old_read2, p._power_read = p._power_read, lambda: {"current": on["w"]}
@@ -3876,8 +3898,15 @@ async def block01(p, FILES):
                              "now": ev["verdict"]}
                 p._power_read = old_read2
                 clean()
-        finally:
-            m._som_get = old_read
+        out["backend"] = [power_owner(p) == was, m._som_get is som, p._power_backend()]
+        # and also if it ends halfway, once the plugin has found it: what it'd keep for good
+        try:
+            with made_up_steamos(p, lambda prop="TdpLimit": 15) as was:
+                seen = [type(p)._power_backend(p), p._pb]
+                raise LookupError("made up")
+        except LookupError:
+            pass
+        out["backend_halfway"] = [seen, power_owner(p) == was, m._som_get is som, p._power_backend()]
         m._power_now = lambda appid, backend: {"source": "steam", "limit": w["limit"], "pending": False}
 
         # The player moves Steam's slider in a game SweetSpot keeps no Steam profile of
