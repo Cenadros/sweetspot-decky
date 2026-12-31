@@ -44,6 +44,18 @@ export function toReading(windows: number[], source: Reading["source"]): Reading
   if (f.length < 4) return null;
   return { avg: f.reduce((a, b) => a + b, 0) / f.length, low: Math.min(...f), n: f.length, source };
 }
+/** What was read, if on() was so all along: null if it wasn't at some look (every LOOK_MS), though it is again by the end. */
+export const LOOK_MS = 250; // half of one of the reader's windows
+export async function whileOn<T>(on: () => boolean, read: () => Promise<T | null>, clock = { set: (f: () => void, ms: number): any => setInterval(f, ms), clear: (h: any) => clearInterval(h) }): Promise<T | null> {
+  let all = on();
+  const h = clock.set(() => { all = all && on(); }, LOOK_MS);
+  try {
+    const r = await read();
+    return all && on() ? r : null;
+  } finally {
+    clock.clear(h);
+  }
+}
 export async function readFps(appid: number, seconds: number): Promise<Reading | null> {
   const r = await probeFps(appid, seconds);
   if (r && !r.error) return toReading(r.windows ?? [], "gamescope");
