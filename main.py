@@ -2984,6 +2984,7 @@ def _timeline(appid: int, sessions: list, sids: list) -> list:
         it["gk"] = goal  # the priority it counts at in Measure's summary (None: attributed to none)
         it["tgt"] = None if r.get("mixed") else _rec_target(r, goal)
         it["perf"] = performance.verdict(r, it["tgt"])
+        it["low"] = evidence.lows(r)
         it["reached"] = None if r.get("warm") else evidence.held(r, it["tgt"])  # smoothness included (block 01)
         it["legacy"] = "ctx0" not in r  # recorded before U2: no context saved with it
         fv = (it.get("ev") or {}).get("fps") or {}

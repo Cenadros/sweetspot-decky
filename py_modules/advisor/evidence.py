@@ -239,7 +239,7 @@ def compare(a: dict, b: dict, provisional: bool = False) -> dict:
     if (place(a) or [None])[-1] is None:
         conf = "low"  # it isn't known that both were drawn at the same resolution
     la, lb = a["ctx0"]["power"]["limit"], b["ctx0"]["power"]["limit"]
-    out.update(confidence=conf, limit=[la, lb], w=[a["w"], b["w"]], fps=[a["fps"], b["fps"]], low=[a.get("low"), b.get("low")],
+    out.update(confidence=conf, limit=[la, lb], w=[a["w"], b["w"]], fps=[a["fps"], b["fps"]], low=[lows(a), lows(b)],
                delta_w=round(b["w"] - a["w"], 1), delta_fps=round(b["fps"] - a["fps"], 1),
                reached=[held(a), held(b)])
     return out
@@ -275,6 +275,25 @@ def held(rec: dict, target=None) -> bool | None:
     """The session held its target, smoothness included (True), missed it (False), or neither can be said (None): what
     Measure calls "reached"."""
     return {"met": True, "below": False}.get(performance.verdict(rec, target)["state"])
+
+
+def lows(rec: dict) -> float | None:
+    """A session's lows, to be shown or put next to another's: None if its verdict couldn't use them (another reader's, two readers',
+    or a reading without its own), or if they may be of a reading it left out: a trial's window has them all (the minute after waking
+    up too), and doesn't say which. One from before the verdict says what it always did. The record keeps its figure."""
+    p, low = rec.get("perf"), rec.get("low")
+    if not isinstance(p, dict):
+        return low
+    left = p.get("left_out")
+    left = left if isinstance(left, dict) else {}
+    if p.get("low") is None or left.get("source"):
+        return None
+    if left.get("resume") or left.get("invalid"):
+        # any other session's was noted without those: it's the one that was judged. A trial's is known by its id where its window isn't at hand
+        trial = rec.get("trial")
+        guided = rec.get("win") or isinstance(trial, dict) and trial.get("id")
+        return low if not guided and performance._num(low) and low == p["low"] else None
+    return low
 
 
 def perf_block(rec: dict) -> str | None:
@@ -394,8 +413,8 @@ def observed(recs: list, limit: int = 3) -> list:
         if ia in used or ib in used:
             continue
         used |= {ia, ib}
-        out.append(dict(c, sids=[ia, ib], low=[a.get("low"), b.get("low")], min=[a.get("min"), b.get("min")],
-                        target=a.get("target"), pct_w=round(100 * c["delta_w"] / a["w"]) if a["w"] else None))
+        out.append(dict(c, sids=[ia, ib], min=[a.get("min"), b.get("min")],
+                        target=a.get("target"), pct_w=round(100 * c["delta_w"] / c["w"][0]) if c["w"][0] else None))
         if len(out) >= limit:
             break
     return out

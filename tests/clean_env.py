@@ -3797,6 +3797,31 @@ async def block01(p, FILES):
         out["agree"] = await play(edit=two(tg, tg), n=2)
         clean()
 
+        # What Measure is given of sessions whose smoothness failed or can't be told, as they were closed and learned from
+        async def seen_in_measure(**kw):
+            clean()
+            last = await play(n=2, **kw)
+            g, ob = await p.get_sessions(a, goal, tg), await p.energy_evidence(a, goal, tg)
+            return {"closed": [last["perf"]["state"], last["perf"]["low"]], "spent": [last["watts"], last["new"], last["settled"], last["verdict"]],
+                    "rows": [[x["perf"]["state"], x["reached"], x["low"]] for x in g["history"]],
+                    "group": [g["group"]["reached"], g["group"]["perf"]["state"], {k: n for k, n in g["group"]["states"].items() if n}],
+                    "pairs": len(ob["observed"])}
+
+        def no_low(ses):
+            ses["fps"][8][1] = 0  # one reading came without its lowest half-second
+        out["seen"] = {"steady": await seen_in_measure(), "unstable": await seen_in_measure(low=28 / 60),
+                       "panel": await seen_in_measure(source="panel", low=28 / 60), "no_low": await seen_in_measure(edit=no_low),
+                       "both": await seen_in_measure(edit=two(tg, tg))}
+        out["seen_pairs"] = {}
+        for name, source in (("same", "gamescope"), ("other", "panel")):
+            clean()
+            await play()
+            w["limit"] = 13
+            await play(source=source)
+            ob = (await p.energy_evidence(a, goal, tg))["observed"]
+            out["seen_pairs"][name] = [[c["limit"], [x is not None for x in c["low"]]] for c in ob]
+        clean()
+
         # ... and 2: graphics nobody could read confirm nothing, whatever the readings say
         real_gfx, f = m._gfx_now, FILES["JSON"]
         aside = f.with_name("aside")
@@ -4011,7 +4036,7 @@ async def trial_flow(p):
     m._som_get = lambda prop="TdpLimit": {"TdpLimit": con["game"] if con["on"] else con["shared"],
                                           "TdpLimitMin": lo, "TdpLimitMax": hi}.get(prop)
     m._battery = lambda: {**olds[1](), "status": "Discharging", "pct": 80}
-    m._apu_watts = lambda: 11.0 if con["game"] == prof else 9.5
+    m._apu_watts = lambda: 4.0 if con.get("waking") else 11.0 if con["game"] == prof else 9.5
     m._panel_active = lambda: False
     tune0 = json.dumps(m._load_tune().get(str(a)), sort_keys=True)
 
@@ -4034,7 +4059,8 @@ async def trial_flow(p):
         return await pl.steam_trial_written(ap, json.dumps({"tid": d["tid"], "req": d["req"], "watts": d["watts"],
                                                             "before": {"on": 1, "tdp": prof}, **extra}))
 
-    async def play(pl, minutes, on_tick=None):
+    async def play(pl, minutes, on_tick=None, fps=None, slept_at=None):
+        """fps: {minute of the window: FPS} read twice a minute, about as often as the panel does. slept_at: the second played at which it sleeps two minutes."""
         con["played"] = 0
         await pl._on_start(a)
         con["on"] = True
@@ -4046,15 +4072,21 @@ async def trial_flow(p):
                 _LATE[1] += 6
             con["played"] += 10
             ses["m0"] -= 10
-            ses["boot0"] = time.clock_gettime(time.CLOCK_BOOTTIME) - con["played"]  # (awake all along: what the run takes isn't a sleep)
+            asleep = 120 if slept_at is not None and con["played"] >= slept_at else 0
+            ses["boot0"] = time.clock_gettime(time.CLOCK_BOOTTIME) - con["played"] - asleep  # (awake but for that: what the run takes isn't a sleep)
             ses["t0"] -= 10
+            con["waking"] = slept_at is not None and slept_at <= con["played"] < slept_at + 60
             pl._sample_power({a})
-            if i % 6 == 5:
+            if fps is not None:
+                if i % 3 == 2:
+                    x = fps.get((con["played"] - int(m.WARMUP_S)) // 60, float(m._game_fps(a, goal)))
+                    await pl.add_fps(a, x, x - 2, 8, "gamescope")
+            elif i % 6 == 5:
                 await pl.add_fps(a, 40.0, 35.0, 8, "gamescope")
             await asyncio.to_thread(pl._trial_tick, {a})
             if on_tick:
                 await on_tick(pl, i)
-        out["slept"] = out.get("slept", False) or any(x[5] >= m.performance.SLEEP_JUMP_S for x in ses["fps"])
+        out["slept"] = out.get("slept", False) or slept_at is None and any(x[5] >= m.performance.SLEEP_JUMP_S for x in ses["fps"])
 
     async def close(pl):
         con["on"] = False
@@ -4170,6 +4202,25 @@ async def trial_flow(p):
         await close(q)
         await snap(q, "session_1_short")
         await q.trial_cancel(a)
+
+        # The console slept while session 2 was being measured: half of its ten minutes at 50, half at 60 (of the target's 60)
+        half = {k: round(tg * (50 if k < 5 else 60) / 60, 1) for k in range(11)}
+        out["awake"] = {}
+        for name, at in (("awake", None), ("slept", 540)):
+            await q.trial_prepare(a)
+            await play(q, 14, fps={})
+            await close(q)
+            await q.trial_prepare(a)
+            await play(q, 14, answer_soon, fps=half, slept_at=at)
+            await close(q)
+            t5 = (await q.trial_get(a))["trial"]
+            its = [r for r in m._sessions_all()[str(a)] if (r.get("trial") or {}).get("id") == t5["id"]]
+            r5, seen = its[-1], m.evidence.observed(its)  # (what Measure gives, of these two)
+            out["awake"][name] = {"b": {k: (t5["session_b"] or {}).get(k) for k in ("ok", "why", "win_min", "fps")}, "judged": [r5["perf"]["fps"], r5["perf"]["left_out"].get("resume")],
+                                  "record": [r5["fps"], r5["fps_n"], r5["win"]["min"], [x[3] for x in r5["win"]["b"]], [x[4] for x in r5["win"]["b"]]], "result": [(t5["result"] or {}).get(k) for k in ("comparable", "fps", "w", "limit")],
+                                  "measure": seen[0]["fps"] if seen else None, "of": tg}
+            await play(q, 2, answer_soon)
+            await close(q)
 
         # Codex review of ba6b72e, 4: Measure and energy_evidence pair only a trial's valid session 1 and session 2
         x = 1999986

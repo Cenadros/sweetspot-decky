@@ -116,6 +116,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   limit yourself, your value stays. When it can't be put back you see your original value, the current one, a retry
   and how to set it yourself. Games whose power is controlled by Panel de Control (or whose Steam profile SweetSpot
   doesn't keep) can be compared too: you set the limit and SweetSpot only measures.
+- Measure no longer shows low FPS that can't be compared: read by Power Control, by two readers, or in a minute that doesn't count. When two limits are compared, the minute
+  after the console wakes up is left out of the FPS and the watts. Comparisons already finished keep their FPS and watts.
 - Native Linux games are now recognised without a Proton prefix: SweetSpot looks for their settings in their install
   folder and in the folders with their exact name where Linux games keep them, never in the rest of your files.
 - Games you added to Steam yourself are recognised by the program they open and their settings file, not by their ID or
@@ -326,6 +328,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   cambias tú el límite, se queda tu valor. Si no puede devolverlo ves tu valor original, el actual, un reintento y
   cómo ponerlo tú. Los juegos cuya potencia controla Panel de Control (o cuyo perfil de Steam no gestiona SweetSpot)
   también se pueden comparar: tú pones el límite y SweetSpot solo mide.
+- Medir ya no muestra unos FPS bajos que no se pueden comparar: leídos por Panel de Control, por dos lectores, o de un minuto que no cuenta. Al comparar dos límites, el minuto
+  que sigue a despertar la consola queda fuera de los FPS y de los vatios. Las comparaciones ya terminadas conservan sus FPS y sus vatios.
 - Los juegos nativos de Linux se reconocen sin prefijo de Proton: SweetSpot busca sus ajustes en su carpeta de
   instalación y en las carpetas con su nombre exacto donde los guardan los juegos de Linux, nunca en el resto de tus archivos.
 - Los juegos que añadiste tú a Steam se reconocen por el programa que abren y su archivo de ajustes, no por su ID ni su

@@ -70,7 +70,18 @@ def tenth(xs: list) -> float:
 
 def readings(raw: list, start: float = WARMUP_S) -> tuple[list, dict]:
     """The readings that count, and how many were left out and why. start: seconds played."""
-    out, left = [], {}
+    return _sift(raw, start)[:2]
+
+
+def waking(raw: list) -> list:
+    """When it was just awake again, by its readings: [(from, to)] in seconds played, from the first one since each sleep. None of those
+    in there counts, and what else was measured meanwhile isn't of the same moments as the ones that do."""
+    return [(at, at + RESUME_S) for at in _sift(raw, 0)[2]]
+
+
+def _sift(raw: list, start: float) -> tuple[list, dict, list]:
+    """→ (readings()'s two, when each sleep was first seen to be over)."""
+    out, left, woke = [], {}, []
     slept, awake_from = 0, None
 
     def skip(why):
@@ -84,6 +95,7 @@ def readings(raw: list, start: float = WARMUP_S) -> tuple[list, dict]:
         s = x[5] if len(x) > 5 and _num(x[5]) else slept
         if s - slept >= SLEEP_JUMP_S and _num(played):
             awake_from = played  # the first reading since it woke: the pause is somewhere before it
+            woke.append(played)
         slept = max(slept, s)
         if not _num(fps) or fps <= 0 or not _num(played):
             skip("invalid")
@@ -94,7 +106,7 @@ def readings(raw: list, start: float = WARMUP_S) -> tuple[list, dict]:
         else:
             out.append({"fps": fps, "low": low if _num(low) and low > 0 else None, "at": played,
                         "source": x[4] if len(x) > 4 else None})
-    return out, left
+    return out, left, woke
 
 
 def _covers(rs: list) -> bool:

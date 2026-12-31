@@ -106,7 +106,7 @@ def _figures(r: dict) -> dict:
     target, mins = r.get("target"), r.get("min")
     drawn = evidence.fps_ok(r)[0]
     share = lambda v: 100 * v / target if drawn and _num(v) and _num(target) and target > 0 else None  # noqa: E731
-    return {"fps_of_target_pct": share(r.get("fps")), "low_of_target_pct": share(r.get("low")), "apu_w": r.get("w") if _num(r.get("apu_n")) and r["apu_n"] >= evidence.MIN_APU_SAMPLES else None,
+    return {"fps_of_target_pct": share(r.get("fps")), "low_of_target_pct": share(evidence.lows(r)), "apu_w": r.get("w") if _num(r.get("apu_n")) and r["apu_n"] >= evidence.MIN_APU_SAMPLES else None,
             "temp_c": r.get("temp"), "gpu_pct": r.get("gpu"), "battery_pct_h": r["bat"] * 60 / mins if _num(r.get("bat")) and _num(mins) and mins >= evidence.MIN_MIN else None, "minutes": mins}
 
 
