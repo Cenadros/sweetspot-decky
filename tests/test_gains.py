@@ -434,6 +434,54 @@ def saving_power_is_no_improvement_if_the_target_is_lost():
     eq([G.compare(a, play(TOP, 2, GAME, base=b_, scene="lake"))["state"] for b_ in (58.2, 58.4)], ["same", "need_more"], "both under it; one on each side")
 
 
+def read_by(rows, who, low=0.9, hidden=5):
+    """The same sessions, with their readings by one reader ("panel" is Power Control's), by both, or with one that came without its low. low: of the target.
+    hidden: the lows of a reader that aren't comparable, noted in the record too, where nothing of this may look."""
+    out = []
+    for r in rows:
+        f, lo = r["fps"], round(r["target"] * low, 1)
+        raw = [[f, hidden if who == "panel" or who == "both" and i > 5 else lo, 8, 300 + 60 * i, "panel" if who == "panel" or who == "both" and i > 5 else "gamescope", 0] for i in range(12)]
+        if who == "one missing":
+            raw[4][1] = 0
+        out.append({**r, "low": hidden, "perf": performance.judge(raw, r["target"], 0)})
+    return out
+
+
+@test
+def another_reader_is_no_worse_nor_better():
+    """Shadows that give nothing and reflections that do, at the target, and only who read each side changes: how smooth it was isn't known by both, and that's
+    said as it is. Lows that couldn't be used count for nothing, nor take the reflections from being the ones worth it."""
+    v, ctx = dict(TOP), G.context(play(TOP, 1, GAME)[0])
+    shadows = G.propose(ROWS, v, {}, ctx)
+    reflections = G.propose(ROWS, v, {}, ctx, fixed=[S])
+    eq([shadows["key"], reflections["key"]], [S, R])
+    def pair(exp, was, now, a=0.9, b=0.9, **k):
+        return G.compare(read_by(play(v, 2, GAME, base=60, scene="lake"), was, a, **k), read_by(play(exp["values"], 2, GAME, base=60, scene="lake", i0=2), now, b, **k))
+    said = lambda z: {k: x for k, x in z.items() if k != "ids"}  # noqa: E731
+    readers = ("gamescope", "panel", "both", "one missing")
+    for was in readers:
+        for now in readers:
+            x, y = pair(shadows, was, now), pair(reflections, was, now)
+            eq([said(pair(e, was, now, hidden=h)) for e in (shadows, reflections) for h in (1, 60)], [said(x)] * 2 + [said(y)] * 2, f"{was}, {now}: whatever those lows were")
+            known = {was, now} <= {"gamescope", "both"}
+            eq(["low" in x, x["state"], "low" in y, y["fps"]["way"]], [known, "same", known, 1], f"{was}, {now}")
+    # held smoothly for sure, and nobody saw it with the change: neither lost nor better. And it's the same the other way
+    for was, now, a, b in (("gamescope", "panel", 0.9, 0.9), ("panel", "gamescope", 0.5, 0.5)):
+        x = pair(reflections, was, now, a, b)
+        eq([x["state"], x["why"], G.after(reflections, x, v)["why"]], ["unclear", "smoothness_unknown", "smoothness_unknown"], f"{was} {a}, {now} {b}")
+    for was, now, a, b in (("panel", "gamescope", 0.9, 0.9), ("gamescope", "panel", 0.5, 0.5)):
+        x = pair(reflections, was, now, a, b)
+        eq([x["state"], x["why"], G.after(reflections, x, v)["do"]], ["better", "fps", "keep"], f"{was} {a}, {now} {b}: more FPS, and not that it holds it more")
+    # one reader: what's seen is said
+    eq([pair(reflections, "gamescope", "gamescope", a, b)[k] for a, b in ((0.9, 0.5), (0.5, 0.9)) for k in ("state", "why")], ["worse", "holds_less", "better", "holds_more"])
+    lost = G.compare(read_by(play(v, 2, {}, base=59.4, scene="lake"), "panel"), read_by([{**r, "w": 10} for r in play({**TOP, S: "2"}, 2, {}, base=58.2, scene="lake")], "panel"))
+    eq([lost["state"], lost["why"]], ["unclear", "target_lost"], "below the target is less, whoever read it")
+    # more image: one that's known not to be smooth isn't kept, and it's said why
+    up = {**shadows, "dir": "up"}
+    x = pair(shadows, "panel", "gamescope", 0.5, 0.5)
+    eq([x["state"], G.after(up, x, v)], ["same", {"do": "back", "values": v, "why": "target_not_held"}])
+
+
 @test
 def the_power_has_to_stay_still():
     e = {**TOP, R: "2", "Reflections2": "2"}

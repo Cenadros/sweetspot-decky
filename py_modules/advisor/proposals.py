@@ -465,12 +465,12 @@ def _target(alike: list) -> dict | None:
 
 
 def _worse(x: dict) -> bool:
-    """The last session with the change holds the target less than all the ones before, or its FPS or lows are under theirs by more than the noise."""
+    """The last session with the change holds the target less than all the ones before, for sure, or its FPS or lows are under theirs by more than the noise."""
     ref, cand = x["sides"]
     if not ref or not cand:
         return False
     level = [gains.HOLDS[performance.verdict(r)["state"]] for r in (*ref, cand[-1])]
-    if level[-1] < min(level[:-1]):
+    if gains.less(min(level[:-1]), level[-1]):
         return True
     for m in ("fps", "low"):
         a, b = [gains._figure(r, m) for r in ref], gains._figure(cand[-1], m)

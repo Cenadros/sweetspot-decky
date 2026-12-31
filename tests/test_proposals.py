@@ -1184,6 +1184,10 @@ def worse_with_the_change_is_said():
     eq([P._worse(y), P._worse({**y, "sides": [rows, spare(1)]}), P._worse({**y, "sides": [rows, []]}), P._worse({**y, "sides": [[], rows]})], [True, False, False, False])
     stutters = [{**r, "perf": {**r["perf"], "state": "unstable"}} for r in spare(1)]
     eq(P._worse({**y, "sides": [rows, stutters]}), True, "the same FPS, and not smooth any more")
+    # nobody saw how smooth it was, in one or in the others: that isn't worse. Below the target it is, whoever read it
+    unseen = [{**r, "perf": {**r["perf"], "state": "reached", "low": None}} for r in spare(2)]
+    under = [{**r, "perf": {**r["perf"], "low": None}} for r in gpu(1, values=low, base=58.5)]
+    eq([P._worse({**y, "sides": s}) for s in ([rows, unseen[:1]], [unseen, stutters], [unseen, unseen[:1]], [unseen, under])], [False, False, False, True])
 
 
 @test

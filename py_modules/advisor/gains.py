@@ -174,9 +174,15 @@ def _usable(side: list, why: str | None = None) -> tuple:
     return out, why
 
 
+def less(a, b) -> bool:
+    """b holds the target less than a, for sure (HOLDS). At the target with nobody knowing how smoothly ("reached") may be as good as "met" or as bad as
+    "unstable": it's no less than the one, nor the other than it."""
+    return b < a and (b == HOLDS["below"] or HOLDS["reached"] not in (a, b))
+
+
 def _less(a, b) -> str:
     """Why a side holds its target less than the other: it was seen, or its smoothness couldn't be."""
-    return "smoothness_unknown" if (a, b) == (HOLDS["met"], HOLDS["reached"]) else "target_lost"
+    return "target_lost" if less(a, b) else "smoothness_unknown"
 
 
 def _apart(side: list, mid: float, n: float) -> bool:
@@ -256,9 +262,9 @@ def compare(ref: list, cand: list, prints: tuple | None = None) -> dict:
     held = out["held"]
     down, up = ([m for m in ("fps", "low") if ways.get(m) == w] for w in (-1, 1))
     if down:
-        return {**out, "state": "worse", "why": "holds_less" if held[1] < held[0] else down[0]}
+        return {**out, "state": "worse", "why": "holds_less" if less(*held) else down[0]}
     if up:
-        return better("holds_more" if held[1] > held[0] else up[0])
+        return better("holds_more" if less(*held[::-1]) else up[0])
     if ways.get("w"):
         return better("w", only_watts=True) if ways["w"] == -1 else {**out, "state": "worse", "why": "w"}
     if out["capped"] and "w" not in out:
@@ -406,8 +412,8 @@ def after(exp: dict, res: dict, reference: dict) -> dict:
     a, b = _held(res)
     if exp["dir"] == "up" and res["state"] in ("better", "same"):
         gave = {"measured": res["why"]} if res["state"] == "better" else {}  # (what it measured is told, and it isn't room to spend)
-        if a is not None and b < a:
-            return {"do": "back", "values": reference, "why": _less(a, b), **gave}  # it held its target before
+        if a is not None and less(a, b):
+            return {"do": "back", "values": reference, "why": "target_lost", **gave}  # it held its target before
         if b != HOLDS["met"]:
             return {"do": "back", "values": reference, "why": {None: "target_unknown", HOLDS["reached"]: "smoothness_unknown"}.get(b, "target_not_held"), **gave}
         return {"do": "keep", "values": exp["values"], "why": res["why"] if gave else "no_cost"}
