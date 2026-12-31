@@ -234,6 +234,54 @@ def fifteen_isnt_enough_and_seventeen_is():
     eq(short(shown(a, fps=m._game_fps(a, GOAL) - 10)), ["nothing", None, None, None, None])
 
 
+@contextlib.contextmanager
+def console(name):
+    """On another made-up console, and back"""
+    was = os.environ["SWEETSPOT_SYSROOT"]
+    try:
+        os.environ["SWEETSPOT_SYSROOT"] = str(B.t.ROOTS[name])
+        m.device.clear_cache()
+        yield
+    finally:
+        os.environ["SWEETSPOT_SYSROOT"] = was
+        m.device.clear_cache()
+
+
+@test
+def with_smaller_steps_fifteen_isnt_right_under_seventeen():
+    """The very same sessions: "stable" is of the steps there are as it's looked at, and isn't kept from the last look"""
+    a, step = game(), m._tdp_step
+    plays(a, (15, False), (15, False), (17, True), (17, True))
+    was = shown(a)
+    eq(short(was), ["stable", 17, 17, 15, None])
+    try:
+        m._tdp_step = lambda: 1
+        x = shown(a, "smaller_step")
+        eq(short(x), ["measured", 17, None, 15, None], "nobody has played 16")
+        eq(x["tried"], was["tried"], "and what was played is told as it was")
+        m._tdp_step = step
+        eq(shown(a), was, "as before")
+        m._tdp_step = lambda: 1
+        plays(a, (16, False), (16, False))
+        eq(short(shown(a)), ["stable", 17, 17, 16, None], "16 is right under it")
+    finally:
+        m._tdp_step = step
+
+
+@test
+def the_step_is_the_consoles_own():
+    a = game()
+    plays(a, (11, False), (11, False), (13, True), (13, True))
+    eq(short(shown(a)), ["stable", 13, 13, 11, None], "2 W at a time")
+    with console("steam_deck_lcd"):
+        eq(short(shown(a)), ["nothing", None, None, None, None], "played on another console")
+        for under, says in ((11, ["measured", 13, None, 11, None]), (12, ["stable", 13, 13, 12, None])):  # 1 W at a time
+            b = game()
+            plays(b, (under, False), (under, False), (13, True), (13, True))
+            eq(short(shown(b)), says, f"{under}")
+    eq(short(shown(a)), ["stable", 13, 13, 11, None], "and back")
+
+
 @test
 def nothing_fell_short_below():
     a = game()
