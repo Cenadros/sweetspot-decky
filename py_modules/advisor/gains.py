@@ -424,6 +424,42 @@ def _noise(c: dict) -> float | None:
     return n if _finite(n) and n >= 0 else None
 
 
+def measured(rows: list, ctx: list | None, scene: str | None, images: dict) -> dict:
+    """The candidates frontier() and pick() choose from, out of the sessions they were played in → {"cands": [{"print", "w", "metric", "noise", "image", "holds",
+    "ids"}], "left_out": {print: why it isn't one}}.
+    rows: sessions, oldest first. ctx, scene: how it's played now (context()) and the place the player said: only what was played so counts, at this version of the
+    game too. images: {print: ordinal, more is better}, all on one same order: whoever calls answers for that. Nothing here works it out, and a set of graphics
+    with none is no candidate.
+    Of each set, its last sessions (MOST), two at least, by compare()'s rules. Watts are the processor's, as they were measured: never the limit nor the battery's, and
+    if one of them has none it wasn't measured. "holds": all of them held the target, and smoothly; False, one is known not to; None, it can't be told."""
+    sides, why = {}, {}
+    for s in identity.sessions(rows):
+        prints = {print_of(rows[n]) for n in s["rows"]} - {None}  # (which graphics it had isn't known: it's of no set)
+        if s["why"] == "identity_conflict" or len(prints) > 1:
+            why.update(dict.fromkeys(prints, "identity_conflict"))  # one name, two stories: nothing's concluded with it, as in compare()
+        for p in prints:
+            sides.setdefault(p, []).append((s["best"], s["why"]))
+    out = {"cands": [], "left_out": why}
+    for p, side in sides.items():
+        if p in why:
+            continue
+        doubt = next((w for _, w in side if w), None)
+        side, no = _usable([rows[n] for n in sorted(n for n, w in side if not w)], doubt)
+        here = [r for r in side if ctx is not None and json.dumps(context(r)) == json.dumps(ctx)]
+        there = [r for r in here if scene and (r.get("trial") or {}).get("scene") == scene][-MOST:]
+        ws = [_figure(r, "w") for r in there]
+        no = no or "two_of_each" if not side else "context_differs" if not here else "scene_differs" if not there \
+            else "resolution_unknown" if not evidence.certain(evidence.same_config(there[0])) else "two_of_each" if len(there) < NEED \
+            else "no_watts" if None in ws else "image_unknown" if not _finite(images.get(p)) else None
+        if no:
+            why[p] = no
+            continue
+        level = [performance.verdict(r)["state"] for r in there]
+        out["cands"].append({"print": p, "w": _median(ws), "metric": "apu_w", "noise": noise("w", ws), "image": images[p], "ids": [id_of(r) for r in there],
+                             "holds": True if set(level) == {"met"} else False if {"below", "unstable"} & set(level) else None})
+    return out
+
+
 def frontier(cands: list) -> list:
     """Those no other beats in both watts and image. cands: [{"w": watts, "metric": what they measure (the APU's, unless it says
     another: those aren't compared), "noise", "image": ordinal, more is better, "holds"}]; only the ones that hold their target for sure
