@@ -250,22 +250,61 @@ def console(name):
 @test
 def with_smaller_steps_fifteen_isnt_right_under_seventeen():
     """The very same sessions: "stable" is of the steps there are as it's looked at, and isn't kept from the last look"""
-    a, step = game(), m._tdp_step
+    a, span = game(), m._span
     plays(a, (15, False), (15, False), (17, True), (17, True))
     was = shown(a)
     eq(short(was), ["stable", 17, 17, 15, None])
     try:
-        m._tdp_step = lambda: 1
+        m._span = lambda: (8, 15)
         x = shown(a, "smaller_step")
         eq(short(x), ["measured", 17, None, 15, None], "nobody has played 16")
         eq(x["tried"], was["tried"], "and what was played is told as it was")
-        m._tdp_step = step
+        m._span = span
         eq(shown(a), was, "as before")
-        m._tdp_step = lambda: 1
+        m._span = lambda: (8, 15)
         plays(a, (16, False), (16, False))
         eq(short(shown(a)), ["stable", 17, 17, 16, None], "16 is right under it")
     finally:
-        m._tdp_step = step
+        m._span = span
+
+
+@test
+def a_console_nobody_knows_goes_by_the_most_it_says_it_takes():
+    """1 W at a time up to 15, 2 over that, and with no range nothing's proven stable. What learning goes by there stays as it was"""
+    far, near = [], []
+    try:
+        with console("unknown"):
+            for ways, under in ((far, 11), (near, 12)):
+                ways.append(game())
+                plays(ways[0], (under, False), (under, False), (13, True), (13, True))
+            for top, says in ((14, "measured"), (15, "measured"), (16, "stable"), (15, "measured")):
+                manager(TdpLimitMin=3, TdpLimitMax=top)
+                m._SYS_RANGE["at"] = -1e9  # (looked at once a minute)
+                eq(short(shown(far[0])), [says, 13, 13 if says == "stable" else None, 11, None], f"up to {top}, 11 and 13")
+                eq(short(shown(near[0])), ["stable", 13, 13, 12, None], f"up to {top}, 12 and 13")
+                eq(m._tdp_step(), 2)
+            for gone in ({"TdpLimitMin": None, "TdpLimitMax": None}, {"TdpLimitMax": None}, {"TdpLimitMin": None}):
+                manager(**gone)
+                m._SYS_RANGE["at"] = -1e9
+                for a, under in ((far[0], 11), (near[0], 12)):
+                    x = shown(a)
+                    eq([*short(x), x["floor"]], ["measured", 13, None, under, None, False], f"{gone}")
+            # looked at once: the range and the step are of the same reading
+            looks, span = [], m._span
+
+            def moves():
+                if sys._getframe(1).f_code.co_name != "_limits_told":
+                    return span()
+                looks.append(1)
+                return (3, 15) if len(looks) == 1 else (3, 30)
+            m._span = moves
+            try:
+                eq([short(shown(far[0])), len(looks)], [["measured", 13, None, 11, None], 1])
+            finally:
+                m._span = span
+    finally:
+        manager()
+        m._SYS_RANGE["at"] = -1e9
 
 
 @test

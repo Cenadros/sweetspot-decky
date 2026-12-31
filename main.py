@@ -6666,7 +6666,9 @@ def _limits_told(appid: int, goal: str, fps: int, backend: str | None, rows: lis
             # the watts are what's compared: how it's played now is known without them (Power Control's aren't, with the game closed)
             fg = _fg_now(appid)
             way = _way_now(appid, goal, fps, {"source": now["source"], "limit": 1, "auto": False}, fg)
-            out = powersearch.told([x for r in rows if (x := evidence.legible(r)) is not None], now, way, _span(), _tdp_step(), _mark_there())
+            span = _span()  # looked at once: the step told by is the range's own, 1 W up to 15 W. What learning goes by is another matter (_tdp_step)
+            step = None if span is None else 1 if span[1] <= 15 else 2
+            out = powersearch.told([x for r in rows if (x := evidence.legible(r)) is not None], now, way, span, step, _mark_there())
             if way is None:  # why, when it's known how it is and it's that that can't be compared
                 out["state"] = "generated" if evidence.generated({"ctx0": {"fg": fg}}) else "fps_pending" if _fps_limit_now(appid)["source"] == "pending" else out["state"]
             return out
