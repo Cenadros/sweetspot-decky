@@ -3237,10 +3237,10 @@ async function sampleSession(appid: number) {
   sampling.add(appid);
   try {
     await new Promise((r) => setTimeout(r, 60000)); // let the initial loading pass
-    // (Steam failing as it's asked leaves a reading out, and doesn't end the session's)
-    const open = orIf(() => !!(Router as any).RunningApps?.some((a: any) => Number(a.appid) === appid), true);
-    const on = orIf(() => Number((Router as any).MainRunningApp?.appid) === appid, false);
-    while (open()) {
+    // Open by Steam's list. null: there's no list, or it fails. That leaves a reading out, but only a list without it is a close, whatever Steam gives as the one on screen
+    const open = orIf(() => ((Router as any).RunningApps?.some((a: any) => Number(a.appid) === appid) ?? null) as boolean | null, null);
+    const on = orIf(() => open() === true && Number((Router as any).MainRunningApp?.appid) === appid, false);
+    while (open() !== false) {
       if (on()) {
         // 4 s of FPS with our own reader (Panel as fallback). The player may leave the game while it's being read, and be back by the end:
         // what isn't drawn meanwhile would look like a freeze, and that reading isn't the game's

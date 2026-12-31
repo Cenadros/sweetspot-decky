@@ -146,9 +146,43 @@ await test("Steam fails right as a reading would begin, or as it's asked whether
     await s.pass(1), Object.defineProperty(s.steam, what, say);
     let over = false;
     s.done.then(() => (over = true), () => (over = true));
-    await s.pass(1), eq([over, s.reads() - nth], [false, what === "RunningApps" ? 1 : 0], `${what} ${nth}`);
+    await s.pass(1), eq([over, s.reads() - nth], [false, 0], `${what} ${nth}`);
     await s.pass(90000), eq([over, s.reads() > nth + 1, s.sent.length > nth, s.checked.includes(null)], [false, true, true, false], `${what} ${nth}: it goes on`);
     s.steam.RunningApps = [], away(s, null), await s.pass(60000), await s.done, eq(s.timers.size, 0);
+  }
+});
+
+/** Steam's list of what's open: missing, failing or as given */
+const list = (s: any, x: unknown) => Object.defineProperty(s.steam, "RunningApps", { configurable: true, get: () => { if (x === "throws") throw new Error("made up"); return x; }, set: (v) => list(s, v) });
+const HERE = [{ appid: GAME }];
+
+await test("Steam's list isn't there, or fails: that's no close. Nothing's read nor counted meanwhile, and the next one is", async () => {
+  for (const gone of [undefined, null, "throws"]) {
+    const s = session();
+    let over = false;
+    s.done.then(() => (over = true), () => (over = true));
+    list(s, gone), await s.pass(60001), eq([s.reads(), s.timers.size, over], [0, 1, false], `${gone} as it'd begin: only the wait for the next one`);
+    list(s, HERE), await s.pass(90000), eq([s.reads() > 1, s.sent.length > 1, s.checked.includes(null), over], [true, true, false, false], `${gone}: it goes on`);
+    const m = session();
+    await m.pass(61000), list(m, gone), await m.pass(1000), list(m, HERE), await m.pass(2001);
+    eq([m.reads(), m.sent.length, m.timers.size], [1, 0, 1], `${gone} as it's read`);
+    await m.pass(34000), eq([m.reads(), m.sent.length], [2, 1], `${gone}: the next one`);
+    list(m, gone), await m.pass(300000), eq([m.reads(), m.timers.size], [2, 1], `${gone} for long: no more than that wait`);
+    list(m, []), await m.pass(30000), await m.done, eq(m.timers.size, 0, "and once it says it's closed, it's over");
+  }
+});
+
+await test("the list says it was closed as it was read, though Steam goes on giving it as the one on screen: it doesn't count", async () => {
+  for (const without of [[], [{ appid: OTHER }]]) {
+    const s = session();
+    await s.pass(61000), list(s, without), await s.pass(1000), list(s, HERE), await s.pass(2001);
+    eq([s.reads(), s.sent.length], [1, 0]);
+    await s.pass(34000), eq([s.reads(), s.sent.length], [2, 1], "opened again: its own");
+    const z = session();
+    list(z, without), await z.pass(60001), await z.done, eq([z.reads(), z.timers.size], [0, 0], "closed before the first one");
+    const e = session({ ms: 3900 }); // (after the last look)
+    await e.pass(63800), list(e, without), await e.pass(200), eq([e.reads(), e.sent.length], [1, 0]);
+    await e.pass(30000), await e.done, eq(e.timers.size, 0);
   }
 });
 

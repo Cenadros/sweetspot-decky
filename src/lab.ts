@@ -45,7 +45,7 @@ export function toReading(windows: number[], source: Reading["source"]): Reading
   return { avg: f.reduce((a, b) => a + b, 0) / f.length, low: Math.min(...f), n: f.length, source };
 }
 /** What Steam says, or this if it fails as it's asked */
-export const orIf = (ask: () => boolean, fails: boolean) => () => { try { return ask(); } catch { return fails; } };
+export const orIf = <T, F>(ask: () => T, fails: F) => (): T | F => { try { return ask(); } catch { return fails; } };
 /** What was read, if on() was so all along: null if it wasn't at some look (every LOOK_MS), though it is again by the end, or if a look failed.
  * It's looked at now and then: gone and back between two looks isn't seen. Once it's known not to count nobody looks any more, but the reader is still waited for,
  * however long it takes: another reading isn't to begin beside it. */
