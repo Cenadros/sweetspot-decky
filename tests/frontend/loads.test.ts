@@ -3,7 +3,7 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { loadGame, perGame } from "../../src/loads.ts";
-import { another, Another, looks, orUnsteady, readsOf, steady, strays } from "../../src/looks.ts";
+import { another, Another, looks, orUnsteady, readsOf, steady, strays, Unsteady } from "../../src/looks.ts";
 import { attempts } from "../../src/attempts.ts";
 import * as M from "../../src/measure.ts";
 import { reloadOn, gameCard, type GameResearch } from "../../src/research.ts";
@@ -159,6 +159,10 @@ await test("the game's own data failing is still a failure: nothing is shown as 
   const f = { game: async () => { throw new Error("no"); }, details: async () => ({}), tools: async () => [], saved: async () => false };
   const r = await loadGame(perGame(), f as any, () => 1, 1, false, () => applied++).then(() => "ok", () => "failed");
   eq([r, applied], ["failed", 0]);
+  const told: string[] = [], lost = (e: unknown) => void told.push((e as Error).message);
+  for (const game of [f.game, () => { throw new Error("at once"); }]) await loadGame(perGame(), { ...f, game, lost } as any, () => 1, 1, false, () => applied++).catch(() => {});
+  await loadGame(perGame(), { ...f, lost } as any, () => 2, 1, false, () => applied++).catch(() => {});
+  eq([told, applied], [["no", "at once"], 0], "told once each, and not of a game that isn't on screen");
 });
 
 // The rest of the game's data (power, battery, sessions), that's read once get_game's is on screen: the panel's own forgetGame and reloadPdc,
@@ -347,7 +351,7 @@ function content() {
     pdcLaunchTokens: async () => [], pdcMeasured: async () => null, look: async () => ({ done: true, out: {} }), readsOf, Another,
     getAppDetails: async () => ({ compat: "", launch: "" }), listCustomTools: async () => [], hasLaunchOriginal: async () => false, getDevice: async () => ({}), deviceCache: {}, lastTab: "perfil",
     useQuickAccessVisible: () => o.visible, useTrial: () => ({}), oneAtATime: { busy: () => false }, researchListeners: new Set(), reloadOn: () => false, forgetOutcome: () => {}, setDynamic: () => {}, t: String, PANEL_SAVED: "",
-    PRESETS: ["bateria", "equilibrado", "calidad"], GOALS: ["bateria", "equilibrado", "calidad"], looks, another, steady, orUnsteady, strays, pause: async () => {}, perGame, loadGame, attempts,
+    PRESETS: ["bateria", "equilibrado", "calidad"], GOALS: ["bateria", "equilibrado", "calidad"], looks, another, steady, orUnsteady, Unsteady, strays, pause: async () => {}, perGame, loadGame, attempts,
     h, Fragment: "fragment", PanelSection: "PanelSection", PanelSectionRow: "PanelSectionRow", DialogButton: "DialogButton", Spinner: "Spinner", appName: (id: number) => `Game ${id}`,
   };
   const body = new Function(...Object.keys(env), "api", `{ ${CONTENT} }`) as (...a: any[]) => any;
@@ -870,7 +874,7 @@ await test("tried again and it fails again, one way or another: the pad stays on
     eq(p.gets.length, n + 1, `${how}: nor pressed again meanwhile`);
     if (how === "failed") p.gets.at(-1)!.no(), await p.settled();
     else for (let i = 0; i < 3; i++) p.gets.at(-1)!.go({ unsteady: true, error: "can't be told" }), await p.settled();
-    eq([p.on.screen(), p.on.button()], ["can't be told|" + RETRY, RETRY], `${how}: and it can be pressed again`);
+    eq([p.on.screen(), p.on.button()], [(how === "failed" ? "panel.failed|" : "can't be told|") + RETRY, RETRY], `${how}: and it can be pressed again`);
   }
 });
 
@@ -904,6 +908,105 @@ await test("another game while it's tried again: its button isn't the one before
     eq([p.gets.at(-1)!.id, p.gets.length, p.on.button()], [id, n + 3, AGAIN], what);
     if (last) await late(), eq([p.on.button(), p.shown()], [AGAIN, [id, null, null]], `${what}: this one's still being asked for`);
   }
+});
+
+/** That load's get_game fails: the call itself, or as the shortcut won't stay the same game (asked three times) */
+const FAILS = {
+  call: async (p: ReturnType<typeof content>, g: { no: () => void }) => { g.no(), await p.settled(); },
+  unsteady: async (p: ReturnType<typeof content>, g: any) => { for (let i = 0; i < 3; i++) g.go({ unsteady: true, error: "can't be told" }), await p.settled(), g = p.gets.at(-1)!; },
+};
+const FAILED = "panel.failed|" + RETRY, SAID = { call: FAILED, unsteady: "can't be told|" + RETRY };
+const unheard: unknown[] = [];
+process.on("unhandledRejection", (e) => void unheard.push(String(e)));
+
+await test("a game's first load fails: it's said, in the plugin's own words, instead of waiting for ever; it isn't asked for by itself, and tried again it comes", async () => {
+  const p = content();
+  unheard.length = 0;
+  await p.settled();
+  eq(p.on.screen(), "");
+  await FAILS.call(p, p.gets[0]);
+  for (let i = 0; i < 4; i++) eq([p.on.screen(), p.shown(), p.gets.length], [FAILED, [1, null, null], 1], `${i} polls later`), await p.poll();
+  p.on.down(), p.on.press(), await p.settled();
+  eq([p.on.screen(), p.on.button(), p.gets.length], ["panel.failed|" + AGAIN, AGAIN, 2]);
+  await FAILS.call(p, p.gets[1]);
+  eq([p.on.screen(), p.on.button(), p.orders], [FAILED, RETRY, []], "it fails again, and nothing's kept of the game");
+  p.on.press(), await p.settled(), await p.answer(2, "now");
+  eq([p.on.screen(), p.shown()], ["panel", [1, ["A", "now"], "looked"]]);
+  await p.reopen();
+  await FAILS.call(p, p.gets[3]);
+  eq([p.on.screen(), p.shown()[1]], ["panel", ["A", "now"]], "with its data on screen, one that fails takes nothing away");
+  eq(unheard, [], "and no failure's left for nobody");
+});
+
+await test("the menu opened again before the first load ends: only the newest one says whether it came, whichever ends last", async () => {
+  for (const how of ["call", "unsteady"] as const) for (const then of ["comes", "call", "unsteady"] as const) for (const oldLast of [false, true]) {
+    const p = content(), what = `${how}, ${then}, ${oldLast}`;
+    await p.settled(), await p.reopen();
+    const [old, ...more] = p.gets, now = more.at(-1)!; // (one more as it's closed)
+    const newest = async () => { then === "comes" ? now.go({ word: "now" }) : await FAILS[then](p, now); await p.settled(); };
+    const ends = then === "comes" ? "panel" : SAID[then];
+    if (!oldLast) await FAILS[how](p, old), eq(p.on.screen(), "", `${what}: still on its way`);
+    await newest();
+    eq(p.on.screen(), ends, what);
+    if (oldLast) await FAILS[how](p, old), eq(p.on.screen(), ends, `${what}: nothing's changed by the old one`);
+  }
+  const p = content(); // the newest fails, and an older one comes after it: it isn't shown, as ever
+  await p.settled(), await p.reopen();
+  await FAILS.call(p, p.gets.at(-1)!), await p.answer(0, "old");
+  eq([p.on.screen(), p.shown()[1]], [FAILED, null]);
+});
+
+await test("another game and back before the first load ends: neither game's old failure is said of the one there is, and each one's own is", async () => {
+  for (const how of ["call", "unsteady"] as const) for (const comes of [false, true]) {
+    const p = content(), what = `${how}, ${comes}`;
+    p.kept[2] = { goal: "equilibrado", isNew: true, whose: "B" };
+    await p.settled();
+    p.steam.id = 2, await p.poll();
+    const [a, b] = p.gets;
+    await FAILS[how](p, a);
+    eq([p.on.screen(), p.shown()], ["", [2, null, null]], `${what}: A's, on B`);
+    p.steam.id = 1, await p.poll();
+    const again = p.gets.at(-1)!;
+    eq(again.id, 1);
+    await FAILS[how](p, b);
+    eq([p.on.screen(), p.shown()], ["", [1, null, null]], `${what}: B's, back on A`);
+    comes ? again.go({ word: "now" }) : again.no();
+    await p.settled();
+    eq(p.on.screen(), comes ? "panel" : FAILED, what);
+  }
+  for (const how of ["call", "unsteady"] as const) { // A's first one, once back on A
+    const p = content();
+    p.kept[2] = { goal: "equilibrado", isNew: true, whose: "B" };
+    await p.settled(), p.steam.id = 2, await p.poll(), p.steam.id = 1, await p.poll();
+    const again = p.gets.at(-1)!;
+    await FAILS[how](p, p.gets[0]);
+    eq(p.on.screen(), "", how);
+    again.go({ word: "now" }), await p.settled();
+    eq(p.on.screen(), "panel", how);
+  }
+});
+
+await test("whoever waits for a load: true only if it's the one shown; false if a newer one took its place or it can't be told which game it is; and one that fails fails for them, though it isn't said", async () => {
+  const ends = (x: Promise<unknown>) => x.then(String, (e) => `failed: ${e.message}`);
+  for (const shown of [false, true]) {
+    const p = content();
+    await p.settled();
+    if (shown) await p.answer(0, "first");
+    const screen = p.on.screen(), n = p.gets.length;
+    const old = ends(p.api().reload(1)), late = ends(p.api().reload(1)), now = ends(p.api().reload(1));
+    await p.settled();
+    p.gets[n].no(), p.gets[n + 1].go({ word: "late" }), await p.settled();
+    eq([await old, await late, p.on.screen()], ["failed: made up", "false", screen], `${shown}`);
+    p.gets[n + 2].no(), await p.settled();
+    eq([await now, p.on.screen()], ["failed: made up", shown ? "panel" : FAILED], `${shown}: never as if it had come`);
+    const lost = ends(p.api().reload(1));
+    await p.settled(), await FAILS.unsteady(p, p.gets.at(-1)!);
+    eq([await lost, p.on.screen()], ["false", shown ? "panel" : SAID.unsteady], `${shown}`);
+    const good = ends(p.api().reload(1));
+    await p.settled(), await p.answer(p.gets.length - 1, "now");
+    eq([await good, p.shown()[1]], ["true", ["A", "now"]], `${shown}`);
+  }
+  eq(unheard, []);
 });
 
 const MEASURE = ts.transpileModule(PART("function MeasureTab({", "  const d = s.d;\n  const hist = ") + `  return "data " + s.d.word;\n}`, JSX).outputText;

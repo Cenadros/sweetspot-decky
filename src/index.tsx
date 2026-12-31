@@ -57,7 +57,7 @@ import { AdvancedSettings, AiLegend, AiMark, ProposalChip, RS_CSS, ResearchCard,
 import { reloadOn } from "./research";
 import { loadGame, perGame } from "./loads";
 import { look } from "./look";
-import { Another, another, looks, readsOf, orUnsteady, steady, strays } from "./looks";
+import { Another, another, looks, readsOf, orUnsteady, Unsteady, steady, strays } from "./looks";
 import { order } from "./order";
 import { refusedText } from "./refused";
 import { improveCard } from "./improve";
@@ -437,7 +437,7 @@ function Content() {
       readAnew.current = "asked";
       setPdcLoaded(null);
       askedAnew = true;
-      return void reload(appid);
+      return loadAlone(appid);
     }
     if (!panelToSend || panelToSend === lookedAt.current) return;
     if (atHome && (!tries.picked(panelToSend.attempt) || lookedAt.current?.attempt === panelToSend.attempt)) return void (readAnew.current = true);
@@ -546,13 +546,16 @@ function Content() {
   // Only the newest load of the game on screen is shown: an older answer arriving late (a research that ended, a
   // proposal discarded, switching games and back) never brings back what was there before
   const loads = useRef(perGame()).current;
-  const [unsteady, setUnsteady] = useState<string | null>(null); // it can't be told which game it is
+  const [unsteady, setUnsteady] = useState<string | null>(null); // it couldn't be loaded, or it can't be told which game it is: why
   const reload = (id: number, fresh = false, attempt = tries.now(), goals = tries.telling(id)) =>
-    loadGame(loads, { game: (a, f) => steady(() => getGame(a, f), () => pause(1000)), details: getAppDetails, tools: listCustomTools, saved: hasLaunchOriginal },
+    loadGame(loads, { game: (a, f) => steady(() => getGame(a, f), () => pause(1000)), details: getAppDetails, tools: listCustomTools, saved: hasLaunchOriginal,
+      // (what was on screen stays; with nothing on it, it's said instead of waiting for ever: the backend's own words only if they're for the player)
+      lost: (e) => setUnsteady((e instanceof Unsteady && e.message) || t("panel.failed")) },
       currentAppId, id, fresh, // fresh ("Check again"): no look reused
       ({ g, d, tools, saved }) => applyGame(id, fresh, g, d, tools, saved, attempt, goals))
-      // (whoever asked goes on: what was on screen stays; with nothing on it, it's said instead of waiting for ever)
-      .catch(orUnsteady((why) => currentAppId() === id && setUnsteady(why || t("common.error"))));
+      .catch(orUnsteady(() => {})); // (whoever asked goes on; any other failure is one for them too)
+  /** For those that wait for nothing: what fails is already said */
+  const loadAlone = (id: number, fresh?: boolean) => void reload(id, fresh).catch((e) => console.error("SweetSpot: it couldn't be loaded", e));
   const reloadRef = useRef(reload);
   reloadRef.current = reload;
   // "Try again", with nothing else on screen: its button stays till that load ends, so that the pad's focus has where to be; pressed again meanwhile, it
@@ -617,7 +620,7 @@ function Content() {
     // The only reload for a research event (the research card only redraws): its own game, or the one that was
     // blocked by it (busy) or showing one running
     const f = (id: number) => {
-      if (appid != null && reloadOn(appid, infoRef.current?.research, id)) reload(appid);
+      if (appid != null && reloadOn(appid, infoRef.current?.research, id)) loadAlone(appid);
     };
     researchListeners.add(f);
     return () => {
@@ -638,7 +641,7 @@ function Content() {
     setUnsteady(null);
     asked.current = null;
     setAgain(false);
-    if (id !== appid || !askedAnew) reload(id, id !== appid); // (two at once of the same: only the last one counts, and if it failed the other's was lost)
+    if (id !== appid || !askedAnew) loadAlone(id, id !== appid); // (two at once of the same: only the last one counts, and if it failed the other's was lost)
     // Listen live to Steam changes (Proton and launch options), wherever they come from
     let reg: { unregister: () => void } | undefined;
     try {
@@ -843,7 +846,7 @@ function Content() {
       if (fpsSeq.current !== seq) return;
       settled(); // it was never told whether it was kept: the one that is, once it's loaded
       toaster.toast({ title: "SweetSpot", body: t("common.error") });
-      void reload(id);
+      loadAlone(id);
     }));
     tries.release(was); // (a newer move is the one waited for)
     tries.begin();
