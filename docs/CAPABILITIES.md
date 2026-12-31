@@ -160,7 +160,8 @@ Optimize runs part by part (`src/optimize.ts`), each with its own result:
   earlier version left cut halfway is set aside whole (`pdc_pending.json.damaged-…`) at the next start.
 - **Nor are the graphics values the player set or captured** (`overrides/` and `captures/<appid>.json`): while they can't be read, or if they're damaged, Optimize
   writes no graphics in their place, and what's queued waits. Setting or clearing one with the file unread fails and leaves it as it was;
-  a damaged one is copied whole first (`….json.damaged-…`). It's saved in one go (`tests/test_own_values.py`).
+  a damaged one is copied whole first (`….json.damaged-…`). It's saved in one go. It's the
+  very look a proposal is put together from that says whether they could be read (`_own_unread`), each time it's worked out: as it's pressed, as it's queued and right before it's written (`tests/test_own_values.py`).
 - **Power Control's steps stop at the first refusal**: `false`, `{ok: false}`, no answer, or an answer whose own state says
   otherwise. Before each one, Panel must still have that game as its active one, and whoever asked still have their turn.
 - **Power writes go one at a time, and a turn that's over is over**: after 15 s it can't send anything, whatever it was

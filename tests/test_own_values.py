@@ -189,6 +189,10 @@ def with_none_or_as_ever():
     eq(run(p.apply_graphics(a, GOAL, m._proposal(m._load_profile(a), GOAL), m._accepted_for(a)))["ok"], True)
     run(p.set_override(a, GOAL, S, "0")), run(p.clear_overrides(a, GOAL))
     eq([json.loads(kept(a).read_text()), run(p.apply_graphics(a, GOAL))["ok"]], [{}, True])
+    a = game()
+    f = m.PROFILES_DIR / f"{a}.json"
+    f.write_text(json.dumps({**json.loads(f.read_text()), "own_unread": ["captures"]}))
+    eq(run(p.apply_graphics(a, GOAL))["ok"], True, "it isn't the profile's file that says it")
 
 
 CAPTURES = {"capture": lambda p, a: p.capture_preset(a, GOAL), "clear": lambda p, a: p.clear_capture(a, GOAL)}
@@ -226,6 +230,92 @@ def what_they_captured_too():
         captured(a).write_bytes(raw[:-6])
         run(change(m.Plugin(), a))
         eq([x.read_bytes() for x in m.CAPTURES_DIR.glob(f"{a}.json.damaged-*")], [raw[:-6]], name)
+
+
+@contextlib.contextmanager
+def fails_in(path, *who, after=0, upto=None):
+    """That file can't be read by those functions alone, as they're about to use it: whoever else reads it is told what it says. after: how many times it can before; upto: and the last one it can't. → what was asked"""
+    real, times = Path.read_text, []
+
+    def read(self, *x, **k):
+        if self == path and sys._getframe(1).f_code.co_name in who:
+            times.append(1)
+            if after < len(times) <= (upto or len(times)):
+                raise OSError(5, "made up")
+        return real(self, *x, **k)
+    Path.read_text = read
+    try:
+        yield times
+    finally:
+        Path.read_text = real
+
+
+def its_own(which) -> tuple:
+    """A game with 1 in its file, 2 recommended and 0 the player's own. → (id, the file it's kept in, who reads it)"""
+    a, _ = theirs() if which == "set" else with_captures()
+    f = file_of(a)
+    f.write_text(re.sub(r"ShadowQuality=\w+", "ShadowQuality=1", f.read_text()))
+    return (a, kept(a), "_load_overrides") if which == "set" else (a, captured(a), "_load_captures")
+
+
+def there_is(a) -> list:
+    """What nothing of it may change while they can't be told"""
+    last = m._get_last(a) or {}
+    return [file_of(a).read_text(), m._stamps(a), {k: last.get(k) for k in ("gfx_pending", "gfx_want", "gfx_for", "gfx_req", "preset")}]
+
+
+@test
+def its_the_very_look_that_counts():
+    """It's what's read to put the proposal together that says whether it holds, not another look at the file: from the first one, or from any after it, as it's pressed or queued."""
+    for which in ("set", "capture"):
+        a, path, who = its_own(which)
+        with fails_in(path, who) as every:
+            m._load_profile(a)
+        n = len(every)
+        assert n
+        for name in ("apply_graphics", "queue_graphics", "graphics_as_asked"):
+            for blind in (True, False):  # what's on the screen was worked out without them too, or with them
+                for after in (0, 1, n, n + 1, 2 * n):  # (a look at the profile reads them so many times)
+                    a, path, who = its_own(which)
+                    p, before = m.Plugin(), there_is(a)
+                    with fails_in(path, who) if blind else contextlib.nullcontext():
+                        saw = m._proposal(m._load_profile(a), GOAL)
+                    with fails_in(path, who, after=after) as times:
+                        r = run(getattr(p, name)(a, GOAL, saw, m._accepted_for(a)))
+                    if len(times) <= after:  # (it had all been read by then)
+                        assert not blind or r in (False, "changed") or isinstance(r, dict) and not r["ok"], (which, name, after)
+                        continue
+                    if name == "queue_graphics":
+                        eq([r in (False, "changed"), there_is(a)], [True, before], (which, name, blind, after))
+                    else:
+                        eq([r["ok"], r["code"] in ("context_unknown", "proposal_changed"), there_is(a)], [False, True, before], (which, name, blind, after))
+
+
+@test
+def one_queued_before_isnt_lost():
+    """Theirs, accepted and waiting: another press, its close and a look at the game, all while they can't be read, leave it there. Then it's written, with their value."""
+    for which in ("set", "capture"):
+        a, path, who = its_own(which)
+        p = m.Plugin()
+        saw, asked = m._proposal(m._load_profile(a), GOAL), m._accepted_for(a)
+        assert run(p.queue_graphics(a, GOAL, saw, asked)) is True
+        was = there_is(a)
+        with fails_in(path, who), no_wait():
+            blind = m._proposal(m._load_profile(a), GOAL)
+            for x in (saw, blind):
+                for do in (p.queue_graphics, p.apply_graphics, p.graphics_as_asked):
+                    r = run(do(a, GOAL, x, asked))
+                    eq([r in (False, "changed") or isinstance(r, dict) and not r["ok"], there_is(a)], [True, was], (which, do.__name__))
+            run(p._apply_queued(a, GOAL))
+            eq(there_is(a), was, which)
+            eq(run(p.get_game(a))["gfx_stale"], False, "nobody knows that it isn't what'd be written")
+        m._set_last(a, gfx_want=None)  # (an earlier version's: it doesn't say what it was)
+        with fails_in(path, who, upto=1), no_wait():
+            run(p._apply_queued(a, GOAL))
+        eq([there_is(a)[0] == was[0], m._get_last(a)["gfx_pending"], m._stamps(a)], [True, GOAL, []], f"{which}: only the first look")
+        m._set_last(a, gfx_want=saw)
+        run(p._apply_queued(a, GOAL))
+        eq(["ShadowQuality=0" in file_of(a).read_text(), m._get_last(a).get("gfx_pending"), len(m._stamps(a))], [True, None, 1], which)
 
 
 if __name__ == "__main__":
