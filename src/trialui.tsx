@@ -103,8 +103,11 @@ export function useTrial(appid: number, active: boolean, running: boolean, whose
   useEffect(() => {
     const f = (a: number) => {
       if (a !== appid) return;
-      if (active) load();
-      else loaded.current = ""; // (with the menu closed: what's on its way is from before the notice)
+      if (active) return load();
+      // with the menu closed: what was read, or is on its way, is from before the notice. None of it's offered as it's opened, and it's then that it's read again
+      loads.drop(key);
+      setD(null);
+      setAgain(false);
     };
     listeners.add(f);
     return () => void listeners.delete(f);

@@ -36,6 +36,11 @@ export function perGame<K extends number | string = number>(clock: Clock = REAL)
   return Object.assign(run, {
     /** The newest load of that game is still to end */
     pending: (id: K) => going.has(id),
+    /** Whatever's on its way of that game is from before something that changed it: it won't show, however it ends */
+    drop: (id: K) => {
+      end(id);
+      last.delete(id);
+    },
     /** The panel closes: no time runs any more */
     stop: () => {
       stopped = true;

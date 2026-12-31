@@ -1325,7 +1325,7 @@ await test("a notice, or something done with the trial, goes before what was bei
   await m.notice(2), await m.goes({ active: true }), eq(m.asked.length, 2, "another game's notice: nothing for this one");
   await m.goes({ active: false }), await m.notice(), eq(m.asked.length, 2, "closed: nothing's asked for");
   await m.goes({ active: true }), eq(m.asked.length, 3, "and as it's opened, it is");
-  m.asked[1].ok("before"), await m.settled(), eq(m.on.screen(), "card first");
+  m.asked[1].ok("before"), await m.settled(), eq(m.on.screen(), "card undefined");
   m.asked[2].ok("after"), await m.settled(), eq(m.on.screen(), "card after");
 });
 
@@ -1369,6 +1369,50 @@ await test("the guided trial can't be read, or takes too long, with something of
     eq([m.on.screen().includes("tr.loadErr"), m.at("bottom").includes(start), m.at("top") === "null", m.at("bottom") === "null"], [false, then === "offered", then !== "under way", then === "under way"], `${what}: as it's read`);
     if (then === "no longer") eq(m.at("bottom").includes("DialogButton"), false, `${what}: why, and nothing to press`);
   }
+});
+
+await test("a notice with the menu closed: nothing of before it is offered, whether its read ends before the menu's opened, after or never; it's read again as it's opened, not till then", async () => {
+  const offer = { ok: true, mode: "auto" }, gone = { ok: false, why: "running" };
+  for (const had of [false, true]) for (const how of ["ok", "no", "another"] as const) for (const when of ["before", "after", "never"] as const) for (const then of ["gone", "offered", "fails", "nothing"] as const) {
+    const m = guided(undefined, { running: false }, true), what = `${had ? "offered" : "first"}, ${how} ${when}, ${then}`;
+    await m.settled();
+    if (had) m.asked[0].ok({ offer }), await m.settled(), eq(m.at("bottom").includes("tr.entry.btn"), true, what), await m.pass(30);
+    const old = m.asked.at(-1)!, n = m.asked.length, ends = async () => { how === "ok" ? old.ok({ offer }) : old.no(how === "no" ? undefined : new Another()); await m.settled(); };
+    const none = (x: string) => eq([m.at("top"), m.at("bottom"), m.strayed], ["null", "null", []], `${what}: ${x}`);
+    await m.goes({ active: false }), await m.notice(), await m.notice(), eq(m.timers.size, 0, `${what}: nor any time of it left`);
+    if (when === "before") await ends();
+    await m.pass(60), eq([m.asked.length, m.timers.size], [n, 0], `${what}: closed, nothing's asked for`);
+    await m.goes({ active: true }), eq(m.asked.length, n + 1, `${what}: opened, once`), none("still to be read");
+    if (when === "after") await ends(), none("nor as the old one ends");
+    if (then === "nothing") await m.pass(15);
+    else then === "fails" ? m.asked[n].no() : m.asked[n].ok({ offer: then === "gone" ? gone : offer }), await m.settled();
+    const bad = then === "fails" || then === "nothing";
+    eq([m.at("top").includes("tr.loadErr"), m.at("bottom").includes("tr.entry.btn"), m.at("bottom") === "null"], [bad, then === "offered", bad], what);
+    if (!bad) continue;
+    m.on.down(), m.on.press(), await m.settled(), eq([m.on.button(), m.asked.length], [AGAIN, n + 2], what);
+    m.asked[n + 1].ok({ offer }), await m.settled(), eq([m.at("top"), m.at("bottom").includes("tr.entry.btn")], ["null", true], `${what}: and it's put right`);
+  }
+  { // it was being tried again as the menu closed, and that one never ends: it can be pressed again
+    const m = guided(undefined, { running: false }, true);
+    await m.settled(), m.asked[0].no(), await m.settled(), m.on.down(), m.on.press(), await m.settled();
+    await m.goes({ active: false }), await m.notice(), await m.goes({ active: true });
+    eq([m.asked.length, m.at("bottom"), m.on.screen().includes(AGAIN), m.on.screen().includes(RETRY)], [3, "null", false, true]);
+    m.asked[2].no(), await m.settled(), m.on.down(), eq(m.on.button(), RETRY);
+    m.on.press(), await m.settled(), eq([m.on.button(), m.asked.length], [AGAIN, 4]);
+  }
+  { // another game's notice takes nothing away
+    const m = guided(undefined, { running: false }, true);
+    await m.settled(), m.asked[0].ok({ offer }), await m.settled(), await m.pass(30), await m.goes({ active: false }), await m.notice(2);
+    eq(m.at("bottom").includes("tr.entry.btn"), true), m.asked[1].ok({ offer: gone }), await m.settled();
+    eq([m.at("bottom").includes("tr.off.title"), m.asked.length], [true, 2], "its own read is still good");
+  }
+  { // and one of the game it was on before, closed, doesn't touch the one there is
+    const m = guided(undefined, { running: false }, true);
+    await m.settled(), await m.goes({ appid: 2, whose: "B" }), m.asked[1].ok({ offer }), await m.settled(), await m.goes({ active: false }), await m.notice(1);
+    m.asked[0].ok({ offer: gone }), await m.settled(), eq(m.at("bottom").includes("tr.entry.btn"), true);
+    await m.goes({ appid: 1, whose: "A" }), eq(m.at("bottom"), "null"), await m.goes({ active: true }), eq([m.asked.at(-1)!.appid, m.at("bottom")], [1, "null"]);
+  }
+  eq(unheard, []);
 });
 
 console.log(`\n${passed}/${passed + failed} passed`);
