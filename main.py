@@ -2554,7 +2554,16 @@ def _value_text(entry: dict, value) -> str:
 
 
 def _editor_rows(appid: int, preset: str) -> list:
+    """Raises OSError while the player's own values can't be told: the editor says it couldn't read them, and asks again (src/index.tsx), instead of showing others as if they had set none."""
+    failed: set = set()
+    token = _OWN_FAILED.set(failed)
+    try:
+        ov = _load_overrides(appid).get(preset, {})
+    finally:
+        _OWN_FAILED.reset(token)
     profile = _load_profile(appid) or {}
+    if failed or _own_unread(profile):
+        raise OSError("the player's own values can't be read")
     presets = profile.get("presets") or {}
     pr = presets.get(preset) or {}
     spec = profile.get("capture")
@@ -2564,7 +2573,6 @@ def _editor_rows(appid: int, preset: str) -> list:
             base = _baseline(appid, spec)
         except Exception:
             base = {}
-    ov = _load_overrides(appid).get(preset, {})
     rows, seen = [], set()
     for f in pr.get("files") or []:
         key = f["key"]

@@ -354,6 +354,39 @@ def out_of_reach_isnt_none():
         assert "ShadowQuality=0" in file_of(a).read_text(), (which, "theirs, once it's read")
 
 
+@test
+def the_editor_shows_none_it_cant_tell():
+    """Not to be read, in any of its looks, there's no list: it isn't told as if they had set nothing. Nothing of theirs is touched, and asked again it's as it was."""
+    for which in ("set", "capture"):
+        a, path, who = its_own(which)
+        p = m.Plugin()
+        rows = lambda: {r["key"]: [r["value"], r["changed"]] for r in run(p.get_editor(a, GOAL))}  # noqa: E731, B023
+        was, raw, n = rows(), path.read_bytes(), 0
+        eq([str(was[S][0]), was[S][1]], ["0", which == "set"])
+        while True:  # (each of its looks at the file, on its own)
+            with fails_in(path, who, after=n, upto=n + 1) as times:
+                try:
+                    got = rows()
+                except OSError:
+                    got = None
+            if len(times) <= n:
+                break
+            eq([got, path.read_bytes(), rows()], [None, raw, was], (which, n))
+            n += 1
+        assert n, which
+        eq(got, was)
+        for name in ("cut short", "empty") if which == "set" else ("cut short",):
+            with damaged(a, "" if name == "empty" else path.read_text()[:-6], path):
+                try:
+                    rows()
+                    raise AssertionError((which, name, "it was told"))
+                except OSError:
+                    pass
+            eq(rows(), was, name)
+    a = game()
+    eq({r["key"]: r["changed"] for r in run(m.Plugin().get_editor(a, GOAL))}[S], False, "with none of theirs, as ever")
+
+
 if __name__ == "__main__":
     bad = 0
     for f in TESTS:

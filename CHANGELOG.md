@@ -19,7 +19,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   It runs only when you ask on one game, one at a time, with exactly what you saw would be sent: recognised graphics
   settings with numbers, on/off or known graphics options, never names, accounts, addresses, IDs or free text. Its proposal is checked and
   applied like any other. SweetSpot works the same without it.
-- If the graphics values you set or captured yourself can't be read at that moment, or their file is damaged, Optimize no longer writes its own in their place, and changing one no longer loses the others.
+- If the graphics values you set or captured yourself can't be read at that moment, or their file is damaged, Optimize no longer writes its own in their place, and changing one no longer loses the others. The list of settings says that it couldn't read them, instead of showing others.
 - Built-in profiles say where they come from (made and checked on a test device), and none of them claims to have
   been checked on your console.
 - When SweetSpot couldn't work out how a game is, or is still checking another target, it no longer shows it as "Applied", nor its limits as already
@@ -231,7 +231,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   investigación en curso. Solo se ejecuta cuando la pides en un juego, de una en una, con exactamente lo que viste que
   se enviaría: ajustes gráficos reconocidos con números, sí/no u opciones gráficas conocidas, nunca nombres, cuentas,
   direcciones, identificadores ni texto libre. Su propuesta se comprueba y se aplica como cualquier otra. SweetSpot funciona igual sin ella.
-- Si en ese momento no se pueden leer los valores gráficos que pusiste o capturaste tú, o su archivo está dañado, Optimizar ya no escribe los suyos en su lugar, y cambiar uno ya no pierde los demás.
+- Si en ese momento no se pueden leer los valores gráficos que pusiste o capturaste tú, o su archivo está dañado, Optimizar ya no escribe los suyos en su lugar, y cambiar uno ya no pierde los demás. La lista de ajustes dice que no ha podido leerlos, en vez de mostrar otros.
 - Los perfiles incluidos dicen de dónde vienen (hechos y comprobados en una consola de pruebas), y ninguno afirma
   haberse comprobado en tu consola.
 - Cuando SweetSpot no ha podido averiguar cómo está un juego, o aún está comprobando otro objetivo, ya no lo da por «Aplicado» ni sus límites por
