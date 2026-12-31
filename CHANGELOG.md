@@ -107,6 +107,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   and comparisons, the differences observed between sessions played at two power limits, and a compact history.
   A opens a session or a comparison: what it is good for, why not, and what to do so the next one counts. A valid
   measurement and reaching the target are told apart. Nothing in Measure changes your settings or recommends a change.
+- A session whose FPS were read before SweetSpot could tell what it was played with, with another game open for one, no longer proves that its settings hold the target. It
+  stays in Measure with its figures.
 - Measure tells which power limits you've played have held your target, with the game as it's set up now. It says "lowest limit proven stable"
   only if the one right below fell short too; if not, it's the "lowest measured". It's only information: it changes and proposes nothing.
 - Measure can compare two power limits in the same game: you play the same scene twice, once at your limit and once
@@ -319,6 +321,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   vatios y comparaciones, las diferencias observadas entre partidas jugadas con dos límites de potencia y un historial
   compacto. Con A abres una partida o una comparación: para qué sirve, por qué no y qué hacer para que la próxima
   cuente. Una medida válida y alcanzar el objetivo se distinguen. Nada en Medir cambia tus ajustes ni recomienda cambios.
+- Una partida con FPS leídos antes de que SweetSpot supiera con qué ajustes se jugaba, por ejemplo con otro juego abierto, ya no prueba que sus ajustes mantengan el
+  objetivo. Sigue en Medir con sus cifras.
 - Medir te dice qué límites de potencia de los que has jugado han mantenido tu objetivo, con el juego como está ahora. Solo dice «menor límite
   estable probado» si el de justo debajo también se quedó corto; si no, es el «menor límite medido». Es solo información: no cambia ni propone nada.
 - Medir puede comparar dos límites de potencia en un mismo juego: juegas dos veces la misma escena, una con tu límite y

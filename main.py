@@ -503,6 +503,12 @@ def _played(ses: dict) -> float:
     return time.monotonic() - ses["m0"]
 
 
+def _read_unseen(ses: dict) -> bool:
+    """Its FPS were read past its menus (readings that count: performance.readings) as nobody could note what it was played with. What's noted later may not be what they're of, so it isn't: the session is an
+    observation only, as any without its context (docs/EVIDENCE.md)."""
+    return bool(ses.get("unseen")) and bool(performance.readings(ses.get("fps") or [])[0])
+
+
 def _slept(ses: dict) -> bool:
     """Whether the device was suspended during the session (boot time counts the sleep, monotonic doesn't;
     neither moves when the wall clock is changed). 60 s of slack for clock jitter."""
@@ -9625,7 +9631,7 @@ class Plugin:
                                          *(["screen"] if at is None else [])})
         if len(running) == 1:
             ses = getattr(self, "_sessions", {}).get(next(iter(running)))
-            if ses is not None and "ctx0" not in ses and _played(ses) >= WARMUP_S:
+            if ses is not None and "ctx0" not in ses and _played(ses) >= WARMUP_S and not _read_unseen(ses):
                 # the session's context once Steam has written the game's profile and the game left its menus
                 try:
                     ses["ctx0"] = self._played_ctx(next(iter(running)))
@@ -9633,6 +9639,10 @@ class Plugin:
                     decky.logger.error(f"Session context {next(iter(running))}: {e}")
                 else:
                     ses["whole0"] = self._whole(next(iter(running)))
+        for a in running:  # past its menus and what it's played with couldn't be noted: with another game open, or it failed
+            s_ = getattr(self, "_sessions", {}).get(a)
+            if s_ is not None and "ctx0" not in s_ and _played(s_) >= WARMUP_S:
+                s_["unseen"] = True
         if b["status"] != "Discharging" or not b["power_w"] or len(running) != 1:
             return
         appid = next(iter(running))

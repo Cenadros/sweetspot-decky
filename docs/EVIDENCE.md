@@ -69,7 +69,10 @@ made in Panel de Control's own menu during a session, without SweetSpot's panel 
 
 The context is taken at the first sample past the warm-up while a single game runs (retried on the next sample if it
 fails). A session without it (the plugin reloaded mid-game and the session ended within the warm-up, or two games at
-once) is an observation only: `changed:unknown`.
+once) is an observation only: `changed:unknown`. So is one whose FPS had already been read past the warm-up when it could be taken: what's
+noted by then may not be what they were read at (`tests/test_late_context.py`). Only readings that count (`performance.readings`) and are this
+game's: the other one's, or those of the minute after waking up, take nothing from it. It's a loss taken on purpose: a long session that began with another game open proves nothing, though nothing had
+changed, and has to be played again to verify or to teach. It keeps its figures and its target in Measure.
 
 Battery drain counts as measured only when the console was never plugged in during the session (`plugged_any`,
 noted by the sampler), not only at its start and end.
