@@ -222,6 +222,28 @@ def a_guided_comparison_cut_to_its_window_does_not_bring_them_back():
 
 
 @test
+def a_window_with_readings_left_out_does_not_tell_its_lows():
+    """It slept half way: the minute after waking isn't judged, but the window has it, and doesn't say which readings those were."""
+    def played(n, limit, awake=54, asleep=0, source="gamescope", fps_awake=60):
+        fps = [[fps_awake if 420 <= t < 480 else 60, awake if 420 <= t < 480 else 54, 8, t, source, asleep if t >= 420 else 0] for t in range(240, 840, 10)]
+        win = trial.window(fps, [[t, limit - 1.0] for t in range(240, 840, 10)], 240, 840)
+        ctx = {**CTX, "target": 60, "fps_limit": {"value": 60, "source": "confirmed"}, "power": _pw(limit)}
+        r = rec(at=f"2026-12-20 1{n}:00", min=10, target=60, **E._first(win, 10), ctx0=ctx, ctx1=ctx, trial={"id": "t", "n": n, "ok": True}, win=win)
+        return {**r, "perf": performance.judge(fps, 60)}
+    first = played(1, 15)
+    for what, b, left, low, told in (("slept", played(2, 13, 12, 120), {"resume": 6}, 12, None), ("slept, and nothing to be seen", played(2, 13, 54, 120), {"resume": 6}, 54, None),
+                                     ("awake", played(2, 13, 12), {}, 12, 12), ("awake and smooth", played(2, 13), {}, 54, 54), ("no FPS", played(2, 13, 12, fps_awake=0), {"invalid": 6}, 12, None)):
+        was, ids = json.dumps([first, b]), E.sids([first, b])
+        eq((b["perf"]["left_out"], b["low"], b["perf"]["state"]), (left, low, "met"), what)
+        c = E.compare(first, b, provisional=True)
+        eq((c["comparable"], c["low"], E.lows(b), E.observed([first, b])[0]["low"]), (True, [54, told], told, [54, told]), what)
+        eq((json.dumps([first, b]), E.sids([first, b])), (was, ids), what + ": the record as it was")
+    # one that isn't cut to a window was noted without them already: its own is the one judged, and it's told
+    whole = {k: v for k, v in played(2, 13, 12, 120).items() if k not in ("win", "trial")}
+    eq((E.lows({**whole, "low": 54}), E.lows({**whole, "low": 12})), (54, None))
+
+
+@test
 def two_sessions_in_the_same_minute_stay_apart():
     a = rec(at="2026-12-21 13:39", w=15.0, ctx_both_power=_pw(15))
     b = rec(at="2026-12-21 13:39", w=12.0, ctx_both_power=_pw(12))

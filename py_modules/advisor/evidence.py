@@ -279,13 +279,19 @@ def held(rec: dict, target=None) -> bool | None:
 
 def lows(rec: dict) -> float | None:
     """A session's lows, to be shown or put next to another's: None if its verdict couldn't use them (another reader's, two readers',
-    or a reading without its own). One from before the verdict says what it always did. The record keeps its figure."""
-    p = rec.get("perf")
-    if isinstance(p, dict):
-        left = p.get("left_out")
-        if p.get("low") is None or isinstance(left, dict) and left.get("source"):
-            return None
-    return rec.get("low")
+    or a reading without its own), or if they may be of a reading it left out: a trial's window has them all (the minute after waking
+    up too), and doesn't say which. One from before the verdict says what it always did. The record keeps its figure."""
+    p, low = rec.get("perf"), rec.get("low")
+    if not isinstance(p, dict):
+        return low
+    left = p.get("left_out")
+    left = left if isinstance(left, dict) else {}
+    if p.get("low") is None or left.get("source"):
+        return None
+    if left.get("resume") or left.get("invalid"):
+        # any other session's was noted without those: it's the one that was judged
+        return low if not rec.get("win") and performance._num(low) and low == p["low"] else None
+    return low
 
 
 def perf_block(rec: dict) -> str | None:
