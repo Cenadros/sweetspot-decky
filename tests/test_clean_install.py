@@ -1785,7 +1785,7 @@ def trial_compares_two_limits_and_puts_the_first_back():
             tg = x["of"]
             eq([x["b"][k] for k in ("ok", "why", "win_min")], [True, None, 10], f"{tag} {name}: session 2 counts")
             b_fps = round(tg * wide / 60, 1)
-            eq((x["judged"], x["record"]), ([b_fps, left], [b_fps, 18 + minute, 10, [2] * 5 + [minute] + [2] * 4]), f"{tag} {name}: its record says what its verdict does")
+            eq((x["judged"], x["record"]), ([b_fps, left], [b_fps, 18 + minute, 10, [2] * 5 + [minute] + [2] * 4, [6] * 5 + [3 * minute] + [6] * 4]), f"{tag} {name}: its record says what its verdict does")
             eq((x["b"]["fps"], x["result"], x["measure"]), (b_fps, [True, [tg, b_fps], [11.0, 9.5], [prof, b]], [tg, b_fps]), f"{tag} {name}: and so do the comparison and Measure")
         eq((q["cut_state"], q["after_power_off"]), ("active_2", "restore_on_launch"), tag)
         eq(q["recovered"], {"state": "ready_2", "game_profile": prof, "b_why": "cut"}, tag + ": repeat only session 2")

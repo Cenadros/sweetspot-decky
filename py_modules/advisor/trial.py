@@ -100,7 +100,7 @@ class Store:
 def window(fps: list, apu: list, w0: float, end: float) -> dict:
     """A session's valid window from w0 (seconds played) to its end, minute by minute: fps samples are the session's
     (performance.readings: the ones its verdict leaves out, as those just after waking up, aren't in it either), apu
-    samples [played, watts]. Only whole minutes count, also one left with no FPS. Each minute: [fps (median of its
+    samples [played, watts], without the ones of that same moment (performance.waking). Only whole minutes count, also one left with nothing. Each minute: [fps (median of its
     readings), low (lowest), watts (mean) or None, FPS readings, APU readings]."""
     mins = max(0, int((end - w0) // 60))
     b = [[[], [], []] for _ in range(mins)]
@@ -109,8 +109,9 @@ def window(fps: list, apu: list, w0: float, end: float) -> dict:
         if 0 <= k < mins:
             b[k][0].append(x["fps"])
             b[k][1].append(x["low"] or 0)  # (without its low: as it was noted)
+    woke = performance.waking(fps)
     for t, w in apu:
-        k = int((t - w0) // 60) if t >= w0 else -1
+        k = int((t - w0) // 60) if t >= w0 and not any(a <= t < b for a, b in woke) else -1
         if 0 <= k < mins:
             b[k][2].append(w)
     out = []

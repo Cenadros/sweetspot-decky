@@ -4036,7 +4036,7 @@ async def trial_flow(p):
     m._som_get = lambda prop="TdpLimit": {"TdpLimit": con["game"] if con["on"] else con["shared"],
                                           "TdpLimitMin": lo, "TdpLimitMax": hi}.get(prop)
     m._battery = lambda: {**olds[1](), "status": "Discharging", "pct": 80}
-    m._apu_watts = lambda: 11.0 if con["game"] == prof else 9.5
+    m._apu_watts = lambda: 4.0 if con.get("waking") else 11.0 if con["game"] == prof else 9.5
     m._panel_active = lambda: False
     tune0 = json.dumps(m._load_tune().get(str(a)), sort_keys=True)
 
@@ -4075,6 +4075,7 @@ async def trial_flow(p):
             asleep = 120 if slept_at is not None and con["played"] >= slept_at else 0
             ses["boot0"] = time.clock_gettime(time.CLOCK_BOOTTIME) - con["played"] - asleep  # (awake but for that: what the run takes isn't a sleep)
             ses["t0"] -= 10
+            con["waking"] = slept_at is not None and slept_at <= con["played"] < slept_at + 60
             pl._sample_power({a})
             if fps is not None:
                 if i % 3 == 2:
@@ -4216,7 +4217,7 @@ async def trial_flow(p):
             its = [r for r in m._sessions_all()[str(a)] if (r.get("trial") or {}).get("id") == t5["id"]]
             r5, seen = its[-1], m.evidence.observed(its)  # (what Measure gives, of these two)
             out["awake"][name] = {"b": {k: (t5["session_b"] or {}).get(k) for k in ("ok", "why", "win_min", "fps")}, "judged": [r5["perf"]["fps"], r5["perf"]["left_out"].get("resume")],
-                                  "record": [r5["fps"], r5["fps_n"], r5["win"]["min"], [x[3] for x in r5["win"]["b"]]], "result": [(t5["result"] or {}).get(k) for k in ("comparable", "fps", "w", "limit")],
+                                  "record": [r5["fps"], r5["fps_n"], r5["win"]["min"], [x[3] for x in r5["win"]["b"]], [x[4] for x in r5["win"]["b"]]], "result": [(t5["result"] or {}).get(k) for k in ("comparable", "fps", "w", "limit")],
                                   "measure": seen[0]["fps"] if seen else None, "of": tg}
             await play(q, 2, answer_soon)
             await close(q)

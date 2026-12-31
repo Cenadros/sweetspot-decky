@@ -1484,13 +1484,59 @@ def the_minute_after_waking_up_is_not_in_the_window():
     for source in ("gamescope", "panel"):
         win, f, v = both(540, source)
         eq((f["fps"], v["fps"], v["left_out"]["resume"], f["fps_n"], v["n"]), (50, 50, 6, 54, 54), source)
-        eq((win["min"], win["b"][5], win["b"][6]), (10, [None, None, 11.0, 0, 6], [60, 58, 11.0, 6, 6]), source + ": the minute is there, with its watts and no FPS")
+        eq((win["min"], win["b"][5], win["b"][6]), (10, [None, None, None, 0, 0], [60, 58, 11.0, 6, 6]), source + ": the minute is there, with nothing in it")
     win, f, v = both(570)  # half way through a minute: what was read before is still of the game
     eq((win["b"][5][3], win["b"][6][3], f["fps_n"], v["n"]), (3, 3, 54, 54), "half of one and half of the next")
     win, f, v = both(230)  # it woke up before the window started
     eq((win["b"][0][3], f["fps_n"], v["n"]), (1, 55, 55), "what's left of that minute")
     zero = T.window([[60, 0, 8, 250, "gamescope", 0], [60, 55, 8, 260, "gamescope", 0]], [], 240, 300)
     eq(zero["b"], [[60, 0, None, 2, 0]], "one without its low is noted as it was")
+
+
+@test
+def watts_are_of_the_same_moments_as_the_fps():
+    """15 W all along but for the minute after waking up, at 5 W. Which minute that is, only the FPS readings say (performance.waking)."""
+    def window(*slept, every=30, apu=5, end=840, fps=True):
+        low = lambda t: any(at <= t < at + 60 for at in slept)  # noqa: E731
+        reads = [[60, 55, 8, t, "gamescope", 120 * sum(t >= at for at in slept)] for t in range(210, end, every)] if fps else []
+        return T.window(reads, [[t, 5.0 if low(t) else 15.0] for t in range(240, end, apu)], 240, end), reads
+    for every in (5, 10, 15, 30):
+        for at in (420, 450):  # a whole minute of the window, or half of one and half of the next
+            win, reads = window(at, every=every)
+            f = E._first(win, 10)
+            eq((win["min"], f["w"], f["apu_n"], f["fps_n"]), (10, 15.0, 108, 54 * 10 // every), f"FPS every {every} s, awake at {at}")
+            eq([m[4] for m in win["b"]], [12] * 3 + ([0] + [12] * 6 if at == 420 else [6, 6] + [12] * 5), f"{every} s, {at}: only those")
+    for what, slept, n in (("two apart", (420, 600), 96), ("again before the minute was over", (420, 450), 102), ("three", (300, 420, 700), None),
+                           ("just before the window", (210,), 114), ("at its very end", (810,), 114)):
+        win, reads = window(*slept, every=10)
+        f = E._first(win, 10)
+        gone = {t for t in range(240, 840, 5) for a, b in P.waking(reads) if a <= t < b}
+        eq((f["w"], f["apu_n"]), (15.0, 120 - len(gone) if n is None else n), what)
+    win, _ = window()
+    f = E._first(win, 10)
+    eq((f["w"], f["apu_n"], f["fps_n"]), (15.0, 120, 20), "awake all along: every one of them")
+    win, _ = window(420, fps=False)
+    f = E._first(win, 10)
+    eq((f["w"], f["apu_n"], f["fps"]), (14.0, 120, None), "no FPS readings: nobody knows when it slept, and there's no comparison without them")
+    eq(T.window([[60, 55, 8, 300, "gamescope"]], [[300, 5.0]], 240, 300 + 60)["b"][1], [60, 55, 5.0, 1, 1], "readings from before the sleep was noted")
+    for n in (T.window([], [], 240, 840), window(420, apu=600)[0]):
+        eq(len(n["b"]), 10)
+    eq(E._first(T.window(window(420)[1], [], 240, 840), 10)["w"], None, "no watts: none")
+
+
+@test
+def too_few_watts_left_are_no_comparison():
+    ctx = {**CTX, "target": 60, "fps_limit": {"value": 60, "source": "confirmed"}, "plugged": False, "power": {"source": "steam", "limit": 15, "pending": False},
+           "gfx": {"state": "confirmed", "print": "g", "at_goal": True}}
+    def ses(n, limit, slept):
+        reads = [[60, 55, 8, t, "gamescope", 120 if slept and t >= 420 else 0] for t in range(240, 840, 30)]
+        win = T.window(reads, [[t, limit - 1.0] for t in range(270, 840, 60)], 240, 840)  # ten in all, and ten are needed
+        c = {**ctx, "power": {**ctx["power"], "limit": limit}}
+        return {"min": 14, **E._first(win, 10), "target": 60, "at": f"d{n}", "build": "1", "ctx0": c, "ctx1": c, "win": win, "trial": {"id": "t", "n": n, "ok": True}}
+    a = ses(1, 15, False)
+    eq((a["apu_n"], E.power_ok(a)[0], E.compare(a, ses(2, 13, False))["comparable"]), (10, True, True))
+    b = ses(2, 13, True)
+    eq((b["apu_n"], E.power_ok(b)[:2], E.compare(a, b)["why"]), (9, (False, "coverage"), ["b:coverage"]), "refused as always")
 
 
 @test
