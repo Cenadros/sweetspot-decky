@@ -210,6 +210,10 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - "Restore my original options" only says it's done once Steam has them, and the copy is kept until then. If it can't be told which launch options
   are yours, or they have just changed, nothing is changed and it says so. Applying the recommended ones is also said to be done only once Steam has them, and
   while a change can't be confirmed no other is made over it.
+- When a game's data can't be loaded, or don't come in 15 seconds, it says so and lets you try again, instead of waiting for ever. There and in Measure, "Try again" stays while it tries, and
+  can be pressed again if that fails.
+- Measure shows your sessions, their comparisons and the comparison of two power limits also when they're slow to load: it no longer asks for them again before they come. If they take
+  too long, it says so and lets you try again; the last sessions and comparisons stay meanwhile.
 
 ### Novedades
 
@@ -418,6 +422,10 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - «Restaurar mis opciones originales» solo dice que lo ha hecho cuando Steam ya las tiene, y hasta entonces conserva la copia. Si no se puede saber qué opciones
   de arranque son tuyas, o acaban de cambiar, no cambia nada y lo dice. Al aplicar las recomendadas también espera a que Steam las tenga para decirlo y,
   mientras un cambio no se pueda confirmar, no hace otro encima.
+- Cuando no se pueden cargar los datos de un juego, o no llegan en 15 segundos, lo dice y te deja reintentarlo, en vez de quedarse esperando para siempre. Ahí y en Medir, «Reintentar» sigue
+  mientras lo intenta, y se puede volver a pulsar si falla.
+- Medir muestra tus partidas, sus comparaciones y la comparación de dos límites de potencia también cuando tardan en cargar: ya no las vuelve a pedir antes de que lleguen. Si tardan
+  demasiado, lo dice y te deja reintentarlo; las últimas partidas y comparaciones siguen ahí mientras tanto.
 
 ## [0.1.6] - 2026-12-20
 

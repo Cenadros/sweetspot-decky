@@ -10,6 +10,7 @@ import { look } from "./look";
 import { Another, readsOf } from "./looks";
 import * as TR from "./trial";
 import { order } from "./order";
+import { perGame, WAIT_MS } from "./loads";
 import { refusedText } from "./refused";
 import { ordersOn } from "./orders";
 
@@ -35,7 +36,9 @@ export function tt(x: TR.Txt | null | undefined, game: string): string {
 
 // ----- the backend's notices ("trial" events): every open card reloads; the ones worth a toast get one
 const listeners = new Set<(appid: number) => void>();
+const noticed = new Map<number, number>(); // how many of each game: a dialog may be answered once the card it came from isn't there to hear them
 export function trialEvent(appid: number, e: { kind?: string; value?: number; auto_stopped?: boolean }) {
+  noticed.set(appid, (noticed.get(appid) ?? 0) + 1);
   listeners.forEach((f) => f(appid));
   const k = e?.kind;
   const body =
@@ -69,52 +72,80 @@ function setAck(appid: number, key: string) {
 // controller (its manual way out), and the result screen once seen are the only ones "Entendido" can hide
 const FOLDABLE = new Set(["restore_pending", "restore_on_launch", "ready_2", "done", "cancelled", "expired"]);
 
+const SLOW_MS = 60000; // with something on screen, how long the next answer may take before it's said
+const offerOf = (d: TrialData): TR.Offer | null => (d.store_ok === false ? { ok: false, why: "store" } : d.offer);
 /** The game's trial, reloaded while the panel is open (faster while it is being played) and on every notice.
+ * The poll asks for nothing while one's still to answer; a notice, what was done with the trial, "Try again" or another view do, and what was asked for before is dropped.
  * whose: the game its id stands for (get_game): another one's trial goes with it. onStray: it's another one's by now; cameBack: how many times it was loaded again for that. */
 export function useTrial(appid: number, active: boolean, running: boolean, whose: string | undefined,
   onStray: (appid: number, whose: string | undefined) => void, cameBack: number) {
   const [d, setD] = useState<{ appid: number; whose?: string; d: TrialData } | null>(null);
   const [err, setErr] = useState(false);
-  const seq = useRef(0);
-  const cur = useRef({ appid, whose });
-  cur.current = { appid, whose };
-  const load = () => {
-    const n = ++seq.current;
-    const a = appid;
-    const still = () => n === seq.current && a === cur.current.appid && whose === cur.current.whose;
-    readsOf(look, whose)<TrialData>("trial_get")(a)
+  const [old, setOld] = useState(false); // there's been a notice since what's on screen was read: it still says what it says, but there's nothing to do from it
+  const [again, setAgain] = useState(false); // tried again by the player: once at a time
+  const loads = useRef(perGame<string>()).current;
+  const key = `${appid}|${whose ?? ""}`;
+  const force = useRef<{ n?: number; of: string } | null>(null); // what's been read and still stands: none since a notice, an error or another game, till it's read again; and another one as soon as it's read to be another trial, or not to be where it was (TR.standing). What's drawn gives its orders by it (stands)
+  const cur = useRef<{ key: string | null; has: boolean; again: boolean }>({ key, has: false, again });
+  cur.current = { key, has: d?.appid === appid && d.whose === whose && !old, again };
+  useEffect(() => () => { loads.stop(); cur.current = { key: null, has: false, again: false }; }, []);
+  const load = (soon = false) => { // soon: said as late as if there were nothing on screen
+    // a late answer (or a modal's reload) for another game never replaces this one's
+    void loads(key, () => readsOf(look, whose)<TrialData>("trial_get")(appid), () => cur.current.key,
+      (e) => (e instanceof Another ? onStray(appid, whose) : ((force.current = null), setErr(true))),
+      () => { force.current = null; setErr(true); setAgain(false); }, cur.current.has && !soon ? SLOW_MS : WAIT_MS)
       .then((x) => {
-        // a late answer (or a modal's reload) for another game never replaces this one's
-        if (still()) (setD({ appid: a, whose, d: x }), setErr(false));
+        if (!x) return;
+        const of = TR.standing(x.trial, offerOf(x));
+        if (force.current?.of !== of) force.current = { n: noticed.get(appid), of };
+        setD({ appid, whose, d: x });
+        setErr(false);
+        setOld(false);
       })
-      .catch((e) => {
-        if (!still()) return;
-        if (e instanceof Another) onStray(a, whose);
-        else setErr(true);
-      });
+      .catch(() => {})
+      .then(() => { if (cur.current.key === key && !loads.pending(key)) setAgain(false); });
   };
+  const poll = () => { if (!loads.pending(key)) load(); };
   useEffect(() => {
+    force.current = null;
     setD(null);
     setErr(false);
+    setAgain(false);
   }, [appid, whose]);
+  const loaded = useRef(""); // what the last one was asked for: the menu opened again on the same asks for no other beside it
+  useEffect(() => {
+    const f = (a: number) => {
+      if (a !== appid) return;
+      force.current = null;
+      setOld(true); // (it isn't taken away: a limit that couldn't be put back is still said)
+      if (active) return load(true);
+      // with the menu closed: what's on its way is from before the notice too, and it's read again as it's opened
+      loads.drop(key);
+      setAgain(false);
+    };
+    listeners.add(f);
+    return () => void listeners.delete(f);
+  }, [appid, active, whose]);
   useEffect(() => {
     if (!active) return;
-    load();
-    const iv = setInterval(load, running ? 10000 : 30000);
-    const f = (a: number) => a === appid && load();
-    listeners.add(f);
-    return () => {
-      clearInterval(iv);
-      listeners.delete(f);
-    };
+    const mine = `${key}|${running}|${cameBack}`;
+    if (loaded.current === mine) poll();
+    else load();
+    loaded.current = mine;
+    const iv = setInterval(poll, running ? 10000 : 30000);
+    return () => clearInterval(iv);
   }, [appid, active, running, whose, cameBack]);
   const [ackV, setAckV] = useState(0);
   const data = d?.appid === appid && d.whose === whose ? d.d : null;
   const tv = data?.trial ?? null;
   const acked = !!tv && FOLDABLE.has(tv.state) && acks()[String(appid)] === ackKey(tv);
-  const m = data ? TR.model(tv, data.store_ok === false ? { ok: false, why: "store" } : data.offer, acked, num) : null;
+  const m = data ? TR.model(tv, offerOf(data), acked, num) : null;
+  const drawn = force.current;
   return {
-    data, err, m, whose, reload: load,
+    /** Asked right as an order's given, however long ago its button, list or dialog was drawn: what it was drawn from still stands */
+    stands: () => drawn !== null && drawn === force.current && drawn.n === noticed.get(appid),
+    data, err, old, m, whose, reload: () => load(), again,
+    retry: () => { if (!cur.current.again) setAgain((cur.current.again = true)), load(true); },
     ack: () => (setAck(appid, ackKey(tv)), setAckV(ackV + 1)),
   };
 }
@@ -254,6 +285,8 @@ const ICON = { flask: FaFlask, back: FaUndo, warn: FaExclamationTriangle, check:
 // where a card's actions go against its notes (as in each screen of the design)
 const ACTIONS_FIRST = new Set(["13", "18", "21", "ready_1", "19"]);
 
+const RESTORING = new Set(["restore_failed", "restore_pending", "restore_on_launch"]);
+
 /** The trial's card in the Measure tab. place: "top" for a trial under way, "bottom" for the offer (or why not). */
 export function TrialCard({ appid, game, tr, running, place }: {
   appid: number; game: string; tr: Trial; running: boolean; place: "top" | "bottom";
@@ -261,32 +294,34 @@ export function TrialCard({ appid, game, tr, running, place }: {
   const m = tr.m;
   const offer = tr.data?.offer ?? null;
   const tv = tr.data?.trial ?? null;
-  if (tr.err && place === "top") {
-    // never silently gone: a refused restore may be behind it
-    return (
+  // never silently gone: a refused restore may be behind it. Said once, at the top; and what was offered before isn't any more till it's read again
+  const failed = tr.err && place === "top" ? (
       <div className="aa-card aa-pane aa-tr aa-tr-warn">
         <div className="aa-tr-h">
           <FaExclamationTriangle size={13} />
           <span>{t("tr.loadErr" as any)}</span>
         </div>
-        <DialogButton className="aa-secondary" onClick={tr.reload}>{t("m3.retry")}</DialogButton>
+        <DialogButton className="aa-secondary" onClick={tr.retry}>{t(tr.again ? "common.retrying" : "m3.retry")}</DialogButton>
       </div>
-    );
-  }
-  if (!m) return null;
+  ) : null;
+  if (!m || (tr.err && !(tv && RESTORING.has(tv.state)))) return failed; // (the player's limit still to be put back is said below it)
   const bottom = m.id === "entry" || m.id === "22" || m.id === "23";
-  if ((place === "bottom") !== bottom) return null;
+  if ((place === "bottom") !== bottom || (bottom && (tr.old || tr.err))) return failed;
+  const stale = (a?: TR.Act) => (tr.old || tr.err) && a !== "ack" && a !== "close"; // (those only fold this very card)
   const x = (y: TR.Txt | null | undefined) => tt(y, game);
   const Icon = ICON[m.icon];
   const needsClosed = (a: TR.Act) => a === "start" || a === "prepare1" || a === "prepare2";
 
-  const run = async (a: TR.Act) => {
+  /** Gives the order only if what's drawn still stands as it's given; if not, it says it wasn't */
+  const still = (f: () => unknown) => (tr.stands() ? f() : void toaster.toast({ title: "SweetSpot", body: t("tr.err" as any) }));
+  const run = (a: TR.Act) => (a === "ack" || a === "close" ? tr.ack() : still(() => give(a))); // (those only fold this very card)
+  const give = async (a: TR.Act) => {
     if (a === "start") {
       if (!offer?.ok) return;
       const prep = () => showModal(<PrepareModal appid={appid} whose={tr.whose} game={game} offer={offer} n={1} reload={tr.reload} />);
       // Panel de Control or a profile SweetSpot doesn't keep: the card already says how; the player only confirms
       if (offer.mode === "manual") return prep();
-      return showModal(<IntroModal game={game} offer={offer} onNext={() => setTimeout(prep, 0)} />);
+      return showModal(<IntroModal game={game} offer={offer} onNext={() => setTimeout(() => still(prep), 0)} />);
     }
     if (a === "prepare1") return act(tr.whose, "trial_prepare", appid, [null, false, null], tr.reload, t("tr.done.ok" as any));
     if (a === "prepare2") {
@@ -301,7 +336,7 @@ export function TrialCard({ appid, game, tr, running, place }: {
           strDescription={tt(TR.cancelText(tv), game)}
           strOKButtonText={t("tr.cancel" as any)}
           strCancelButtonText={t("tr.notNow" as any)}
-          onOK={() => act(tr.whose, "trial_cancel", appid, [], tr.reload)}
+          onOK={() => still(() => act(tr.whose, "trial_cancel", appid, [], tr.reload))}
         />,
       );
     }
@@ -313,11 +348,11 @@ export function TrialCard({ appid, game, tr, running, place }: {
           strDescription={t("tr.keepQ.body" as any, { game })}
           strOKButtonText={t("tr.keep" as any)}
           strCancelButtonText={t("common.cancel" as any)}
-          onOK={() => act(tr.whose, "trial_keep", appid, [], tr.reload)}
+          onOK={() => still(() => act(tr.whose, "trial_keep", appid, [], tr.reload))}
         />,
       );
     }
-    if (a === "ack" || a === "close") return tr.ack();
+    return undefined;
   };
 
   const buttons = (
@@ -326,7 +361,7 @@ export function TrialCard({ appid, game, tr, running, place }: {
         <DialogButton
           key={a.id}
           className={a.primary ? "aa-primary" : "aa-secondary"}
-          disabled={needsClosed(a.id) && running}
+          disabled={stale(a.id) || (needsClosed(a.id) && running)}
           onClick={() => run(a.id)}
         >
           {x(a.label)}
@@ -341,6 +376,7 @@ export function TrialCard({ appid, game, tr, running, place }: {
   const pick = m.limitPick && offer && tv && tv.limit_a != null ? TR.limitOptions(offer, tv.limit_a) : [];
   return (
     <>
+      {failed}
       <Focusable className={`aa-card aa-pane aa-tr aa-tr-${m.tone}`} flow-children="column">
         <div className="aa-tr-h">
           <Icon size={13} />
@@ -374,7 +410,8 @@ export function TrialCard({ appid, game, tr, running, place }: {
             <Dropdown
               rgOptions={pick.map((w) => ({ data: w, label: `${num(w)} W` }))}
               selectedOption={tv?.limit_b ?? pick[0]}
-              onChange={(o) => act(tr.whose, "trial_set_limit", appid, [o.data], tr.reload)}
+              disabled={stale()}
+              onChange={(o) => still(() => act(tr.whose, "trial_set_limit", appid, [o.data], tr.reload))}
             />
           </div>
         )}

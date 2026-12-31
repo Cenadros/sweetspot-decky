@@ -60,6 +60,7 @@ export const en: Record<keyof typeof es, string> = {
   "editor.changedByYou": "{n} changed by you",
   "editor.changedByYou.one": "{n} changed by you",
   "editor.empty": "This profile has no editable settings.",
+  "panel.failed": "I couldn't load this game's data.",
   "editor.failed": "I couldn't read its settings.",
   "editor.hint": "Change whatever you like: it's saved in “{preset}” and applied when you press “Optimize”.",
   "editor.reset": "Back to the recommendation",

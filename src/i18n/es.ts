@@ -58,6 +58,7 @@ export const es = {
   "editor.changedByYou": "{n} cambiados por ti",
   "editor.changedByYou.one": "{n} cambiado por ti",
   "editor.empty": "Este perfil no tiene ajustes editables.",
+  "panel.failed": "No he podido cargar los datos de este juego.",
   "editor.failed": "No he podido leer sus ajustes.",
   "editor.hint": "Cambia lo que quieras: se guarda en «{preset}» y se aplica al pulsar «Optimizar».",
   "editor.reset": "Volver a la recomendación",

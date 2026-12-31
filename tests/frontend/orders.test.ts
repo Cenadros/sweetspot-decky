@@ -251,7 +251,7 @@ await test("the panel gives no order any other way, and each says the view it's 
   }
   eq(/doFpsCap\(null, o\)[^]{0,120}?if \(o\.refused\(\) !== null\) return sayRefused\(o\);[^]{0,80}?toaster\.toast/.test(index), true, "a restore stopped before its FPS limit says it was");
   eq(/setBattery\(null\)/.test(index.slice(index.indexOf("const forgetGame = "), index.indexOf("const reloadPdc = "))), true, "nor the other one's battery");
-  eq(/const data = d\?\.appid === appid && d\.whose === whose \? d\.d : null;/.test(trial) && /whose === cur\.current\.whose/.test(trial), true, "nor its trial, on screen or come late");
+  eq(/const data = d\?\.appid === appid && d\.whose === whose \? d\.d : null;/.test(trial) && /const key = `\$\{appid\}\|\$\{whose \?\? ""\}`;/.test(trial) && /loads\(key, [^\n]*"trial_get"\)\(appid\), \(\) => cur\.current\.key,/.test(trial), true, "nor its trial, on screen or come late");
 });
 
 console.log(`${passed}/${passed + failed} passed`);
