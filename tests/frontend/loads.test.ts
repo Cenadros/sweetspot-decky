@@ -1264,13 +1264,13 @@ function guided(takes?: number, more: any = {}, whole = false) { // whole: the t
     asked.push({ appid, ok: (word: any) => ok(whole ? { trial: null, offer: null, store_ok: true, ...word } : { trial: word, offer: null, store_ok: true }), no: (e: unknown = new Error("made up")) => no(e) });
     if (takes) { const x = asked.at(-1)!; timer(() => x.ok(`at ${now / 1000}`), takes * 1000); }
   });
-  const acted: string[] = [];
-  const env: Record<string, unknown> = { useState, useRef, useEffect, h, WAIT_MS, Dropdown: "Dropdown", Result: "Result", act: (_: unknown, name: string) => acted.push(name), showModal: () => acted.push("dialog"), PrepareModal: "dialog", IntroModal: "dialog", ConfirmModal: "dialog", perGame: () => perGame<string>({ set: timer, clear: off }), readsOf: () => read, look: null, Another, t: String, num: String, toaster: { toast: () => {} },
+  const acted: string[] = [], told: string[] = [], dialogs: any[] = [];
+  const env: Record<string, unknown> = { useState, useRef, useEffect, h, WAIT_MS, Dropdown: "Dropdown", Result: "Result", act: (_: unknown, name: string) => acted.push(name), setTimeout: (f: () => void) => f(), showModal: (x: any) => (dialogs.push(x.props), acted.push("dialog")), PrepareModal: "dialog", IntroModal: "dialog", ConfirmModal: "dialog", perGame: () => perGame<string>({ set: timer, clear: off }), readsOf: () => read, look: null, Another, t: String, num: String, toaster: { toast: (x: any) => told.push(x.body) },
     TR: whole ? TR : { model: (x: any) => x }, tt: (x: any) => x?.k ?? "", FaFlask: "icon", FaUndo: "icon", FaCheck: "icon", FaInfoCircle: "icon", Focusable: "Focusable", Fragment: "fragment", FOLDABLE: new Set(), acks: () => ({}), ackKey: String, setAck: () => {}, DialogButton: "DialogButton", FaExclamationTriangle: "icon", setInterval: (f: () => void, ms: number) => timer(f, ms, ms), clearInterval: off };
   const made = new Function(...Object.keys(env), `${whole ? TRIAL_WHOLE : TRIAL}\nreturn { useTrial, TrialCard, TrialNotice, trialEvent };`)(...Object.values(env));
   const draw = () => { tr = made.useTrial(props.appid, props.active, props.running, props.whose, props.onStray, props.cameBack); const card = (place: string) => made.TrialCard({ appid: props.appid, game: "", tr, running: props.running, place }); placed = { top: card("top"), bottom: card("bottom"), notice: whole && made.TrialNotice({ tr, game: "", onOpen: () => {} }) }; on.drawn(whole ? [placed.top, placed.bottom] : placed.top); };
   const settled = async () => { for (let i = 0; i < 12; i++) { while (due) due = false, at = 0, run = [], draw(), run.forEach((f) => f()); await tick(); } };
-  return { on, asked, timers, strayed, settled, api: () => tr, at: (place: string) => JSON.stringify(placed[place]), acted, buttons: (place: string) => { const out: any[] = [], go = (n: any): void => { if (Array.isArray(n)) n.forEach(go); else if (n && typeof n === "object") { if (n.type === "DialogButton" || n.type === "Dropdown") out.push(n.props); go(n.children); } }; go(placed[place]); return out; }, close: () => cells.forEach((x) => x?.end?.()), notice: async (id = 1) => { made.trialEvent(id, { kind: "made up" }); await settled(); },
+  return { on, asked, timers, strayed, settled, api: () => tr, at: (place: string) => JSON.stringify(placed[place]), acted, told, dialogs, buttons: (place: string) => { const out: any[] = [], go = (n: any): void => { if (Array.isArray(n)) n.forEach(go); else if (n && typeof n === "object") { if (n.type === "DialogButton" || n.type === "Dropdown") out.push(n.props); go(n.children); } }; go(placed[place]); return out; }, close: () => cells.forEach((x) => x?.end?.()), notice: async (id = 1) => { made.trialEvent(id, { kind: "made up" }); await settled(); },
     goes: async (x: any) => { props = { ...props, ...x }, due = true; await settled(); },
     pass: async (s: number, each = () => {}) => {
       for (const end = now + s * 1000; now < end; each()) {
@@ -1427,7 +1427,7 @@ await test("a notice with the menu open, closed and opened again or not: what wa
     if (pending) await m.pass(30);
     const n = m.asked.length, held = m.buttons("bottom")[0].onClick;
     await m.notice(), eq([m.asked.length, m.at("bottom"), m.at("top")], [n + 1, "null", "null"], `${what}: asked for at once, and nothing's offered`);
-    held(), eq(m.acted, ["dialog"], `${what}: (what was drawn before the notice is as it was)`);
+    held(), eq([m.acted, m.told], [[], ["tr.err"]], `${what}: nor from a button kept from before, and it says so`);
     if (reopened) await m.goes({ active: false }), eq(m.at("bottom"), "null"), await m.goes({ active: true });
     if (pending) m.asked[n - 1].ok({ offer }), await m.settled();
     await m.pass(14), eq([m.asked.length, m.at("bottom"), m.at("top")], [n + 1, "null", "null"], `${what}: nor while it's awaited, nor from an older one`);
@@ -1477,6 +1477,54 @@ await test("a limit still to be put back is said all along, after a notice, with
   await m.settled(), m.asked[0].ok({ trial: trialAt("ready_2"), offer: { ok: true, mode: "auto", range: [5, 25], step: 1 } }), await m.settled();
   eq(m.buttons("top").filter((b) => "rgOptions" in b).map((b) => !!b.disabled), [false]), await m.notice();
   eq(m.buttons("top").filter((b) => "rgOptions" in b || b.key === "prepare2").map((b) => !!b.disabled), [true, true]);
+});
+
+await test("an order from the guided trial's card is given only if what it was drawn from still stands right then: a button, a list or a dialog kept from before a notice, an error or another game gives none, and says so", async () => {
+  const offer = { ok: true, mode: "auto", range: [5, 25], step: 1 };
+  const kinds: [string, any, string, (m: any) => () => unknown][] = [
+    ["list", { trial: trialAt("ready_2"), offer }, "trial_set_limit", (m) => { const f = m.buttons("top").find((b: any) => "rgOptions" in b).onChange; return () => f({ data: 13 }); }],
+    ["retry", { trial: trialAt("restore_failed") }, "trial_retry", (m) => m.buttons("top").find((b: any) => b.key === "retry").onClick],
+    ["keep", { trial: trialAt("restore_failed") }, "trial_keep", (m) => { m.buttons("top").find((b: any) => b.key === "keep").onClick(); return m.dialogs.pop().onOK; }],
+    ["cancel", { trial: trialAt("armed_1") }, "trial_cancel", (m) => { m.buttons("top").find((b: any) => b.key === "cancel").onClick(); return m.dialogs.pop().onOK; }],
+    ["start", { offer }, "dialog", (m) => { m.buttons("bottom").find((b: any) => b.key === "start").onClick(); return m.dialogs.pop().onNext; }],
+  ];
+  for (const [kind, answer, order, take] of kinds) for (const then of ["poll", "notice", "closed", "fails", "late", "other", "same id", "there and back", "gone", "gone, notice"] as const) {
+    const m = guided(undefined, { running: false }, true), what = `${kind}, ${then}`;
+    await m.settled(), m.asked[0].ok(answer), await m.settled();
+    const kept = take(m);
+    const gives = async (f: () => unknown, yes: boolean, x: string) => { m.acted.length = m.told.length = 0; await f(); eq([m.acted, m.told], yes ? [[order], []] : [[], ["tr.err"]], `${what}: ${x}`); };
+    const read = async () => { m.asked.at(-1)!.ok(answer), await m.settled(); };
+    if (then === "poll") { // nothing's changed: the list that's open is still good
+      await m.pass(30), await gives(kept, true, "one on its way"), await read(), await gives(kept, true, "read again");
+      continue;
+    }
+    if (then === "gone" || then === "gone, notice") { // the panel's closed with the dialog open: it's still answered, if there's been no notice
+      m.close();
+      if (then !== "gone") await m.notice(2), await gives(kept, true, "another game's"), await m.notice();
+      await gives(kept, then === "gone", "closed");
+      continue;
+    }
+    if (then === "notice") await m.notice();
+    if (then === "closed") await m.goes({ active: false }), await gives(kept, true, "just closed"), await m.notice(), await gives(kept, false, "closed"), await m.goes({ active: true });
+    if (then === "fails") await m.pass(30), m.asked[1].no(), await m.settled();
+    if (then === "late") await m.pass(89), await gives(kept, true, "in time"), await m.pass(1);
+    if (then === "other") await m.goes({ appid: 2, whose: "B" });
+    if (then === "same id") await m.goes({ whose: "B" });
+    if (then === "there and back") await m.goes({ appid: 2, whose: "B" }), await m.goes({ appid: 1, whose: "A" });
+    await gives(kept, false, "right then");
+    const now = kind === "start" ? [] : m.buttons("top").filter((b: any) => ["retry", "keep", "cancel"].includes(b.key) || "rgOptions" in b);
+    for (const b of now) await gives(() => ("rgOptions" in b ? b.onChange({ data: 13 }) : b.onClick()), false, "nor what's drawn, though it's disabled");
+    if (then === "fails" || then === "late") m.on.down(), m.on.press(), await m.settled();
+    await read(), await gives(kept, false, "nor once it's read again");
+    await gives(take(m), true, "a new one is");
+  }
+  { // in the very moment of the notice, before anything's drawn again
+    const m = guided(undefined, { running: false }, true);
+    await m.settled(), m.asked[0].ok(kinds[1][1]), await m.settled();
+    const f = kinds[1][3](m), p = m.notice();
+    f(), eq([m.acted, m.told], [[], ["tr.err"]]), await p;
+  }
+  eq(unheard, []);
 });
 
 console.log(`\n${passed}/${passed + failed} passed`);
