@@ -49,6 +49,9 @@ most efficient, one with at least a step more of image if it takes up to 5 % mor
 owner (Dec 23)**: at least one, among those no other beats; and the 5 % is the most in all, never for each step nor added up. Where the
 noise is bigger than that 5 %, nobody can tell, and it stays with the most efficient: with the floor of 0.3 W, that's so under 6 W.
 
+Only those said to hold with an explicit yes, with APU watts above zero and an image, both finite, are chosen from; with none, nothing is. A noise that's negative or
+not a finite number is one nobody knows. The order they come in doesn't count: with the same watts and image twice, it's the one whose noise is known, and is less.
+
 ## Hypotheses, for block 09
 
 The floors (FPS 3 %, lows 5 %, watts 3 % or 0.3 W, 2 °C), two sessions and a third, and the 5 % for a step of image.

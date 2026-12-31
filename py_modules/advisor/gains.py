@@ -8,6 +8,7 @@ third; if it doesn't settle it, nobody knows. What's bigger than the noise of pl
 Watts here are the processor's (APU). The battery's drain is another measurement and never goes with them."""
 import hashlib
 import json
+import sys
 
 from . import candidates, evidence, identity, optimal, performance
 
@@ -26,6 +27,10 @@ MEASURES = ("fps", "low", "w", "temp")
 
 def _num(x) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool) and x == x
+
+
+def _finite(x) -> bool:
+    return _num(x) and abs(x) <= sys.float_info.max
 
 
 def _goal(g):
@@ -413,12 +418,19 @@ def after(exp: dict, res: dict, reference: dict) -> dict:
 
 # ---------------------------------------------------------------- choosing among the ones that hold
 
+def _noise(c: dict) -> float | None:
+    """What it moves by itself; None: nobody knows, as when it says what no noise can be"""
+    n = c.get("noise")
+    return n if _finite(n) and n >= 0 else None
+
+
 def frontier(cands: list) -> list:
     """Those no other beats in both watts and image. cands: [{"w": watts, "metric": what they measure (the APU's, unless it says
-    another: those aren't compared), "noise", "image": ordinal, more is better, "holds"}]; only the ones that hold their target and were
-    measured. By watts."""
-    ok = [c for c in cands if c.get("holds") and c.get("metric", "apu_w") == "apu_w" and _num(c.get("w")) and _num(c.get("image"))]
-    return sorted((c for c in ok if not any((o["w"] <= c["w"] and o["image"] >= c["image"]) and (o["w"] < c["w"] or o["image"] > c["image"]) for o in ok)), key=lambda c: c["w"])
+    another: those aren't compared), "noise", "image": ordinal, more is better, "holds"}]; only the ones that hold their target for sure
+    (True, and nothing that looks like it) and were measured: watts there can be, and an image. By watts; the same ones twice, first the one whose noise
+    is known, and is less: whichever comes first in cands."""
+    ok = [c for c in cands if c.get("holds") is True and c.get("metric", "apu_w") == "apu_w" and _finite(c.get("w")) and c["w"] > 0 and _finite(c.get("image"))]
+    return sorted((c for c in ok if not any((o["w"] <= c["w"] and o["image"] >= c["image"]) and (o["w"] < c["w"] or o["image"] > c["image"]) for o in ok)), key=lambda c: (c["w"], _noise(c) is None, _noise(c) or 0))
 
 
 def pick(goal: str, cands: list) -> dict | None:
@@ -429,8 +441,8 @@ def pick(goal: str, cands: list) -> dict | None:
     if not f:
         return None
     if goal != "equilibrado":
-        return f[0] if goal == "bateria" else f[-1]
+        return f[0] if goal == "bateria" else max(f, key=lambda c: c["image"])
     best = f[0]
     most = IMAGE_FOR * best["w"] + 1e-9
-    ok = [c for c in f[1:] if c["image"] >= best["image"] + 1 and c["w"] - best["w"] <= most and all(_num(x.get("noise")) and x["noise"] <= most for x in (c, best))]
+    ok = [c for c in f[1:] if c["image"] >= best["image"] + 1 and c["w"] - best["w"] <= most and all(_noise(x) is not None and _noise(x) <= most for x in (c, best))]
     return min(ok, key=lambda c: c["w"]) if ok else best
