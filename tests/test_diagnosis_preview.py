@@ -527,21 +527,25 @@ def a_look_that_goes_wrong_is_one_games():
 
 
 @test
-def a_change_of_the_notes_while_its_read_is_seen():
-    """Whose the last ones are is written down by somebody else as the first one's looked at"""
+def what_is_noted_of_them_is_what_the_file_says():
+    """Changed by somebody else as the second one's looked at, with the same size and the same time: it's seen. And what looking would note, that isn't written, isn't taken for noted by the next one"""
     with played(4) as ids, Asked()() as took:
-        got = []
+        f = m.INSTALLS
+        f.write_text(json.dumps({str(a): {"native": 1} for a in ids}))
+        got, same, st = [], [], f.stat()
 
-        def look(a, *x, **k):
-            got.append(m._install_note(a).get("native"))
-            if len(got) == 2:
-                m.INSTALLS.write_text(json.dumps({str(b): {"native": True} for b in ids}))
-            m._install_note(a, native="only told")  # (nothing's written: nor is it known by the next one)
-            assert m._install_note(a).get("native") != "only told"
+        def look(a, *x, **k):  # (what fails in here is only told as a damaged game: it's all compared outside)
+            got.append([m._install_note(b).get("native") for b in ids])
+            got.append([m._install_note(a, native=3)["native"], m._install_note(a).get("native"), m._noted(a).get("native")])
+            if len(got) == 4:
+                f.write_text(json.dumps({str(b): {"native": 2} for b in ids}))
+                m.os.utime(f, ns=(st.st_atime_ns, st.st_mtime_ns))
+                same.append([getattr(f.stat(), k) == getattr(st, k) for k in ("st_size", "st_mtime_ns", "st_ino")])
             return real(a, *x, **k)
         with for_now(m, "_game_eval", look) as real:
-            asked()
-        eq([got, took["worked"]], [[False, False, True, True], 2])
+            d = asked()
+        eq([got, same], [[x for n in (1, 1, 2, 2) for x in ([n] * 4, [3, n, n])], [[True] * 3]])
+        eq([took["worked"], d["games"]["total"], d["left_out"]["damaged"]], [2, 4, 0])
 
 
 @test
