@@ -2277,6 +2277,13 @@ function GameList() {
   const [both, setBoth] = useState(false); // LISTS_MAX are on their way: there's nothing to press till one of them ends
   const asking = useRef(false), here = useRef(true), asked = useRef(0), shown = useRef(0), going = useRef(0), times = useRef<ReturnType<typeof setTimeout>[]>([]);
   const stopTimes = () => times.current.splice(0).forEach((h) => clearTimeout(h));
+  const wait = () => { // the time of the last one asked for
+    stopTimes();
+    times.current = [
+      setTimeout(() => setWhy("slow"), WAIT_MS),
+      setTimeout(() => { asking.current = false; setRetry("try"); }, LIST_LONG_MS),
+    ];
+  };
   const now = (n: number) => { going.current += n; if (here.current) setBoth(going.current >= LISTS_MAX); };
   // A call to the backend has no time of its own, and may never end. Taking long isn't having failed: whatever comes is shown, unless one asked for later already has been.
   // Never asked for again by itself, and one at a time till it's been LIST_LONG_MS: then the player may, once. With both still on their way it waits for either.
@@ -2286,11 +2293,8 @@ function GameList() {
     const k = ++asked.current;
     now(1);
     setRetry((x) => (x && going.current < LISTS_MAX ? "again" : null));
-    stopTimes();
-    times.current = [
-      setTimeout(() => setWhy("slow"), WAIT_MS),
-      setTimeout(() => { asking.current = false; setRetry("try"); }, LIST_LONG_MS),
-    ];
+    if (going.current >= LISTS_MAX) setWhy("slow"); // (there's one that already takes long: if either fails, the other's waited for)
+    wait();
     listGames().then((r) => {
       now(-1);
       if (!here.current) return;
@@ -2303,7 +2307,10 @@ function GameList() {
   };
   useEffect(() => {
     here.current = true;
-    load();
+    now(0);
+    // (React may clean up and run this again with all of the above as it was: what's on its way isn't asked for twice)
+    if (asking.current && going.current) wait();
+    else if (asking.current || !asked.current) asking.current = false, load(); // (asking, and none on its way: it came with nobody here)
     return () => { here.current = false; stopTimes(); };
   }, []);
   const installed = (id: number) => {

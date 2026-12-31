@@ -94,8 +94,14 @@ function console_(lang: "es" | "en") {
     };
     const text = (n: any): string => (Array.isArray(n) ? n.map(text).join("") : n && typeof n === "object" ? (typeof n.type === "function" ? text(n.type({ ...n.props, children: n.children })) : text(n.children)) : n == null || typeof n === "boolean" ? "" : String(n));
     draw();
+    /** The effects cleaned up and run again with all that's kept as it was, as React may do (StrictMode as it's opened) */
+    const again = () => {
+      const them = mine.filter((x) => x?.f);
+      them.forEach((x) => { x.off?.(); x.off = undefined; });
+      return () => { them.forEach((x) => (x.off = x.f())); if (dirty) draw(); };
+    };
     return {
-      drawings,
+      drawings, again,
       /** What has arrived is drawn */
       drawn: async () => { await settle(); if (dirty) draw(); return tree; },
       goes: async (next: any) => { props = next; draw(); await settle(); },
@@ -475,6 +481,51 @@ await test("two on their way and one fails: there's a way to go on, and the othe
     d.press(), await d.pass(0), d.same(AGAIN, "one on its way");
     await d.end(2, NEWER), d.same(TWO, "it's fine in the end");
     eq([d.c.lists.length, d.c.timers.size], [3, 0]);
+  }
+});
+
+await test("its effects run again with all that's kept: the time it's waited for runs again, and nothing's asked for twice", async () => {
+  for (const lang of LANGS) {
+    const a = waited(lang);
+    a.v.again()(), await a.pass(0), a.same(WAITS, "as it's opened");
+    eq([a.c.lists.length, a.c.timers.size], [1, 2]);
+    await a.pass(15000), a.same(SLOW, "it's said"), await a.pass(45000), a.same(OFFER, "a way out");
+    a.v.again()(), await a.pass(120000), a.same(OFFER, "it isn't asked for by itself, with one on its way");
+    eq([a.c.lists.length, a.c.timers.size], [1, 0]);
+    a.press(), await a.pass(0), a.v.again()(), await a.pass(120000), a.same(BOTH, "nor with two");
+    await a.end(0, "no"), a.same(OFFER, "and the newer one had its time");
+    a.v.close(), eq([a.c.lists.length, a.c.timers.size], [2, 0]);
+
+    const b = waited(lang);
+    await b.end(0, "no"), b.v.again()(), await b.pass(120000), b.same(FAILED, "one that failed waits for the player");
+    b.press(), await b.pass(0), b.v.again()(), await b.pass(0);
+    eq([b.c.lists.length, b.c.timers.size], [2, 2]);
+    b.v.close(), eq(b.c.timers.size, 0, "closed");
+
+    for (const how of [[GAME], "no"] as const) { // (it came in between, and nobody was there: it's lost)
+      const d = waited(lang), back = d.v.again();
+      await d.end(0, how as any), back(), await d.pass(0), d.same(WAITS, "asked for as if it had just been opened");
+      eq([d.c.lists.length, d.c.timers.size], [2, 2]);
+      await d.end(1, [GAME]), d.same(ONE, "it came"), d.v.again()(), await d.pass(0), d.same(ONE, "and stays");
+      eq([d.c.lists.length, d.c.timers.size], [2, 0]);
+    }
+    const e = waited(lang);
+    await e.twice();
+    const back = e.v.again();
+    await e.end(0, "no"), back(), await e.pass(0), e.same(SLOW, "one of two ended in between"), await e.pass(60000), e.same(OFFER, "the other has its time");
+    eq([e.c.lists.length, e.c.timers.size], [2, 0]);
+  }
+});
+
+await test("the newer one fails, it's asked for again and then the older one fails: the last one's waited for, and nothing's said to have failed", async () => {
+  for (const lang of LANGS) for (const then of ["late", "no", "ok"] as const) {
+    const { c, same, pass, press, twice, end } = waited(lang);
+    await twice(), await end(1, "no"), same(FAILED, "the newer one"), press(), await pass(0), same(BOTH, "asked for again");
+    await end(0, "no"), same(SLOW, "the last one's still on its way");
+    await pass(14000), same(SLOW, "all along");
+    if (then === "late") await pass(45999), same(SLOW, "till its time"), await pass(1), same(OFFER, "it takes long too");
+    else await end(2, then === "no" ? "no" : [GAME]), same(then === "no" ? FAILED : ONE, then);
+    eq([c.lists.length, c.timers.size], [3, 0]);
   }
 });
 
