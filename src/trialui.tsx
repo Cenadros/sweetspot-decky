@@ -78,18 +78,19 @@ export function useTrial(appid: number, active: boolean, running: boolean, whose
   onStray: (appid: number, whose: string | undefined) => void, cameBack: number) {
   const [d, setD] = useState<{ appid: number; whose?: string; d: TrialData } | null>(null);
   const [err, setErr] = useState(false);
+  const [old, setOld] = useState(false); // there's been a notice since what's on screen was read: it still says what it says, but there's nothing to do from it
   const [again, setAgain] = useState(false); // tried again by the player: once at a time
   const loads = useRef(perGame<string>()).current;
   const key = `${appid}|${whose ?? ""}`;
   const cur = useRef<{ key: string | null; has: boolean; again: boolean }>({ key, has: false, again });
-  cur.current = { key, has: d?.appid === appid && d.whose === whose, again };
+  cur.current = { key, has: d?.appid === appid && d.whose === whose && !old, again };
   useEffect(() => () => { loads.stop(); cur.current = { key: null, has: false, again: false }; }, []);
-  const load = (pressed = false) => {
+  const load = (soon = false) => { // soon: said as late as if there were nothing on screen
     // a late answer (or a modal's reload) for another game never replaces this one's
     void loads(key, () => readsOf(look, whose)<TrialData>("trial_get")(appid), () => cur.current.key,
       (e) => (e instanceof Another ? onStray(appid, whose) : setErr(true)),
-      () => { setErr(true); setAgain(false); }, cur.current.has && !pressed ? SLOW_MS : WAIT_MS)
-      .then((x) => { if (x) setD({ appid, whose, d: x }), setErr(false); })
+      () => { setErr(true); setAgain(false); }, cur.current.has && !soon ? SLOW_MS : WAIT_MS)
+      .then((x) => { if (x) setD({ appid, whose, d: x }), setErr(false), setOld(false); })
       .catch(() => {})
       .then(() => { if (cur.current.key === key && !loads.pending(key)) setAgain(false); });
   };
@@ -103,10 +104,10 @@ export function useTrial(appid: number, active: boolean, running: boolean, whose
   useEffect(() => {
     const f = (a: number) => {
       if (a !== appid) return;
-      if (active) return load();
-      // with the menu closed: what was read, or is on its way, is from before the notice. None of it's offered as it's opened, and it's then that it's read again
+      setOld(true); // (it isn't taken away: a limit that couldn't be put back is still said)
+      if (active) return load(true);
+      // with the menu closed: what's on its way is from before the notice too, and it's read again as it's opened
       loads.drop(key);
-      setD(null);
       setAgain(false);
     };
     listeners.add(f);
@@ -127,7 +128,7 @@ export function useTrial(appid: number, active: boolean, running: boolean, whose
   const acked = !!tv && FOLDABLE.has(tv.state) && acks()[String(appid)] === ackKey(tv);
   const m = data ? TR.model(tv, data.store_ok === false ? { ok: false, why: "store" } : data.offer, acked, num) : null;
   return {
-    data, err, m, whose, reload: () => load(), again,
+    data, err, old, m, whose, reload: () => load(), again,
     retry: () => { if (!cur.current.again) setAgain((cur.current.again = true)), load(true); },
     ack: () => (setAck(appid, ackKey(tv)), setAckV(ackV + 1)),
   };
@@ -268,6 +269,8 @@ const ICON = { flask: FaFlask, back: FaUndo, warn: FaExclamationTriangle, check:
 // where a card's actions go against its notes (as in each screen of the design)
 const ACTIONS_FIRST = new Set(["13", "18", "21", "ready_1", "19"]);
 
+const RESTORING = new Set(["restore_failed", "restore_pending", "restore_on_launch"]);
+
 /** The trial's card in the Measure tab. place: "top" for a trial under way, "bottom" for the offer (or why not). */
 export function TrialCard({ appid, game, tr, running, place }: {
   appid: number; game: string; tr: Trial; running: boolean; place: "top" | "bottom";
@@ -275,9 +278,8 @@ export function TrialCard({ appid, game, tr, running, place }: {
   const m = tr.m;
   const offer = tr.data?.offer ?? null;
   const tv = tr.data?.trial ?? null;
-  if (tr.err) {
-    // never silently gone: a refused restore may be behind it. Said once, at the top; and what was offered before isn't any more till it's read again
-    return place === "bottom" ? null : (
+  // never silently gone: a refused restore may be behind it. Said once, at the top; and what was offered before isn't any more till it's read again
+  const failed = tr.err && place === "top" ? (
       <div className="aa-card aa-pane aa-tr aa-tr-warn">
         <div className="aa-tr-h">
           <FaExclamationTriangle size={13} />
@@ -285,16 +287,17 @@ export function TrialCard({ appid, game, tr, running, place }: {
         </div>
         <DialogButton className="aa-secondary" onClick={tr.retry}>{t(tr.again ? "common.retrying" : "m3.retry")}</DialogButton>
       </div>
-    );
-  }
-  if (!m) return null;
+  ) : null;
+  if (!m || (tr.err && !(tv && RESTORING.has(tv.state)))) return failed; // (the player's limit still to be put back is said below it)
   const bottom = m.id === "entry" || m.id === "22" || m.id === "23";
-  if ((place === "bottom") !== bottom) return null;
+  if ((place === "bottom") !== bottom || (bottom && (tr.old || tr.err))) return failed;
+  const stale = (a?: TR.Act) => (tr.old || tr.err) && a !== "ack" && a !== "close"; // (those only fold this very card)
   const x = (y: TR.Txt | null | undefined) => tt(y, game);
   const Icon = ICON[m.icon];
   const needsClosed = (a: TR.Act) => a === "start" || a === "prepare1" || a === "prepare2";
 
   const run = async (a: TR.Act) => {
+    if (stale(a)) return;
     if (a === "start") {
       if (!offer?.ok) return;
       const prep = () => showModal(<PrepareModal appid={appid} whose={tr.whose} game={game} offer={offer} n={1} reload={tr.reload} />);
@@ -340,7 +343,7 @@ export function TrialCard({ appid, game, tr, running, place }: {
         <DialogButton
           key={a.id}
           className={a.primary ? "aa-primary" : "aa-secondary"}
-          disabled={needsClosed(a.id) && running}
+          disabled={stale(a.id) || (needsClosed(a.id) && running)}
           onClick={() => run(a.id)}
         >
           {x(a.label)}
@@ -355,6 +358,7 @@ export function TrialCard({ appid, game, tr, running, place }: {
   const pick = m.limitPick && offer && tv && tv.limit_a != null ? TR.limitOptions(offer, tv.limit_a) : [];
   return (
     <>
+      {failed}
       <Focusable className={`aa-card aa-pane aa-tr aa-tr-${m.tone}`} flow-children="column">
         <div className="aa-tr-h">
           <Icon size={13} />
@@ -388,6 +392,7 @@ export function TrialCard({ appid, game, tr, running, place }: {
             <Dropdown
               rgOptions={pick.map((w) => ({ data: w, label: `${num(w)} W` }))}
               selectedOption={tv?.limit_b ?? pick[0]}
+              disabled={stale()}
               onChange={(o) => act(tr.whose, "trial_set_limit", appid, [o.data], tr.reload)}
             />
           </div>

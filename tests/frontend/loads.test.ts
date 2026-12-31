@@ -1246,10 +1246,10 @@ await test("Measure's evidence doesn't come: there's one button to try it again,
 });
 
 const TRIAL_SRC = readFileSync(new URL("../../src/trialui.tsx", import.meta.url), "utf8");
-const trialCode = (cardEnd: string, rest: string) => ts.transpileModule([["const listeners = new Set", "// ----- \"Entendido\""], [TRIAL_SRC.includes("const SLOW_MS") ? "const SLOW_MS" : "export function useTrial(", "export type Trial = "], ["const ICON = {", cardEnd]]
+const trialCode = (cardEnd: string, rest: string) => ts.transpileModule([["const listeners = new Set", "// ----- \"Entendido\""], [TRIAL_SRC.includes("const SLOW_MS") ? "const SLOW_MS" : "export function useTrial(", "export type Trial = "], ["export function TrialNotice(", "export const TRIAL_CSS"], ["const ICON = {", cardEnd]]
   .map(([from, to]) => { const i = TRIAL_SRC.indexOf(from), j = TRIAL_SRC.indexOf(to, i); if (i < 0 || j < 0) throw new Error(`the trial's code moved: ${from}`); return TRIAL_SRC.slice(i, j).replaceAll("export function", "function"); })
   .join("\n") + rest, JSX).outputText;
-const TRIAL = trialCode("  if (!m) return null;\n  const bottom", `  return "card " + tr.data?.trial;\n}`), TRIAL_WHOLE = trialCode("// ----- screen 20", "");
+const TRIAL = trialCode("  if (!m || (tr.err", `  return failed ?? "card " + tr.data?.trial;\n}`), TRIAL_WHOLE = trialCode("// ----- screen 20", "");
 /** The guided trial's reading as it's written in src/trialui.tsx, with its card when it can't be read and its notices. takes: seconds each one takes; with none, the test answers */
 function guided(takes?: number, more: any = {}, whole = false) { // whole: the two places of the card, as they're drawn
   const cells: any[] = [], on = pad(), asked: { appid: number; ok: (word: unknown) => void; no: (e?: unknown) => void }[] = [], strayed: unknown[] = [];
@@ -1264,12 +1264,13 @@ function guided(takes?: number, more: any = {}, whole = false) { // whole: the t
     asked.push({ appid, ok: (word: any) => ok(whole ? { trial: null, offer: null, store_ok: true, ...word } : { trial: word, offer: null, store_ok: true }), no: (e: unknown = new Error("made up")) => no(e) });
     if (takes) { const x = asked.at(-1)!; timer(() => x.ok(`at ${now / 1000}`), takes * 1000); }
   });
-  const env: Record<string, unknown> = { useState, useRef, useEffect, h, WAIT_MS, perGame: () => perGame<string>({ set: timer, clear: off }), readsOf: () => read, look: null, Another, t: String, num: String, toaster: { toast: () => {} },
+  const acted: string[] = [];
+  const env: Record<string, unknown> = { useState, useRef, useEffect, h, WAIT_MS, Dropdown: "Dropdown", Result: "Result", act: (_: unknown, name: string) => acted.push(name), showModal: () => acted.push("dialog"), PrepareModal: "dialog", IntroModal: "dialog", ConfirmModal: "dialog", perGame: () => perGame<string>({ set: timer, clear: off }), readsOf: () => read, look: null, Another, t: String, num: String, toaster: { toast: () => {} },
     TR: whole ? TR : { model: (x: any) => x }, tt: (x: any) => x?.k ?? "", FaFlask: "icon", FaUndo: "icon", FaCheck: "icon", FaInfoCircle: "icon", Focusable: "Focusable", Fragment: "fragment", FOLDABLE: new Set(), acks: () => ({}), ackKey: String, setAck: () => {}, DialogButton: "DialogButton", FaExclamationTriangle: "icon", setInterval: (f: () => void, ms: number) => timer(f, ms, ms), clearInterval: off };
-  const made = new Function(...Object.keys(env), `${whole ? TRIAL_WHOLE : TRIAL}\nreturn { useTrial, TrialCard, trialEvent };`)(...Object.values(env));
-  const draw = () => { tr = made.useTrial(props.appid, props.active, props.running, props.whose, props.onStray, props.cameBack); const card = (place: string) => made.TrialCard({ appid: props.appid, game: "", tr, running: props.running, place }); placed = { top: card("top"), bottom: card("bottom") }; on.drawn(whole ? [placed.top, placed.bottom] : placed.top); };
+  const made = new Function(...Object.keys(env), `${whole ? TRIAL_WHOLE : TRIAL}\nreturn { useTrial, TrialCard, TrialNotice, trialEvent };`)(...Object.values(env));
+  const draw = () => { tr = made.useTrial(props.appid, props.active, props.running, props.whose, props.onStray, props.cameBack); const card = (place: string) => made.TrialCard({ appid: props.appid, game: "", tr, running: props.running, place }); placed = { top: card("top"), bottom: card("bottom"), notice: whole && made.TrialNotice({ tr, game: "", onOpen: () => {} }) }; on.drawn(whole ? [placed.top, placed.bottom] : placed.top); };
   const settled = async () => { for (let i = 0; i < 12; i++) { while (due) due = false, at = 0, run = [], draw(), run.forEach((f) => f()); await tick(); } };
-  return { on, asked, timers, strayed, settled, api: () => tr, at: (place: string) => JSON.stringify(placed[place]), close: () => cells.forEach((x) => x?.end?.()), notice: async (id = 1) => { made.trialEvent(id, { kind: "made up" }); await settled(); },
+  return { on, asked, timers, strayed, settled, api: () => tr, at: (place: string) => JSON.stringify(placed[place]), acted, buttons: (place: string) => { const out: any[] = [], go = (n: any): void => { if (Array.isArray(n)) n.forEach(go); else if (n && typeof n === "object") { if (n.type === "DialogButton" || n.type === "Dropdown") out.push(n.props); go(n.children); } }; go(placed[place]); return out; }, close: () => cells.forEach((x) => x?.end?.()), notice: async (id = 1) => { made.trialEvent(id, { kind: "made up" }); await settled(); },
     goes: async (x: any) => { props = { ...props, ...x }, due = true; await settled(); },
     pass: async (s: number, each = () => {}) => {
       for (const end = now + s * 1000; now < end; each()) {
@@ -1315,7 +1316,7 @@ await test("a notice, or something done with the trial, goes before what was bei
     const m = guided(), does = async () => { how === "notice" ? await m.notice() : m.api().reload(); await m.settled(); };
     await m.settled(), m.asked[0].ok("first"), await m.settled(), await m.pass(10);
     await does(), eq(m.asked.length, 3, `${how}: at once, though one's on its way`);
-    await m.pass(30), eq(m.asked.length, 3, `${how}: and the poll waits for it`);
+    await m.pass(14), eq(m.asked.length, 3, `${how}: and the poll waits for it`);
     m.asked[1].ok("before"), await m.settled(), eq(m.on.screen(), "card first", `${how}: from before it`);
     await does(), m.asked[2].no(), await m.settled(), eq(m.on.screen(), "card first", `${how}: nor a failure of before`);
     m.asked[3].ok("after"), await m.settled(), eq([m.on.screen(), m.asked.length], ["card after", 4], how);
@@ -1325,7 +1326,7 @@ await test("a notice, or something done with the trial, goes before what was bei
   await m.notice(2), await m.goes({ active: true }), eq(m.asked.length, 2, "another game's notice: nothing for this one");
   await m.goes({ active: false }), await m.notice(), eq(m.asked.length, 2, "closed: nothing's asked for");
   await m.goes({ active: true }), eq(m.asked.length, 3, "and as it's opened, it is");
-  m.asked[1].ok("before"), await m.settled(), eq(m.on.screen(), "card undefined");
+  m.asked[1].ok("before"), await m.settled(), eq([m.on.screen(), m.api().old], ["card first", true]);
   m.asked[2].ok("after"), await m.settled(), eq(m.on.screen(), "card after");
 });
 
@@ -1413,6 +1414,69 @@ await test("a notice with the menu closed: nothing of before it is offered, whet
     await m.goes({ appid: 1, whose: "A" }), eq(m.at("bottom"), "null"), await m.goes({ active: true }), eq([m.asked.at(-1)!.appid, m.at("bottom")], [1, "null"]);
   }
   eq(unheard, []);
+});
+
+/** The game's trial with a limit still to be put back */
+const trialAt = (state: string, more: any = {}) => ({ id: "x", state, mode: "auto", limit_a: 15, limit_b: 12, original: 15, why: null, session_a: null, session_b: null, result: null, last_restore: null, remind: false, live: null, restore: { result: null, value: 12, refused: 2, auto_stopped: false, why: null }, ...more });
+
+await test("a notice with the menu open, closed and opened again or not: what was offered before isn't any more, till it's read again", async () => {
+  const gone = { ok: false, why: "running" };
+  for (const [mode, start] of [["auto", "tr.entry.btn"], ["manual", "tr.continue"]]) for (const reopened of [false, true]) for (const pending of [false, true]) for (const then of ["gone", "offered", "fails", "nothing"] as const) {
+    const m = guided(undefined, { running: false }, true), offer = { ok: true, mode }, what = `${mode}, ${reopened}, ${pending}, ${then}`;
+    await m.settled(), m.asked[0].ok({ offer }), await m.settled();
+    if (pending) await m.pass(30);
+    const n = m.asked.length, held = m.buttons("bottom")[0].onClick;
+    await m.notice(), eq([m.asked.length, m.at("bottom"), m.at("top")], [n + 1, "null", "null"], `${what}: asked for at once, and nothing's offered`);
+    held(), eq(m.acted, ["dialog"], `${what}: (what was drawn before the notice is as it was)`);
+    if (reopened) await m.goes({ active: false }), eq(m.at("bottom"), "null"), await m.goes({ active: true });
+    if (pending) m.asked[n - 1].ok({ offer }), await m.settled();
+    await m.pass(14), eq([m.asked.length, m.at("bottom"), m.at("top")], [n + 1, "null", "null"], `${what}: nor while it's awaited, nor from an older one`);
+    if (then === "nothing") await m.pass(45);
+    else then === "fails" ? m.asked[n].no() : m.asked[n].ok({ offer: then === "gone" ? gone : offer }), await m.settled();
+    const bad = then === "fails" || then === "nothing";
+    eq([m.at("top").includes("tr.loadErr"), m.at("bottom").includes(start), m.at("bottom") === "null"], [bad, then === "offered", bad], what);
+    if (!bad) continue;
+    m.on.down(), m.on.press(), await m.settled(), m.asked[n + 1].ok({ offer }), await m.settled();
+    eq([m.at("top"), m.at("bottom").includes(start), m.api().old], ["null", true, false], `${what}: and it's put right`);
+  }
+  const m = guided(undefined, { running: false }, true);
+  await m.settled(), m.asked[0].ok({ offer: { ok: true, mode: "auto" } }), await m.settled(), await m.notice(2);
+  eq([m.asked.length, m.at("bottom").includes("tr.entry.btn")], [1, true], "another game's notice takes nothing away");
+  await m.notice(1), await m.goes({ appid: 2, whose: "B" }), m.asked.at(-1)!.ok({ offer: { ok: true, mode: "auto" } }), await m.settled();
+  eq([m.api().old, m.at("bottom").includes("tr.entry.btn")], [false, true], "nor does the one before's, of this one");
+  eq(unheard, []);
+});
+
+await test("a limit still to be put back is said all along, after a notice, with the menu open or closed, and with an error too: only what can be done waits to be read again", async () => {
+  for (const [state, title] of [["restore_failed", "tr.fail.title"], ["restore_pending", "tr.back.title"], ["restore_on_launch", "tr.launch.title"]]) for (const closed of [false, true]) {
+    const m = guided(undefined, { running: false }, true), what = `${state}, ${closed}`;
+    const trial = trialAt(state, state === "restore_pending" ? { restore: { result: null, value: 12, refused: 0, auto_stopped: false, why: "panel" } } : {});
+    const said = (x: string) => eq([m.at("top").includes(title), !m.at("notice").includes("tr.fail.title")], [true, state !== "restore_failed"], `${what}: ${x}`);
+    const does = () => m.buttons("top").filter((b) => !["tr.ok", "tr.loadErr"].includes(b.key));
+    await m.settled(), m.asked[0].ok({ trial }), await m.settled(), said("read");
+    const could = does().filter((b) => ["retry", "keep"].includes(b.key));
+    eq([could.length, could.some((b) => b.disabled)], [state === "restore_failed" ? 2 : state === "restore_pending" ? 1 : 0, false], what);
+    if (closed) await m.goes({ active: false }), await m.notice(), said("closed"), await m.goes({ active: true });
+    else await m.notice();
+    const waits = async (x: string) => { said(x); const now = does().filter((b) => ["retry", "keep"].includes(b.key)); eq([now.length, now.every((b) => b.disabled)], [could.length, true], `${what}: ${x}`); for (const b of now) await b.onClick(); eq(m.acted, [], `${what}: ${x}`); };
+    await waits("still to be read"), await m.pass(15), eq(m.at("top").includes("tr.loadErr"), true), await waits("it isn't");
+    eq(m.buttons("top").filter((b) => b.key === "ack").some((b) => b.disabled), false, `${what}: it can still be folded`);
+    m.on.down(), eq(m.on.button(), RETRY), m.on.press(), await m.settled(), await waits("tried again");
+    m.asked.at(-1)!.no(), await m.settled(), await waits("it fails"), m.on.press(), await m.settled();
+    m.asked.at(-1)!.ok({ trial }), await m.settled(), said("read again");
+    eq([m.at("top").includes("tr.loadErr"), does().some((b) => b.disabled)], [false, false], what);
+    if (could.length) await does().find((b) => b.key === could[0].key)!.onClick(), eq(m.acted.length, 1, `${what}: and it can be done`);
+    await m.notice(), m.asked.at(-1)!.ok({ offer: { ok: true, mode: "auto" } }), await m.settled(), eq([m.at("top"), m.at("notice"), m.at("bottom").includes("tr.entry.btn")], ["null", "null", true], `${what}: once it's put back, it isn't said`);
+  }
+  { // no notice, and the poll's fails: the same
+    const m = guided(undefined, { running: false }, true);
+    await m.settled(), m.asked[0].ok({ trial: trialAt("restore_failed") }), await m.settled(), await m.pass(30), m.asked[1].no(), await m.settled();
+    eq([m.at("top").includes("tr.loadErr"), m.at("top").includes("tr.fail.title"), m.buttons("top").filter((b) => ["retry", "keep"].includes(b.key)).map((b) => !!b.disabled)], [true, true, [true, true]]);
+  }
+  const m = guided(undefined, { running: false }, true); // the second session's limit is something to do too
+  await m.settled(), m.asked[0].ok({ trial: trialAt("ready_2"), offer: { ok: true, mode: "auto", range: [5, 25], step: 1 } }), await m.settled();
+  eq(m.buttons("top").filter((b) => "rgOptions" in b).map((b) => !!b.disabled), [false]), await m.notice();
+  eq(m.buttons("top").filter((b) => "rgOptions" in b || b.key === "prepare2").map((b) => !!b.disabled), [true, true]);
 });
 
 console.log(`\n${passed}/${passed + failed} passed`);
