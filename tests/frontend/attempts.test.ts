@@ -157,25 +157,25 @@ function panel() {
     };
   };
   /** Optimize's button as it's drawn now, with what's worked out here when there's no evaluation (left: what would be left to change), and what pressing it asks for */
-  const button = (lang: "es" | "en" = "en", left = 1, at: { open: boolean; apps?: unknown; queued?: string } = { open: false }) => {
-    const words = (lang === "es" ? es : en) as Record<string, string>, orders: string[] = [], held: ((x: unknown) => void)[] = [];
+  const button = (lang: "es" | "en" = "en", left = 1, at: { open: boolean; apps?: unknown; queued?: string; says?: Record<string, unknown> } = { open: false }) => {
+    const words = (lang === "es" ? es : en) as Record<string, string>, orders: string[] = [], said_: string[] = [], held: ((x: unknown) => void)[] = [];
     const t = (k: string, v: Record<string, unknown> = {}) => (words[k] ?? `no ${k}`).replace(/\{(\w+)\}/g, (_, x) => String(v[x]));
     const h = (type: any, props: any, ...kids: any[]) => ({ type, props: props ?? {}, kids });
     const optimizeLabel = new Function("t", "tx", `${CAPS}; return optimizeLabel;`)(t, String);
-    const said = async (_a: number, _w: string | null, name: string, args: unknown[]) => { orders.push(`${name} ${args[0] ?? ""}`.trim()); if (name === "set_game_goal") await new Promise((ok) => held.push(ok)); return { done: true, out: name === "graphics_as_asked" || name === "apply_graphics" ? { ok: true } : true }; };
+    const said = async (_a: number, _w: string | null, name: string, args: unknown[]) => { orders.push(`${name} ${args[0] ?? ""}`.trim()); if (name === "set_game_goal") await new Promise((ok) => held.push(ok)); return { done: true, out: at.says?.[name] ?? (name === "graphics_as_asked" || name === "apply_graphics" ? { ok: true } : true) }; };
     const env: Record<string, unknown> = { h, Fragment: "all", t, optimizeLabel, O, oneAtATime: once, ordersOn, order: said, tries, ofThis, firstScreen, DialogButton: "button", unanswered: { current: null },
-      info: { whose: s.whose, can_apply_graphics: true, running: at.open, proposals: null, gfx_pending: at.queued ?? null }, Router: { RunningApps: at.apps }, appid: s.appid, preset: PRESETS[s.idx], recFps: s.target, recTdp: 15, fpsDraft: s.draft, unloaded: unloaded(), ev: s.ev,
+      info: { whose: s.whose, can_apply_graphics: true, running: at.open, proposals: null, gfx_pending: at.queued ?? null }, Router: { get RunningApps() { if (at.apps === "throws") throw new Error("made up"); return at.apps; } }, appid: s.appid, preset: PRESETS[s.idx], recFps: s.target, recTdp: 15, fpsDraft: s.draft, unloaded: unloaded(), ev: s.ev,
       working: s.busy || once.busy(s.appid), busy: s.busy, optimizedNow: left === 0, nTodo: left, nChanged: left, tdpTodo: left > 0, capTodo: false, capOk: true, useAuto: false, improve: false, gState: "rows", gTodo: [], gfxQueued: false, gManualOnly: false,
       power: { rec: 15, todo: true }, powerOrder: () => ({ watts: 15, fps: null }), autoTarget: () => null,
       powerDeps: () => ({ write: async (_i: number, w: number) => (orders.push(`watts ${w}`), true), read: async () => ({ watts: 15, fps: null }), sleep: async () => {} }), doFpsCap: async (n: number) => (orders.push(`limit ${n}`), "confirmed"),
       orElse: async (x: Promise<unknown>) => x, onScreen: { get appid() { return s.appid; }, get whose() { return s.whose; }, get preset() { return PRESETS[s.idx]; }, get fps() { return s.target; }, get draft() { return s.draft !== undefined; } },
-      currentAppId: () => onGame(), sayRefused: () => toasts.push("refused"), sayResult: () => {}, appName: String, setBusy: (x: boolean) => { s.busy = x; draw(); }, setTdpDraft: nothing, reload: async () => {}, toaster: { toast: () => toasts.push("error") } };
+      currentAppId: () => onGame(), sayRefused: () => toasts.push("refused"), sayResult: (rs: any[]) => { said_.push(...rs.filter((r) => r.part === "graphics").map((r) => [r.state, r.when ?? r.reason].filter(Boolean).join(":"))); }, appName: String, setBusy: (x: boolean) => { s.busy = x; draw(); }, setTdpDraft: nothing, reload: async () => {}, toaster: { toast: () => toasts.push("error") } };
     const { card, mark, doOptimize } = new Function(...Object.keys(env), `${BEGINS}${BUTTON}; return { card, mark: tabMarks.perfil, doOptimize };`)(...Object.values(env));
     const all = (n: any, out: any[] = []): any[] => (Array.isArray(n) ? n.forEach((x) => all(x, out)) : n && typeof n === "object" && (out.push(n), all(n.kids, out)), out);
     const nodes = all(card), b = nodes.find((n) => n.type === "button"), text = (n: any) => n?.kids.flat().filter((x: any) => typeof x === "string").join("");
-    return { shown: b ? text(b) : null, on: !!b && !b.props.disabled, note: text(nodes.find((n) => n.props.className === "aa-status")), mark, orders,
+    return { shown: b ? text(b) : null, on: !!b && !b.props.disabled, note: text(nodes.find((n) => n.props.className === "aa-status")), mark, orders, said: said_,
       /** (called as it is, whether it's disabled or not: the order has to stop by itself) */
-      press: async () => { void (b?.props.onClick ?? doOptimize)(); await settle(); }, goalKept: async () => { held.shift()!(true); await settle(); } };
+      press: async () => { void (b?.props.onClick ?? doOptimize)(); await settle(); }, goalKept: async () => { held.shift()?.(true); await settle(); } };
   };
   /** Till it has applied it all, and the game's data are being loaded again */
   const applied = async () => {
@@ -1116,15 +1116,35 @@ await test("Steam is on another game and the panel hasn't noticed yet: Optimize 
 });
 
 await test("closed since the panel looked: its close is over and nothing's left for it; open, or if Steam doesn't say, they wait for the close", async () => {
-  const gone: unknown[] = [[], [{ appid: 2 }]], there: unknown[] = [[{ appid: 1 }], [{ appid: 2 }, { appid: "1" }], undefined, null];
-  for (const [open, apps, want] of [...gone.map((x) => [true, x, "apply_graphics"]), ...there.map((x) => [true, x, "queue_graphics"]), [false, undefined, "apply_graphics"], [false, [{ appid: 1 }], "apply_graphics"]] as [boolean, unknown, string][]) {
+  const gone: unknown[] = [[], [{ appid: 2 }]], there: unknown[] = [[{ appid: 1 }], [{ appid: 2 }, { appid: "1" }], undefined, null, "throws"];
+  for (const [open, apps, want] of [...gone.map((x) => [true, x, "apply_graphics"]), ...there.map((x) => [true, x, "queue_graphics"]), [false, undefined, "apply_graphics"], [false, "throws", "apply_graphics"], [false, [{ appid: 1 }], "queue_graphics"]] as [boolean, unknown, string][]) {
     const p = panel();
     await p.start();
     p.s.ev = offering(p.s.ev, "graphics");
     const b = p.button("en", 1, { open, apps });
     await b.press(), await b.goalKept();
-    eq(b.orders.filter((x) => /graphics/.test(x)), [`${want} equilibrado`], `${open} ${JSON.stringify(apps)}`);
+    eq([b.orders.filter((x) => /graphics/.test(x)), b.said, p.s.busy], [[`${want} equilibrado`], [want === "queue_graphics" ? "pending:close" : "applied"], false], `${open} ${JSON.stringify(apps)}`);
   }
+});
+
+await test("not known to be closed for sure, or opened again before it is: nothing's said to be applied, and it's left for its close", async () => {
+  for (const [open, apps] of [[true, []], [false, undefined], [false, "throws"], [false, []]] as [boolean, unknown][]) for (const [queue, want] of [[true, "pending:close"], [false, "failed:queue_failed"], ["changed", "failed:proposal_changed"]] as const) {
+    const p = panel();
+    await p.start();
+    p.s.ev = offering(p.s.ev, "graphics");
+    const b = p.button("en", 1, { open, apps, says: { apply_graphics: { ok: false, code: "running" }, queue_graphics: queue } });
+    await b.press(), await b.goalKept();
+    eq([b.orders.filter((x) => /graphics/.test(x)), b.said, p.s.busy], [["apply_graphics equilibrado", "queue_graphics equilibrado"], [want], false], `${open} ${JSON.stringify(apps)} ${queue}`);
+  }
+});
+
+await test("opened since the panel looked, with an earlier Optimize's graphics still waiting and nothing to change: it's said that they're still there", async () => {
+  const p = panel();
+  await p.start();
+  p.s.ev = offering(p.s.ev, "graphics");
+  const b = p.button("en", 0, { open: false, apps: [{ appid: 1 }], queued: "calidad", says: { graphics_as_asked: { ok: false, code: "running" } } });
+  await b.press(), await b.goalKept();
+  eq([b.orders.filter((x) => /graphics/.test(x)), b.said], [["graphics_as_asked equilibrado"], ["failed:running"]]);
 });
 
 await test("closed since the panel looked, with an earlier Optimize's graphics still kept and nothing to change: that one goes", async () => {
