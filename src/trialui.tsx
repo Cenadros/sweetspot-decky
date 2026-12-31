@@ -73,6 +73,7 @@ function setAck(appid: number, key: string) {
 const FOLDABLE = new Set(["restore_pending", "restore_on_launch", "ready_2", "done", "cancelled", "expired"]);
 
 const SLOW_MS = 60000; // with something on screen, how long the next answer may take before it's said
+const offerOf = (d: TrialData): TR.Offer | null => (d.store_ok === false ? { ok: false, why: "store" } : d.offer);
 /** The game's trial, reloaded while the panel is open (faster while it is being played) and on every notice.
  * The poll asks for nothing while one's still to answer; a notice, what was done with the trial, "Try again" or another view do, and what was asked for before is dropped.
  * whose: the game its id stands for (get_game): another one's trial goes with it. onStray: it's another one's by now; cameBack: how many times it was loaded again for that. */
@@ -84,7 +85,7 @@ export function useTrial(appid: number, active: boolean, running: boolean, whose
   const [again, setAgain] = useState(false); // tried again by the player: once at a time
   const loads = useRef(perGame<string>()).current;
   const key = `${appid}|${whose ?? ""}`;
-  const force = useRef<{ n?: number } | null>(null); // what's been read and still stands: none since a notice, an error or another game, till it's read again. What's drawn gives its orders by it (stands)
+  const force = useRef<{ n?: number; of: string } | null>(null); // what's been read and still stands: none since a notice, an error or another game, till it's read again; and another one as soon as it's read to be another trial, or not to be where it was (TR.standing). What's drawn gives its orders by it (stands)
   const cur = useRef<{ key: string | null; has: boolean; again: boolean }>({ key, has: false, again });
   cur.current = { key, has: d?.appid === appid && d.whose === whose && !old, again };
   useEffect(() => () => { loads.stop(); cur.current = { key: null, has: false, again: false }; }, []);
@@ -93,7 +94,14 @@ export function useTrial(appid: number, active: boolean, running: boolean, whose
     void loads(key, () => readsOf(look, whose)<TrialData>("trial_get")(appid), () => cur.current.key,
       (e) => (e instanceof Another ? onStray(appid, whose) : ((force.current = null), setErr(true))),
       () => { force.current = null; setErr(true); setAgain(false); }, cur.current.has && !soon ? SLOW_MS : WAIT_MS)
-      .then((x) => { if (x) force.current ??= { n: noticed.get(appid) }, setD({ appid, whose, d: x }), setErr(false), setOld(false); })
+      .then((x) => {
+        if (!x) return;
+        const of = TR.standing(x.trial, offerOf(x));
+        if (force.current?.of !== of) force.current = { n: noticed.get(appid), of };
+        setD({ appid, whose, d: x });
+        setErr(false);
+        setOld(false);
+      })
       .catch(() => {})
       .then(() => { if (cur.current.key === key && !loads.pending(key)) setAgain(false); });
   };
@@ -131,7 +139,7 @@ export function useTrial(appid: number, active: boolean, running: boolean, whose
   const data = d?.appid === appid && d.whose === whose ? d.d : null;
   const tv = data?.trial ?? null;
   const acked = !!tv && FOLDABLE.has(tv.state) && acks()[String(appid)] === ackKey(tv);
-  const m = data ? TR.model(tv, data.store_ok === false ? { ok: false, why: "store" } : data.offer, acked, num) : null;
+  const m = data ? TR.model(tv, offerOf(data), acked, num) : null;
   const drawn = force.current;
   return {
     /** Asked right as an order's given, however long ago its button, list or dialog was drawn: what it was drawn from still stands */

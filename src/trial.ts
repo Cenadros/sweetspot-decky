@@ -438,6 +438,18 @@ export function cancelText(t: TrialView | null): Txt {
   return T("tr.cancelQ.body");
 }
 
+/** What the card's orders go by: the trial they're for (the backend is only told the game), where it is and what would be asked or written. While two
+ * readings say the same here, what was drawn from the first can still be answered; not its progress, nor what's only told. */
+export function standing(t: TrialView | null, offer: Offer | null): string {
+  const under = !!t && !["done", "cancelled", "expired"].includes(t.state);
+  const trial = t && [t.id, t.state, t.mode, t.graphics, t.owner ?? null, t.limit_a, t.limit_b, t.original, t.why,
+    t.restore?.result ?? null, t.restore?.value ?? null, t.restore?.why ?? null, cancelText(t)];
+  // under way, only session 2's limits come from the offer; if not, all of what would be started
+  const from = !offer || under && t.state !== "ready_2" ? null : under ? [offer.range, offer.step]
+    : [offer.ok, offer.mode, offer.note, offer.graphics, offer.owner, offer.range, offer.step, offer.mode === "auto" ? offer.current : null];
+  return JSON.stringify([trial, from]);
+}
+
 /** Reasons a launch of session 2 was skipped (trial.py, armed_2 at launch, or the second limit at the write). */
 export const SKIP = new Set(["pending", "context", "limit_b"]);
 

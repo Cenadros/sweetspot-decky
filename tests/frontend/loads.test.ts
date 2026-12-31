@@ -1266,7 +1266,7 @@ function guided(takes?: number, more: any = {}, whole = false) { // whole: the t
   });
   const acted: string[] = [], told: string[] = [], dialogs: any[] = [];
   const env: Record<string, unknown> = { useState, useRef, useEffect, h, WAIT_MS, Dropdown: "Dropdown", Result: "Result", act: (_: unknown, name: string) => acted.push(name), setTimeout: (f: () => void) => f(), showModal: (x: any) => (dialogs.push(x.props), acted.push("dialog")), PrepareModal: "dialog", IntroModal: "dialog", ConfirmModal: "dialog", perGame: () => perGame<string>({ set: timer, clear: off }), readsOf: () => read, look: null, Another, t: String, num: String, toaster: { toast: (x: any) => told.push(x.body) },
-    TR: whole ? TR : { model: (x: any) => x }, tt: (x: any) => x?.k ?? "", FaFlask: "icon", FaUndo: "icon", FaCheck: "icon", FaInfoCircle: "icon", Focusable: "Focusable", Fragment: "fragment", FOLDABLE: new Set(), acks: () => ({}), ackKey: String, setAck: () => {}, DialogButton: "DialogButton", FaExclamationTriangle: "icon", setInterval: (f: () => void, ms: number) => timer(f, ms, ms), clearInterval: off };
+    TR: whole ? TR : { model: (x: any) => x, standing: () => "" }, tt: (x: any) => x?.k ?? "", FaFlask: "icon", FaUndo: "icon", FaCheck: "icon", FaInfoCircle: "icon", Focusable: "Focusable", Fragment: "fragment", FOLDABLE: new Set(), acks: () => ({}), ackKey: String, setAck: () => {}, DialogButton: "DialogButton", FaExclamationTriangle: "icon", setInterval: (f: () => void, ms: number) => timer(f, ms, ms), clearInterval: off };
   const made = new Function(...Object.keys(env), `${whole ? TRIAL_WHOLE : TRIAL}\nreturn { useTrial, TrialCard, TrialNotice, trialEvent };`)(...Object.values(env));
   const draw = () => { tr = made.useTrial(props.appid, props.active, props.running, props.whose, props.onStray, props.cameBack); const card = (place: string) => made.TrialCard({ appid: props.appid, game: "", tr, running: props.running, place }); placed = { top: card("top"), bottom: card("bottom"), notice: whole && made.TrialNotice({ tr, game: "", onOpen: () => {} }) }; on.drawn(whole ? [placed.top, placed.bottom] : placed.top); };
   const settled = async () => { for (let i = 0; i < 12; i++) { while (due) due = false, at = 0, run = [], draw(), run.forEach((f) => f()); await tick(); } };
@@ -1524,6 +1524,59 @@ await test("an order from the guided trial's card is given only if what it was d
     const f = kinds[1][3](m), p = m.notice();
     f(), eq([m.acted, m.told], [[], ["tr.err"]]), await p;
   }
+  eq(unheard, []);
+});
+
+await test("with no notice, the poll reads another trial, or the same one elsewhere: an order kept from before isn't given for it; one read the same again still is", async () => {
+  const offer = { ok: true, mode: "auto", owner: "steam", graphics: "readable", range: [5, 25], step: 1, current: 15 }, live = { started: true, limit: 15, valid_s: 60, moved: false, cut: null };
+  const press = (key: string) => (m: any) => m.buttons("top").find((b: any) => b.key === key).onClick, asks = (key: string) => (m: any) => { press(key)(m)(); return m.dialogs.pop().onOK; };
+  const list = (m: any) => { const f = m.buttons("top").find((b: any) => "rgOptions" in b).onChange; return () => f({ data: 13 }); };
+  const start = (m: any) => { m.buttons("bottom").find((b: any) => b.key === "start").onClick(); return m.dialogs.pop().onNext; };
+  const kinds: [string, any, string, (m: any) => () => unknown][] = [["cancel", trialAt("armed_1"), "trial_cancel", asks("cancel")], ["keep", trialAt("restore_failed"), "trial_keep", asks("keep")],
+    ["retry", trialAt("restore_failed"), "trial_retry", press("retry")], ["list", trialAt("ready_2"), "trial_set_limit", list], ["start", null, "dialog", start]];
+  /** first read, the ones the poll reads after it, and whether what was drawn from the first is still answered */
+  const tried = async (what: string, take: (m: any) => () => unknown, order: string, first: any, then: any[], yes: boolean, again = false) => {
+    const m = guided(undefined, { running: false }, true);
+    await m.settled(), m.asked[0].ok(first), await m.settled();
+    const kept = take(m);
+    if (again) await m.goes({ active: false }), await m.goes({ active: true }), m.asked.at(-1)!.ok(first), await m.settled();
+    for (const x of then) await m.pass(30), m.asked.at(-1)!.ok(x), await m.settled();
+    m.acted.length = m.told.length = 0, await kept();
+    eq([m.acted, m.told], yes ? [[order], []] : [[], ["tr.err"]], what);
+    if (yes || !then.length) return;
+    let now: any = null; // and what's drawn from the last one, if there's the same to do in it, is
+    try { now = take(m); } catch { return; }
+    if (!now) return; // (by hand, it's prepared with no introduction)
+    m.acted.length = m.told.length = 0, await now(), eq([m.acted, m.told], [[order], []], `${what}: drawn again`);
+  };
+  const same = (x: any) => JSON.parse(JSON.stringify(x));
+  for (const [kind, trial, order, take] of kinds) {
+    const x = { trial, offer }, t = (more: any, o: any = offer) => ({ trial: { ...trial, ...more }, offer: o });
+    await tried(`${kind}: the same`, take, order, x, [same(x), same(x)], true);
+    await tried(`${kind}: the menu closed and opened, the same`, take, order, x, [same(x)], true, true);
+    if (!trial) {
+      await tried("start: a trial appears", take, order, x, [{ trial: trialAt("armed_1"), offer }], false);
+      await tried("start: one appears and goes", take, order, x, [{ trial: trialAt("armed_1"), offer }, x], false);
+      for (const o of [{ ok: false, why: "range" }, { ...offer, mode: "manual", owner: "panel" }, { ...offer, range: [5, 20] }, { ...offer, current: 12 }, { ...offer, graphics: "opaque" }]) await tried(`start: ${JSON.stringify(o)}`, take, order, x, [{ trial: null, offer: o }], false);
+      continue;
+    }
+    await tried(`${kind}: another trial`, take, order, x, [t({ id: "second" })], false);
+    await tried(`${kind}: another one and back`, take, order, x, [t({ id: "second" }), x], false);
+    await tried(`${kind}: it's gone`, take, order, x, [{ trial: null, offer }], false);
+    await tried(`${kind}: it's gone and back`, take, order, x, [{ trial: null, offer }, x], false);
+    for (const state of ["armed_2", "restore_pending", "cancelled"]) await tried(`${kind}: ${state}`, take, order, x, [t({ state })], false);
+    await tried(`${kind}: another limit`, take, order, x, [t({ limit_b: 11 })], false);
+    await tried(`${kind}: another one to put back`, take, order, x, [t({ original: 17 })], false);
+    await tried(`${kind}: only what's told`, take, order, x, [t({ scene: "made up", session_a: { min: 9 }, restore: { ...trial.restore, refused: 3 } })], true);
+    await tried(`${kind}: another range`, take, order, x, [t({}, { ...offer, range: [5, 13] })], kind !== "list");
+  }
+  const active = trialAt("active_2", { live }); // being played: its progress doesn't take the question away; what it would put back does
+  await tried("played on", asks("cancel"), "trial_cancel", { trial: active, offer }, [{ trial: { ...active, live: { ...live, valid_s: 300 } }, offer: { ok: false, why: "other" } }], true);
+  await tried("the limit's been moved", asks("cancel"), "trial_cancel", { trial: active, offer }, [{ trial: { ...active, live: { ...live, moved: true } }, offer }], false);
+  const m = guided(undefined, { running: false }, true); // closed with the question open, and nothing's changed
+  await m.settled(), m.asked[0].ok({ trial: trialAt("armed_1"), offer }), await m.settled();
+  const kept = asks("cancel")(m);
+  m.close(), m.acted.length = 0, await kept(), eq([m.acted, m.told], [["trial_cancel"], []]);
   eq(unheard, []);
 });
 
