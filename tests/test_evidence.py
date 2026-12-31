@@ -1,12 +1,13 @@
 """What a session is evidence for (py_modules/advisor/evidence.py, plan block U2). Pure: no files, no devices."""
 
+import json
 import sys
 import traceback
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "py_modules"))
 from advisor import evidence as E  # noqa: E402
-from advisor import learn  # noqa: E402
+from advisor import learn, performance, trial  # noqa: E402
 
 TESTS = []
 
@@ -176,6 +177,48 @@ def observed_links_each_comparison_to_its_own_two_sessions():
     two = E.observed(s[:2])  # the two sessions alone: their own comparison, with its numbers
     eq((two[0]["trace"]["a"], two[0]["trace"]["b"], two[0]["delta_w"], two[0]["pct_w"]),
        ("2026-12-20 17:00", "2026-12-20 19:00", -1.2, -8))
+
+
+@test
+def lows_the_verdict_could_not_use_are_not_told():
+    ok_ = {"state": "met", "low": 35, "left_out": {}}
+    for perf, want in ((None, 35), (ok_, 35), ({**ok_, "left_out": {"warmup": 3}}, 35), ({**ok_, "state": "unstable"}, 35),
+                       ({**ok_, "state": "reached", "low": None}, None), ({**ok_, "left_out": {"source": 8}}, None),
+                       ({"state": "unknown", "reasons": []}, None), ({**ok_, "left_out": "?"}, 35)):
+        r = rec(low=35, perf=perf)
+        eq((E.lows(r), r["low"]), (want, 35), repr(perf))
+    a = rec(at="2026-12-20 17:00", w=15.1, low=35, perf=ok_, ctx_both_power=_pw(15))
+    b = rec(at="2026-12-20 19:00", w=13.9, low=20, perf={**ok_, "state": "reached", "low": None}, ctx_both_power=_pw(13))
+    c = E.compare(a, b)
+    eq((c["comparable"], c["low"], E.observed([a, b])[0]["low"]), (True, [35, None], [35, None]))
+
+
+@test
+def a_guided_comparison_cut_to_its_window_does_not_bring_them_back():
+    """Readings at 60 FPS every 10 s from the warm-up on. The window's lows come from the readings themselves, whoever took them."""
+    def played(n, limit, low, source, late=None):
+        fps = [[60, low if late is None or i < 60 else late, 8, 240 + 10 * i, source, 0] for i in range(60 if late is None else 90)]
+        end = 240 + 10 * len(fps)
+        win = trial.window(fps, [[240 + 10 * i, limit - 1.0] for i in range(len(fps))], 240, end)
+        f = E._first(win, win["min"])
+        ctx = {**CTX, "target": 60, "fps_limit": {"value": 60, "source": "confirmed"}, "power": _pw(limit)}
+        r = rec(at=f"2026-12-20 1{n}:00", min=win["min"], target=60, **f, ctx0=ctx, ctx1=ctx, trial={"id": "t", "n": n, "ok": True}, win=win)
+        r["perf"] = performance.judge(fps, 60)
+        return r
+    first = played(1, 15, 54, "gamescope")
+    for source, low, judged, told in (("panel", 12, None, None), ("gamescope", 54, 54, 54), ("gamescope", 12, 12, 12)):
+        b = played(2, 13, low, source)
+        was = json.dumps([first, b])
+        ids = E.sids([first, b])
+        eq((b["perf"]["low"], E._first(b["win"], 10)["low"]), (judged, low), f"{source} {low}: the window keeps what was read")
+        c = E.compare(first, b, provisional=True)
+        eq((c["comparable"], c["trace"].get("window_min"), c["low"]), (True, 10, [54, told]), f"{source} {low}: what the guided comparison gives")
+        eq(E.compare(b, first)["low"], [told, 54], f"{source} {low}: the other way round")
+        eq([x["low"] for x in E.observed([first, b])], [[54, told]], f"{source} {low}: and Measure")
+        eq((json.dumps([first, b]), E.sids([first, b])), (was, ids), "records and identities as they were")
+    longer = played(1, 15, 54, "gamescope", late=30)  # 15 minutes: worse after the tenth
+    eq((longer["low"], longer["perf"]["low"]), (30, 30))
+    eq(E.compare(longer, played(2, 13, 54, "gamescope"))["low"], [54, 54], "the window's own, never the whole session's in its place")
 
 
 @test

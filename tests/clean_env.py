@@ -3797,6 +3797,31 @@ async def block01(p, FILES):
         out["agree"] = await play(edit=two(tg, tg), n=2)
         clean()
 
+        # What Measure is given of sessions whose smoothness failed or can't be told, as they were closed and learned from
+        async def seen_in_measure(**kw):
+            clean()
+            last = await play(n=2, **kw)
+            g, ob = await p.get_sessions(a, goal, tg), await p.energy_evidence(a, goal, tg)
+            return {"closed": [last["perf"]["state"], last["perf"]["low"]], "spent": [last["watts"], last["new"], last["settled"], last["verdict"]],
+                    "rows": [[x["perf"]["state"], x["reached"], x["low"]] for x in g["history"]],
+                    "group": [g["group"]["reached"], g["group"]["perf"]["state"], {k: n for k, n in g["group"]["states"].items() if n}],
+                    "pairs": len(ob["observed"])}
+
+        def no_low(ses):
+            ses["fps"][8][1] = 0  # one reading came without its lowest half-second
+        out["seen"] = {"steady": await seen_in_measure(), "unstable": await seen_in_measure(low=28 / 60),
+                       "panel": await seen_in_measure(source="panel", low=28 / 60), "no_low": await seen_in_measure(edit=no_low),
+                       "both": await seen_in_measure(edit=two(tg, tg))}
+        out["seen_pairs"] = {}
+        for name, source in (("same", "gamescope"), ("other", "panel")):
+            clean()
+            await play()
+            w["limit"] = 13
+            await play(source=source)
+            ob = (await p.energy_evidence(a, goal, tg))["observed"]
+            out["seen_pairs"][name] = [[c["limit"], [x is not None for x in c["low"]]] for c in ob]
+        clean()
+
         # ... and 2: graphics nobody could read confirm nothing, whatever the readings say
         real_gfx, f = m._gfx_now, FILES["JSON"]
         aside = f.with_name("aside")

@@ -1688,6 +1688,27 @@ def readers_that_contradict_each_other_prove_nothing():
 
 
 @test
+def measure_shows_the_verdict_the_session_closed_with():
+    """The same two sessions followed from their close to what Measure is given: the state is the one they closed with, nothing
+    is spent, settled nor verified, and lows the verdict couldn't use aren't shown as measured, nor next to another reader's."""
+    for (dev, var), res in R.items():
+        q, tag = res["block01"], f"{dev}/{var}"
+        tg = q["target"]
+        for name, state, low in (("unstable", "unstable", round(tg * 28 / 60, 1)), ("panel", "reached", None), ("no_low", "reached", None)):
+            x = q["seen"][name]
+            eq(x["closed"], [state, low], f"{tag} {name}: at the close")
+            eq(x["spent"], [None] * 4, f"{tag} {name}: nothing learned nor verified")
+            eq(x["rows"], [[state, None, low]] * 2, f"{tag} {name}: each session in Measure")
+            eq(x["group"], [0, {"reached": "reached"}.get(state, state), {state: 2}], f"{tag} {name}: and together")
+        x = q["seen"]["steady"]
+        eq((x["closed"], x["rows"]), (["met", round(tg * 0.95, 1)], [["met", True, round(tg * 0.95, 1)]] * 2), tag + ": comparable lows are shown")
+        x = q["seen"]["both"]
+        eq((x["closed"][0], x["rows"]), ("met", [["met", True, None]] * 2), tag + ": two readers' lows are never one figure")
+        eq(q["seen_pairs"]["same"], [[[15, 13], [True, True]]], tag + ": two limits, one reader")
+        eq(q["seen_pairs"]["other"], [[[15, 13], [True, False]]], tag + ": the comparison stands, without the lows of the other reader")
+
+
+@test
 def graphics_nobody_saw_confirm_no_other_session():
     """Owner's review of #82, 2."""
     for (dev, var), res in R.items():

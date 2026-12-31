@@ -239,7 +239,7 @@ def compare(a: dict, b: dict, provisional: bool = False) -> dict:
     if (place(a) or [None])[-1] is None:
         conf = "low"  # it isn't known that both were drawn at the same resolution
     la, lb = a["ctx0"]["power"]["limit"], b["ctx0"]["power"]["limit"]
-    out.update(confidence=conf, limit=[la, lb], w=[a["w"], b["w"]], fps=[a["fps"], b["fps"]], low=[a.get("low"), b.get("low")],
+    out.update(confidence=conf, limit=[la, lb], w=[a["w"], b["w"]], fps=[a["fps"], b["fps"]], low=[lows(a), lows(b)],
                delta_w=round(b["w"] - a["w"], 1), delta_fps=round(b["fps"] - a["fps"], 1),
                reached=[held(a), held(b)])
     return out
@@ -275,6 +275,17 @@ def held(rec: dict, target=None) -> bool | None:
     """The session held its target, smoothness included (True), missed it (False), or neither can be said (None): what
     Measure calls "reached"."""
     return {"met": True, "below": False}.get(performance.verdict(rec, target)["state"])
+
+
+def lows(rec: dict) -> float | None:
+    """A session's lows, to be shown or put next to another's: None if its verdict couldn't use them (another reader's, two readers',
+    or a reading without its own). One from before the verdict says what it always did. The record keeps its figure."""
+    p = rec.get("perf")
+    if isinstance(p, dict):
+        left = p.get("left_out")
+        if p.get("low") is None or isinstance(left, dict) and left.get("source"):
+            return None
+    return rec.get("low")
 
 
 def perf_block(rec: dict) -> str | None:
@@ -394,7 +405,7 @@ def observed(recs: list, limit: int = 3) -> list:
         if ia in used or ib in used:
             continue
         used |= {ia, ib}
-        out.append(dict(c, sids=[ia, ib], low=[a.get("low"), b.get("low")], min=[a.get("min"), b.get("min")],
+        out.append(dict(c, sids=[ia, ib], low=[lows(a), lows(b)], min=[a.get("min"), b.get("min")],
                         target=a.get("target"), pct_w=round(100 * c["delta_w"] / a["w"]) if a["w"] else None))
         if len(out) >= limit:
             break
