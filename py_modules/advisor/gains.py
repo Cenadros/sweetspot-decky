@@ -84,6 +84,16 @@ def _figure(rec: dict, m: str):
     return v if _num(v) else None
 
 
+def figures(side: list, m: str) -> list | None:
+    """A side's figures for a measure, or None: not measured in one of them says nothing, and it isn't zero. The lows go by the sessions that have them, two at
+    least: one whose lows can't be compared doesn't hide what the others say."""
+    xs = [_figure(r, m) for r in side]
+    if m == "low":
+        xs = [x for x in xs if x is not None]
+        return xs if len(xs) >= NEED else None
+    return None if None in xs else xs
+
+
 def _capped(recs: list) -> bool:
     """All of them ran at their FPS limit: more room wouldn't show in the FPS. (One that fell under it does say something.)"""
     caps = [((r.get("ctx0") or {}).get("fps_limit") or {}).get("value") for r in recs]
@@ -230,11 +240,9 @@ def compare(ref: list, cand: list, prints: tuple | None = None) -> dict:
     lost = max(level[1]) < min(level[0])
     split = {}
     for m in MEASURES:
-        a, b = [_figure(r, m) for r in ref], [_figure(r, m) for r in cand]
-        if m == "low":  # one session whose lows can't be compared says nothing of them, and doesn't hide what the others do
-            a, b = ([x for x in s if x is not None] for s in (a, b))
-        if None in a or None in b or min(len(a), len(b)) < NEED:
-            continue  # not measured in one of them, or the lows in fewer than two of a side: it says nothing, and it isn't zero
+        a, b = figures(ref, m), figures(cand, m)
+        if a is None or b is None:
+            continue
         mid, to, n = _median(a), _median(b), noise(m, a, b)
         d = to - mid
         out[m] = {"from": round(mid, 1), "to": round(to, 1), "delta": round(d, 1), "rel": round(d / mid, 4) if mid else 0, "noise": round(n, 1), "way": _way(d, n)}
