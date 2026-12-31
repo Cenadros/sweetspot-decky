@@ -414,7 +414,7 @@ def observed(recs: list, limit: int = 3) -> list:
             continue
         used |= {ia, ib}
         out.append(dict(c, sids=[ia, ib], min=[a.get("min"), b.get("min")],
-                        target=a.get("target"), pct_w=round(100 * c["delta_w"] / a["w"]) if a["w"] else None))
+                        target=a.get("target"), pct_w=round(100 * c["delta_w"] / c["w"][0]) if c["w"][0] else None))
         if len(out) >= limit:
             break
     return out

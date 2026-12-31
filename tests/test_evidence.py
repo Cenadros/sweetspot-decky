@@ -253,6 +253,24 @@ def a_window_with_readings_left_out_does_not_tell_its_lows():
 
 
 @test
+def the_share_of_watts_is_of_the_minutes_compared():
+    def guided(n, limit, watts):
+        win = {"min": len(watts), "b": [[40, 35, w, 2, 12] for w in watts]}
+        return rec(at=f"2026-12-20 1{n}:00", **E._first(win, len(watts)), ctx_both_power=_pw(limit), trial={"id": "t", "n": n, "ok": True}, win=win)
+    b = guided(2, 13, [12] * 10)
+    for tail in ([], [2] * 10, [8] * 10, [14] * 10, [20] * 10):  # what was played past the ten minutes of the other one isn't compared
+        a = guided(1, 15, [14] * 10 + tail)
+        was = json.dumps([a, b])
+        for x, y, w, pct in ((a, b, [14, 12], -14), (b, a, [12, 14], 17)):
+            c = E.observed([x, y])[0]
+            eq((c["w"], c["delta_w"], c["pct_w"]), (w, w[1] - w[0], pct), f"{tail[:1]}")
+        eq(json.dumps([a, b]), was)
+    plain = [rec(at="2026-12-20 17:00", w=14.0, ctx_both_power=_pw(15)), rec(at="2026-12-20 19:00", w=12.0, ctx_both_power=_pw(13))]
+    eq([E.observed(x)[0]["pct_w"] for x in (plain, plain[::-1])], [-14, 17], "not guided: its own watts")
+    eq([E.observed(x)[0]["pct_w"] for x in ([{**plain[0], "w": 0}, plain[1]], [guided(1, 15, [0] * 10 + [9] * 10), b])], [None, None], "none to share")
+
+
+@test
 def two_sessions_in_the_same_minute_stay_apart():
     a = rec(at="2026-12-21 13:39", w=15.0, ctx_both_power=_pw(15))
     b = rec(at="2026-12-21 13:39", w=12.0, ctx_both_power=_pw(12))
