@@ -1660,6 +1660,8 @@ def what_the_blind_review_of_block_01_found():
         eq((x["perf"]["state"], x["verdict"], x["evidence"], x["watts"]), ("met", None, "power_unknown", None), tag)
         eq(q["panel_seen"], {"perf": ["met", "met"], "verdict": "meets"}, tag + ": looked at while playing")
         eq(q["panel_closed_again"], [None, "power_unknown"], tag + ": not known now: not claimed")
+        eq(q["backend"], [True, True, None], tag + ": the made-up SteamOS Manager is gone with its scenario")
+        eq(q["backend_halfway"], [["steamos-manager", "steamos-manager"], True, True, None], tag + ": and if it ends halfway, once it was found")
         for name in ("own_in_steam", "helper_no_limit"):
             eq(q[name], {"perf": ["met"] * 4, "verdict": [None, "meets", None, "meets"], "now": "meets"},
                f"{tag} {name}: judged at the watts in force while it ran, whatever is on now")
