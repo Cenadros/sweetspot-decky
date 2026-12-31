@@ -60,7 +60,7 @@ function session(read: { ms: number; fps?: number } = { ms: 4000 }) {
   const run = new Function(...Object.keys(env), `${js}\nreturn sampleSession;`)(...Object.values(env));
   const done = run(GAME) as Promise<void>;
   return {
-    steam, sent, checked, timers, done, reads: () => reads,
+    steam, sent, checked, timers, done, reads: () => reads, again: () => void run(GAME),
     pass: async (ms: number) => {
       const end = now + ms;
       await settle();
@@ -109,6 +109,32 @@ await test("a reader that fails: nothing's left looking", async () => {
   const set = new Set<number>(), clock = { set: () => (set.add(1), 1), clear: (h: number) => set.delete(h) };
   await assert.rejects(whileOn(() => true, () => Promise.reject(new Error("made up")), clock));
   eq([set.size, await whileOn(() => true, async () => null, clock), await whileOn(() => false, async () => 1, clock), set.size], [0, null, null, 0]);
+});
+
+await test("Steam can't say what's on screen for a moment, or the reader fails: nothing's sent nor left running, and the next reading is", async () => {
+  for (const [out, back] of [[1000, 1600], [3700, 4100]]) {
+    const s = session(), say = Object.getOwnPropertyDescriptor(s.steam, "MainRunningApp")!;
+    await s.pass(60000 + out);
+    Object.defineProperty(s.steam, "MainRunningApp", { configurable: true, get: () => { throw new Error("made up"); } });
+    await s.pass(back - out), Object.defineProperty(s.steam, "MainRunningApp", say);
+    await s.pass(6000 - back);
+    eq([s.sent.length, s.checked, s.timers.size], [0, [null], 1], `from ${out} to ${back}: only the wait for the next one`);
+    await s.pass(33000), eq([s.sent.length, s.checked], [1, [null, 60]]);
+  }
+});
+
+await test("closed as it's read, for good or till it's opened again: no time's left, and each session has only its own", async () => {
+  const s = session();
+  await s.pass(61000), (s.steam.RunningApps = []), away(s, null), await s.pass(3000);
+  eq([s.sent.length, s.timers.size], [0, 1], "only the wait");
+  await s.pass(30000), await s.done, eq([s.sent.length, s.timers.size], [0, 0]);
+  const b = session();
+  await b.pass(62000), (b.steam.RunningApps = []), away(b, null), await b.pass(500);
+  (b.steam.RunningApps = [{ appid: GAME }]), away(b, GAME), b.again(), await b.pass(1500);
+  eq([b.sent.length, b.reads()], [0, 1], "the one that was halfway is nobody's, and opening it again starts no second one");
+  await b.pass(34000), eq([b.sent.length, b.reads()], [1, 2], "the new one's own");
+  (b.steam.RunningApps = []), away(b, null), await b.pass(40000), await b.done;
+  eq(b.timers.size, 0);
 });
 
 await test("away as it begins or as it ends: nothing's read, or it doesn't count; and nothing's left running once the game's closed", async () => {

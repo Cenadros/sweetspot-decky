@@ -44,14 +44,16 @@ export function toReading(windows: number[], source: Reading["source"]): Reading
   if (f.length < 4) return null;
   return { avg: f.reduce((a, b) => a + b, 0) / f.length, low: Math.min(...f), n: f.length, source };
 }
-/** What was read, if on() was so all along: null if it wasn't at some look (every LOOK_MS), though it is again by the end. */
+/** What was read, if on() was so all along: null if it wasn't at some look (every LOOK_MS), though it is again by the end, or if a look failed.
+ * It's looked at now and then: gone and back between two looks isn't seen. */
 export const LOOK_MS = 250; // half of one of the reader's windows
 export async function whileOn<T>(on: () => boolean, read: () => Promise<T | null>, clock = { set: (f: () => void, ms: number): any => setInterval(f, ms), clear: (h: any) => clearInterval(h) }): Promise<T | null> {
-  let all = on();
-  const h = clock.set(() => { all = all && on(); }, LOOK_MS);
+  const look = () => { try { return on(); } catch { return false; } }; // (it can't be told: not known to be the game's)
+  let all = look();
+  const h = clock.set(() => { all = all && look(); }, LOOK_MS);
   try {
     const r = await read();
-    return all && on() ? r : null;
+    return all && look() ? r : null;
   } finally {
     clock.clear(h);
   }
