@@ -212,8 +212,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   while a change can't be confirmed no other is made over it.
 - When a game's data can't be loaded, or don't come in 15 seconds, it says so and lets you try again, instead of waiting for ever. There and in Measure, "Try again" stays while it tries, and
   can be pressed again if that fails.
-- Measure shows your sessions and comparisons also when they take more than 30 seconds to load: it no longer asks for them again before they come. If they take too long, it keeps the last
-  ones, says so and lets you try again.
+- Measure shows your sessions, their comparisons and the comparison of two power limits also when they're slow to load: it no longer asks for them again before they come. If they take
+  too long, it says so and lets you try again; the last sessions and comparisons stay meanwhile.
 
 ### Novedades
 
@@ -424,8 +424,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   mientras un cambio no se pueda confirmar, no hace otro encima.
 - Cuando no se pueden cargar los datos de un juego, o no llegan en 15 segundos, lo dice y te deja reintentarlo, en vez de quedarse esperando para siempre. Ahí y en Medir, «Reintentar» sigue
   mientras lo intenta, y se puede volver a pulsar si falla.
-- Medir muestra tus partidas y comparaciones también cuando tardan más de 30 segundos en cargar: ya no las vuelve a pedir antes de que lleguen. Si tardan demasiado, conserva las últimas,
-  lo dice y te deja reintentarlo.
+- Medir muestra tus partidas, sus comparaciones y la comparación de dos límites de potencia también cuando tardan en cargar: ya no las vuelve a pedir antes de que lleguen. Si tardan
+  demasiado, lo dice y te deja reintentarlo; las últimas partidas y comparaciones siguen ahí mientras tanto.
 
 ## [0.1.6] - 2026-12-20
 

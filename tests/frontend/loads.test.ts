@@ -1244,5 +1244,110 @@ await test("Measure's evidence doesn't come: there's one button to try it again,
   eq([shown({ d: {}, stale: true }, { n: 2, n_w: 2 }, limits), shown({ err: true }, { n: 2, n_w: 2 }, null)], [1, 0], "the comparisons' card has it (its own error is drawn further down)");
 });
 
+const TRIAL_SRC = readFileSync(new URL("../../src/trialui.tsx", import.meta.url), "utf8");
+const TRIAL = ts.transpileModule([["const listeners = new Set", "// ----- \"Entendido\""], [TRIAL_SRC.includes("const SLOW_MS") ? "const SLOW_MS" : "export function useTrial(", "export type Trial = "], ["export function TrialCard({", "  if (!m) return null;\n  const bottom"]]
+  .map(([from, to]) => { const i = TRIAL_SRC.indexOf(from), j = TRIAL_SRC.indexOf(to, i); if (i < 0 || j < 0) throw new Error(`the trial's code moved: ${from}`); return TRIAL_SRC.slice(i, j).replaceAll("export function", "function"); })
+  .join("\n") + `  return "card " + tr.data?.trial;\n}`, JSX).outputText;
+/** The guided trial's reading as it's written in src/trialui.tsx, with its card when it can't be read and its notices. takes: seconds each one takes; with none, the test answers */
+function guided(takes?: number, more: any = {}) {
+  const cells: any[] = [], on = pad(), asked: { appid: number; ok: (word: unknown) => void; no: (e?: unknown) => void }[] = [], strayed: unknown[] = [];
+  const timers = new Map<number, [number, () => void, number]>();
+  let at = 0, due = true, now = 0, last = 0, run: (() => void)[] = [], tr: any = null;
+  let props: any = { appid: 1, active: true, running: true, whose: "A", onStray: (...x: unknown[]) => strayed.push(x), cameBack: 0, ...more };
+  const timer = (f: () => void, ms: number, each = 0) => (timers.set(++last, [now + ms, f, each]), last), off = (i: any) => void timers.delete(i);
+  const useState = (x: any) => { const i = at++; if (!(i in cells)) cells[i] = x; return [cells[i], (v: any) => { if (!Object.is(v, cells[i])) cells[i] = v, due = true; }]; };
+  const useRef = (x: any) => { const i = at++; return (cells[i] ??= { current: x }); };
+  const useEffect = (f: any, deps: unknown[]) => { const i = at++, was = cells[i]; if (was && was.deps.every((x: any, k: number) => Object.is(x, deps[k]))) return; run.push(() => { was?.end?.(); cells[i] = { deps, end: f() }; }); };
+  const read = () => (appid: number) => new Promise((ok, no) => {
+    asked.push({ appid, ok: (word) => ok({ trial: word, offer: null, store_ok: true }), no: (e: unknown = new Error("made up")) => no(e) });
+    if (takes) { const x = asked.at(-1)!; timer(() => x.ok(`at ${now / 1000}`), takes * 1000); }
+  });
+  const env: Record<string, unknown> = { useState, useRef, useEffect, h, WAIT_MS, perGame: () => perGame<string>({ set: timer, clear: off }), readsOf: () => read, look: null, Another, t: String, num: String, toaster: { toast: () => {} },
+    TR: { model: (x: any) => x }, FOLDABLE: new Set(), acks: () => ({}), ackKey: String, setAck: () => {}, DialogButton: "DialogButton", FaExclamationTriangle: "icon", setInterval: (f: () => void, ms: number) => timer(f, ms, ms), clearInterval: off };
+  const made = new Function(...Object.keys(env), `${TRIAL}\nreturn { useTrial, TrialCard, trialEvent };`)(...Object.values(env));
+  const draw = () => { tr = made.useTrial(props.appid, props.active, props.running, props.whose, props.onStray, props.cameBack); on.drawn(made.TrialCard({ appid: props.appid, game: "", tr, running: props.running, place: "top" })); };
+  const settled = async () => { for (let i = 0; i < 12; i++) { while (due) due = false, at = 0, run = [], draw(), run.forEach((f) => f()); await tick(); } };
+  return { on, asked, timers, strayed, settled, api: () => tr, close: () => cells.forEach((x) => x?.end?.()), notice: async (id = 1) => { made.trialEvent(id, { kind: "made up" }); await settled(); },
+    goes: async (x: any) => { props = { ...props, ...x }, due = true; await settled(); },
+    pass: async (s: number, each = () => {}) => {
+      for (const end = now + s * 1000; now < end; each()) {
+        now += 1000;
+        if (![...timers.values()].some((x) => x[0] <= now)) continue;
+        for (const [i, x] of [...timers]) if (x[0] <= now && timers.has(i)) x[2] ? (x[0] += x[2]) : timers.delete(i), x[1]();
+        await settled();
+      }
+    } };
+}
+const TRIAL_ERR = "|tr.loadErr|" + RETRY;
+
+await test("the guided trial for 300 s with reads that always take 9, 11, 29 or 31 s, played (10 s poll) or not (30 s): one at a time, and what comes is shown", async () => {
+  for (const [running, s, asks] of [[true, 9, 31], [true, 11, 16], [true, 29, 11], [true, 31, 8], [false, 9, 11], [false, 11, 11], [false, 29, 11], [false, 31, 6]] as const) {
+    const m = guided(s, { running }), seen = new Set<string>(), what = `${running ? 10 : 30} s poll, ${s} s`;
+    let errs = 0, most = 0;
+    await m.settled();
+    await m.pass(300, () => { const x = m.on.screen(); if (x.startsWith("card at")) seen.add(x); if (seen.size && x === TRIAL_ERR) errs++; most = Math.max(most, m.asked.length - seen.size); });
+    const every = Math.ceil(s / (running ? 10 : 30)) * (running ? 10 : 30), came = Array.from({ length: asks }, (_, i) => i * every + s).filter((x) => x <= 300).length;
+    eq([m.asked.length, seen.size, errs, most], [asks, came, 0, 1], what);
+  }
+});
+
+await test("the guided trial with no answer: asked for once, said after 15 s, or 60 with a card on screen; tried again once at a time with the pad on it, and a slow answer is shown", async () => {
+  const m = guided();
+  await m.settled(), await m.pass(14), eq([m.on.screen(), m.asked.length], ["card undefined", 1]);
+  await m.pass(1), m.on.down(), eq([m.on.screen(), m.on.button()], [TRIAL_ERR, RETRY]);
+  await m.pass(285), await m.goes({ active: false }), await m.goes({ active: true }), eq([m.on.button(), m.asked.length], [RETRY, 1], "nor as the menu's opened again");
+  m.on.press(), m.on.press(), await m.settled(), eq([m.on.button(), m.asked.length], [AGAIN, 2]);
+  m.asked[0].ok("old"), await m.settled(), eq(m.on.button(), AGAIN, "the old one's dropped");
+  await m.pass(15), eq([m.on.button(), m.asked.length], [RETRY, 2], "nor this one");
+  m.on.press(), await m.settled(), m.asked[2].no(), await m.settled(), eq([m.on.button(), m.asked.length], [RETRY, 3], "it fails");
+  await m.pass(10), eq(m.asked.length, 4, "the poll goes on after a failure");
+  m.asked[3].ok("now"), await m.settled(), eq(m.on.screen(), "card now");
+  await m.pass(5), eq(m.asked.length, 5), await m.pass(59), eq([m.on.screen(), m.asked.length], ["card now", 5], "the last one stays");
+  await m.pass(1), eq([m.on.screen(), m.api().data.trial], [TRIAL_ERR, "now"]);
+  m.asked[4].ok("slow"), await m.settled(), eq([m.on.screen(), m.asked.length], ["card slow", 5], "slow, and nobody asked for another");
+  eq(unheard, []);
+});
+
+await test("a notice, or something done with the trial, goes before what was being read: it's asked for at once, and what's from before is dropped, also with the menu closed", async () => {
+  for (const how of ["notice", "reload"] as const) {
+    const m = guided(), does = async () => { how === "notice" ? await m.notice() : m.api().reload(); await m.settled(); };
+    await m.settled(), m.asked[0].ok("first"), await m.settled(), await m.pass(10);
+    await does(), eq(m.asked.length, 3, `${how}: at once, though one's on its way`);
+    await m.pass(30), eq(m.asked.length, 3, `${how}: and the poll waits for it`);
+    m.asked[1].ok("before"), await m.settled(), eq(m.on.screen(), "card first", `${how}: from before it`);
+    await does(), m.asked[2].no(), await m.settled(), eq(m.on.screen(), "card first", `${how}: nor a failure of before`);
+    m.asked[3].ok("after"), await m.settled(), eq([m.on.screen(), m.asked.length], ["card after", 4], how);
+  }
+  const m = guided();
+  await m.settled(), m.asked[0].ok("first"), await m.settled(), await m.pass(10), await m.goes({ active: false });
+  await m.notice(2), await m.goes({ active: true }), eq(m.asked.length, 2, "another game's notice: nothing for this one");
+  await m.goes({ active: false }), await m.notice(), eq(m.asked.length, 2, "closed: nothing's asked for");
+  await m.goes({ active: true }), eq(m.asked.length, 3, "and as it's opened, it is");
+  m.asked[1].ok("before"), await m.settled(), eq(m.on.screen(), "card first");
+  m.asked[2].ok("after"), await m.settled(), eq(m.on.screen(), "card after");
+});
+
+await test("the guided trial of another game, another owner, a game that's started, read again as it was another's, or the panel closed: only the newest one of what's on screen counts", async () => {
+  const m = guided(), old = m.api;
+  await m.settled();
+  const { reload } = old(); // a dialog of the first game's
+  await m.pass(10), await m.goes({ appid: 2, whose: "B" }), eq(m.asked.map((x) => x.appid), [1, 2]);
+  await m.pass(10), eq(m.on.screen(), "card undefined", "each one's own time");
+  reload(), await m.settled(), eq(m.asked.at(-1)!.appid, 1);
+  m.asked[0].ok("A"), m.asked[2].no(), await m.settled(), eq(m.on.screen(), "card undefined", "nothing of the first one's");
+  m.asked[1].ok("B"), await m.settled(), eq(m.on.screen(), "card B", "and that dialog doesn't take this one's away");
+  await m.goes({ appid: 1, whose: "A" }), eq([m.on.screen(), m.asked.length], ["card undefined", 4], "back: asked for anew");
+  await m.goes({ whose: "C" }), eq(m.asked.length, 5, "the same id, another game");
+  m.asked[3].ok("A again"), await m.settled(), eq(m.on.screen(), "card undefined");
+  await m.goes({ cameBack: 1 }), await m.goes({ running: false }), eq(m.asked.length, 7, "read again, and as it's closed or started");
+  m.asked[4].ok("before"), m.asked[5].no(new Another()), await m.settled(), eq([m.on.screen(), m.strayed], ["card undefined", []]);
+  m.asked[6].no(new Another()), await m.settled(), eq(m.strayed, [[1, "C"]], "the newest one says it's another's");
+  await m.pass(30), eq(m.asked.length, 8);
+  m.close(), eq(m.timers.size, 0, "closed: no time's left");
+  await m.notice(), m.asked[7].no(new Another()), await m.settled();
+  eq([m.asked.length, m.strayed.length, m.on.screen(), m.timers.size], [8, 1, "card undefined", 0]);
+  eq(unheard, []);
+});
+
 console.log(`\n${passed}/${passed + failed} passed`);
 if (failed) process.exit(1);

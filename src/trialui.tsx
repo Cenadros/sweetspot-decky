@@ -10,6 +10,7 @@ import { look } from "./look";
 import { Another, readsOf } from "./looks";
 import * as TR from "./trial";
 import { order } from "./order";
+import { perGame, WAIT_MS } from "./loads";
 import { refusedText } from "./refused";
 import { ordersOn } from "./orders";
 
@@ -69,44 +70,53 @@ function setAck(appid: number, key: string) {
 // controller (its manual way out), and the result screen once seen are the only ones "Entendido" can hide
 const FOLDABLE = new Set(["restore_pending", "restore_on_launch", "ready_2", "done", "cancelled", "expired"]);
 
+const SLOW_MS = 60000; // with something on screen, how long the next answer may take before it's said
 /** The game's trial, reloaded while the panel is open (faster while it is being played) and on every notice.
+ * The poll asks for nothing while one's still to answer; a notice, what was done with the trial, "Try again" or another view do, and what was asked for before is dropped.
  * whose: the game its id stands for (get_game): another one's trial goes with it. onStray: it's another one's by now; cameBack: how many times it was loaded again for that. */
 export function useTrial(appid: number, active: boolean, running: boolean, whose: string | undefined,
   onStray: (appid: number, whose: string | undefined) => void, cameBack: number) {
   const [d, setD] = useState<{ appid: number; whose?: string; d: TrialData } | null>(null);
   const [err, setErr] = useState(false);
-  const seq = useRef(0);
-  const cur = useRef({ appid, whose });
-  cur.current = { appid, whose };
-  const load = () => {
-    const n = ++seq.current;
-    const a = appid;
-    const still = () => n === seq.current && a === cur.current.appid && whose === cur.current.whose;
-    readsOf(look, whose)<TrialData>("trial_get")(a)
-      .then((x) => {
-        // a late answer (or a modal's reload) for another game never replaces this one's
-        if (still()) (setD({ appid: a, whose, d: x }), setErr(false));
-      })
-      .catch((e) => {
-        if (!still()) return;
-        if (e instanceof Another) onStray(a, whose);
-        else setErr(true);
-      });
+  const [again, setAgain] = useState(false); // tried again by the player: once at a time
+  const loads = useRef(perGame<string>()).current;
+  const key = `${appid}|${whose ?? ""}`;
+  const cur = useRef<{ key: string | null; has: boolean; again: boolean }>({ key, has: false, again });
+  cur.current = { key, has: d?.appid === appid && d.whose === whose, again };
+  useEffect(() => () => { loads.stop(); cur.current = { key: null, has: false, again: false }; }, []);
+  const load = (pressed = false) => {
+    // a late answer (or a modal's reload) for another game never replaces this one's
+    void loads(key, () => readsOf(look, whose)<TrialData>("trial_get")(appid), () => cur.current.key,
+      (e) => (e instanceof Another ? onStray(appid, whose) : setErr(true)),
+      () => { setErr(true); setAgain(false); }, cur.current.has && !pressed ? SLOW_MS : WAIT_MS)
+      .then((x) => { if (x) setD({ appid, whose, d: x }), setErr(false); })
+      .catch(() => {})
+      .then(() => { if (cur.current.key === key && !loads.pending(key)) setAgain(false); });
   };
+  const poll = () => { if (!loads.pending(key)) load(); };
   useEffect(() => {
     setD(null);
     setErr(false);
+    setAgain(false);
   }, [appid, whose]);
+  const loaded = useRef(""); // what the last one was asked for: the menu opened again on the same asks for no other beside it
+  useEffect(() => {
+    const f = (a: number) => {
+      if (a !== appid) return;
+      if (active) load();
+      else loaded.current = ""; // (with the menu closed: what's on its way is from before the notice)
+    };
+    listeners.add(f);
+    return () => void listeners.delete(f);
+  }, [appid, active, whose]);
   useEffect(() => {
     if (!active) return;
-    load();
-    const iv = setInterval(load, running ? 10000 : 30000);
-    const f = (a: number) => a === appid && load();
-    listeners.add(f);
-    return () => {
-      clearInterval(iv);
-      listeners.delete(f);
-    };
+    const mine = `${key}|${running}|${cameBack}`;
+    if (loaded.current === mine) poll();
+    else load();
+    loaded.current = mine;
+    const iv = setInterval(poll, running ? 10000 : 30000);
+    return () => clearInterval(iv);
   }, [appid, active, running, whose, cameBack]);
   const [ackV, setAckV] = useState(0);
   const data = d?.appid === appid && d.whose === whose ? d.d : null;
@@ -114,7 +124,8 @@ export function useTrial(appid: number, active: boolean, running: boolean, whose
   const acked = !!tv && FOLDABLE.has(tv.state) && acks()[String(appid)] === ackKey(tv);
   const m = data ? TR.model(tv, data.store_ok === false ? { ok: false, why: "store" } : data.offer, acked, num) : null;
   return {
-    data, err, m, whose, reload: load,
+    data, err, m, whose, reload: () => load(), again,
+    retry: () => { if (!cur.current.again) setAgain((cur.current.again = true)), load(true); },
     ack: () => (setAck(appid, ackKey(tv)), setAckV(ackV + 1)),
   };
 }
@@ -269,7 +280,7 @@ export function TrialCard({ appid, game, tr, running, place }: {
           <FaExclamationTriangle size={13} />
           <span>{t("tr.loadErr" as any)}</span>
         </div>
-        <DialogButton className="aa-secondary" onClick={tr.reload}>{t("m3.retry")}</DialogButton>
+        <DialogButton className="aa-secondary" onClick={tr.retry}>{t(tr.again ? "common.retrying" : "m3.retry")}</DialogButton>
       </div>
     );
   }
