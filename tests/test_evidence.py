@@ -226,7 +226,8 @@ def a_window_with_readings_left_out_does_not_tell_its_lows():
     """It slept half way: the minute after waking isn't judged, but the window has it, and doesn't say which readings those were."""
     def played(n, limit, awake=54, asleep=0, source="gamescope", fps_awake=60):
         fps = [[fps_awake if 420 <= t < 480 else 60, awake if 420 <= t < 480 else 54, 8, t, source, asleep if t >= 420 else 0] for t in range(240, 840, 10)]
-        win = trial.window(fps, [[t, limit - 1.0] for t in range(240, 840, 10)], 240, 840)
+        # (as windows were saved before: with every reading, and no word of the sleep)
+        win = trial.window([[x[0] or 1, *x[1:4]] for x in fps], [[t, limit - 1.0] for t in range(240, 840, 10)], 240, 840)
         ctx = {**CTX, "target": 60, "fps_limit": {"value": 60, "source": "confirmed"}, "power": _pw(limit)}
         r = rec(at=f"2026-12-20 1{n}:00", min=10, target=60, **E._first(win, 10), ctx0=ctx, ctx1=ctx, trial={"id": "t", "n": n, "ok": True}, win=win)
         return {**r, "perf": performance.judge(fps, 60)}

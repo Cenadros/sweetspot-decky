@@ -36,6 +36,8 @@ import threading
 import time
 from pathlib import Path
 
+from . import performance
+
 VALID_S = 7 * 86400   # session 1 serves for up to 7 days (and less on any incompatible change)
 WINDOW_MIN = 10       # minutes of valid window for a session to count
 LOAD_S = 30           # after a launch, Steam loads the game's profile: nothing is read before
@@ -96,16 +98,17 @@ class Store:
 
 
 def window(fps: list, apu: list, w0: float, end: float) -> dict:
-    """A session's valid window from w0 (seconds played) to its end, minute by minute: fps samples are
-    [avg, low, n, played], apu samples [played, watts]. Only whole minutes count. Each minute: [fps (median of its
+    """A session's valid window from w0 (seconds played) to its end, minute by minute: fps samples are the session's
+    (performance.readings: the ones its verdict leaves out, as those just after waking up, aren't in it either), apu
+    samples [played, watts]. Only whole minutes count, also one left with no FPS. Each minute: [fps (median of its
     readings), low (lowest), watts (mean) or None, FPS readings, APU readings]."""
     mins = max(0, int((end - w0) // 60))
     b = [[[], [], []] for _ in range(mins)]
-    for x in fps:
-        k = int((x[3] - w0) // 60) if x[3] >= w0 else -1
+    for x in performance.readings(fps, w0)[0]:
+        k = int((x["at"] - w0) // 60)
         if 0 <= k < mins:
-            b[k][0].append(x[0])
-            b[k][1].append(x[1])
+            b[k][0].append(x["fps"])
+            b[k][1].append(x["low"] or 0)  # (without its low: as it was noted)
     for t, w in apu:
         k = int((t - w0) // 60) if t >= w0 else -1
         if 0 <= k < mins:

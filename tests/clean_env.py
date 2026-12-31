@@ -4059,7 +4059,8 @@ async def trial_flow(p):
         return await pl.steam_trial_written(ap, json.dumps({"tid": d["tid"], "req": d["req"], "watts": d["watts"],
                                                             "before": {"on": 1, "tdp": prof}, **extra}))
 
-    async def play(pl, minutes, on_tick=None):
+    async def play(pl, minutes, on_tick=None, fps=None, slept_at=None):
+        """fps: {minute of the window: FPS} read twice a minute, about as often as the panel does. slept_at: the second played at which it sleeps two minutes."""
         con["played"] = 0
         await pl._on_start(a)
         con["on"] = True
@@ -4071,15 +4072,20 @@ async def trial_flow(p):
                 _LATE[1] += 6
             con["played"] += 10
             ses["m0"] -= 10
-            ses["boot0"] = time.clock_gettime(time.CLOCK_BOOTTIME) - con["played"]  # (awake all along: what the run takes isn't a sleep)
+            asleep = 120 if slept_at is not None and con["played"] >= slept_at else 0
+            ses["boot0"] = time.clock_gettime(time.CLOCK_BOOTTIME) - con["played"] - asleep  # (awake but for that: what the run takes isn't a sleep)
             ses["t0"] -= 10
             pl._sample_power({a})
-            if i % 6 == 5:
+            if fps is not None:
+                if i % 3 == 2:
+                    x = fps.get((con["played"] - int(m.WARMUP_S)) // 60, float(m._game_fps(a, goal)))
+                    await pl.add_fps(a, x, x - 2, 8, "gamescope")
+            elif i % 6 == 5:
                 await pl.add_fps(a, 40.0, 35.0, 8, "gamescope")
             await asyncio.to_thread(pl._trial_tick, {a})
             if on_tick:
                 await on_tick(pl, i)
-        out["slept"] = out.get("slept", False) or any(x[5] >= m.performance.SLEEP_JUMP_S for x in ses["fps"])
+        out["slept"] = out.get("slept", False) or slept_at is None and any(x[5] >= m.performance.SLEEP_JUMP_S for x in ses["fps"])
 
     async def close(pl):
         con["on"] = False
@@ -4195,6 +4201,25 @@ async def trial_flow(p):
         await close(q)
         await snap(q, "session_1_short")
         await q.trial_cancel(a)
+
+        # The console slept while session 2 was being measured: half of its ten minutes at 50, half at 60 (of the target's 60)
+        half = {k: round(tg * (50 if k < 5 else 60) / 60, 1) for k in range(11)}
+        out["awake"] = {}
+        for name, at in (("awake", None), ("slept", 540)):
+            await q.trial_prepare(a)
+            await play(q, 14, fps={})
+            await close(q)
+            await q.trial_prepare(a)
+            await play(q, 14, answer_soon, fps=half, slept_at=at)
+            await close(q)
+            t5 = (await q.trial_get(a))["trial"]
+            its = [r for r in m._sessions_all()[str(a)] if (r.get("trial") or {}).get("id") == t5["id"]]
+            r5, seen = its[-1], m.evidence.observed(its)  # (what Measure gives, of these two)
+            out["awake"][name] = {"b": {k: (t5["session_b"] or {}).get(k) for k in ("ok", "why", "win_min", "fps")}, "judged": [r5["perf"]["fps"], r5["perf"]["left_out"].get("resume")],
+                                  "record": [r5["fps"], r5["fps_n"], r5["win"]["min"], [x[3] for x in r5["win"]["b"]]], "result": [(t5["result"] or {}).get(k) for k in ("comparable", "fps", "w", "limit")],
+                                  "measure": seen[0]["fps"] if seen else None, "of": tg}
+            await play(q, 2, answer_soon)
+            await close(q)
 
         # Codex review of ba6b72e, 4: Measure and energy_evidence pair only a trial's valid session 1 and session 2
         x = 1999986

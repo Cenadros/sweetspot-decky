@@ -71,7 +71,7 @@ def lows_the_verdict_could_not_use_are_not_counted():
     """The same readings as noted by the plugin, judged by performance.py: 60 FPS every 10 s, with six bad lows the minute after waking up."""
     def noted(source="gamescope", low=54, bad=54, slept=0, guided=True):
         fps = [[60, bad if 420 <= t < 480 else low, 8, t, source, slept if t >= 420 else 0] for t in range(240, 840, 10)]
-        win = trial.window(fps, [], 240, 840)
+        win = trial.window([x[:4] for x in fps], [], 240, 840)  # (as windows were saved before: with every reading)
         own = {"low": evidence._first(win, 10)["low"], "win": win, "trial": {"id": "t", "n": 1}} if guided else {"low": performance.tenth([x["low"] for x in performance.readings(fps)[0]])}
         return [{**r, "target": 60, "fps": 60, **own, "perf": performance.judge(fps, 60)} for r in sessions()]
     for what, rows, low, n, p50 in (("awake", noted(), 54, 6, 90), ("slept", noted(bad=12, slept=120), 12, 0, None), ("bad, and awake", noted(bad=12), 12, 6, 20),

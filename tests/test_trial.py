@@ -17,6 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "py_modules"))
 from advisor import evidence as E  # noqa: E402
+from advisor import performance as P  # noqa: E402
 from advisor import trial as T  # noqa: E402
 
 TESTS = []
@@ -1468,6 +1469,28 @@ def the_reading_at_the_edge_of_the_window():
         at = [240 + 10 * i + 0.02 + (late if i > 40 else 0) for i in range(85)]
         win = T.window([], [[round(t), 11.0] for t in at], at[0], at[-1])
         eq([win["min"], [m[4] for m in win["b"]]], [14, [6] * 6 + [then] + [6] * 7], late)
+
+
+@test
+def the_minute_after_waking_up_is_not_in_the_window():
+    """Ten minutes from 240 s, six readings a minute: five minutes at 50 and five at 60, and it slept two minutes just before one of them. The verdict leaves
+    that minute out (performance.readings), and so does the window: the two say the same of the session."""
+    def both(at=None, source="gamescope", start=240):
+        fps = [[f, f - 2, 8, t, source, 120 if at is not None and t >= at else 0] for t in range(200, 840, 10) for f in [50 if t < 540 else 60]]
+        win = T.window(fps, [[t, 11.0] for t in range(240, 840, 10)], start, 840)
+        return win, E._first(win, win["min"]), P.judge(fps, 60, start)
+    win, f, v = both()
+    eq((f["fps"], v["fps"], f["fps_n"], [m[3] for m in win["b"]]), (60, 60, 60, [6] * 10), "awake all along: as always")
+    for source in ("gamescope", "panel"):
+        win, f, v = both(540, source)
+        eq((f["fps"], v["fps"], v["left_out"]["resume"], f["fps_n"], v["n"]), (50, 50, 6, 54, 54), source)
+        eq((win["min"], win["b"][5], win["b"][6]), (10, [None, None, 11.0, 0, 6], [60, 58, 11.0, 6, 6]), source + ": the minute is there, with its watts and no FPS")
+    win, f, v = both(570)  # half way through a minute: what was read before is still of the game
+    eq((win["b"][5][3], win["b"][6][3], f["fps_n"], v["n"]), (3, 3, 54, 54), "half of one and half of the next")
+    win, f, v = both(230)  # it woke up before the window started
+    eq((win["b"][0][3], f["fps_n"], v["n"]), (1, 55, 55), "what's left of that minute")
+    zero = T.window([[60, 0, 8, 250, "gamescope", 0], [60, 55, 8, 260, "gamescope", 0]], [], 240, 300)
+    eq(zero["b"], [[60, 0, None, 2, 0]], "one without its low is noted as it was")
 
 
 @test

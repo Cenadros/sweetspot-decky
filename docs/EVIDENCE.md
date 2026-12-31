@@ -103,8 +103,9 @@ the session or of the reading, and is never called one. Power Control's comes at
   or the other reader's five or more by themselves, disagree about the median or the share of poor readings, the session
   says nothing (`sources_disagree`), neither held nor missed. The session's own FPS stays the median of all of them.
 - Lows the verdict couldn't use (another reader's, two readers', or a reading without its own) aren't shown in Measure nor put
-  next to another session's (`evidence.lows`). Nor are a guided comparison's if some reading was left out after waking up: its
-  window has them all and doesn't say which. The session's record keeps its figure.
+  next to another session's (`evidence.lows`). Nor are a guided comparison's if some reading was left out after waking up: a
+  window saved before had them all and doesn't say which. Since then a trial's window leaves out the FPS readings its verdict does;
+  its watts are all there. The session's record keeps its figure.
 - `fps`, `stable`, `poor`, `low`, `source`, `n`, `span` and what was left out and why go with the verdict, in the
   session's record (`perf`). Unknown is never read as fine.
 - A session that ends before five readings past the warm-up keeps what was read, marked `warm`: listed as history
