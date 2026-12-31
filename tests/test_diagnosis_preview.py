@@ -479,8 +479,8 @@ def played(n: int):
 
 
 @test
-def its_cost_doesnt_grow_with_the_square_of_the_games():
-    """The screen and the charger are looked at once for all of them, and installs.json, that has them all, is worked out once: it's read as many times as ever, so that a change is seen"""
+def installs_is_worked_out_once_and_the_sensors_looked_at_once():
+    """The screen and the charger are looked at once for all of them, and installs.json, that has them all, is worked out once: it's read as many times as ever, so that a change is seen. Only that's counted: not what reading and comparing it takes"""
     reads = []
     for n in (1, 3, 9):
         with played(n), Asked()() as took:
