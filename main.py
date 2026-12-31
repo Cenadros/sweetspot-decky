@@ -1726,7 +1726,9 @@ def _load_captures(appid: int) -> dict:
     """{priority: what the player captured}, as it's kept: one that can't be written now is there too (_load_profile). A file that's read whole and isn't a list of priorities names none."""
     f = CAPTURES_DIR / f"{appid}.json"
     try:
-        d = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+        d = json.loads(f.read_text(encoding="utf-8"))
+    except FileNotFoundError:  # (only this is there being none: exists() says no too when it can't be told)
+        return {}
     except (OSError, ValueError):  # (not JSON, or not even text)
         _own_failed("captures")
         return {}

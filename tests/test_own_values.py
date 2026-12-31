@@ -2,6 +2,7 @@
 waits, and setting another one loses none. Made-up games in a folder of the run's own.  Usage: python3 tests/test_own_values.py"""
 import contextlib
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -60,6 +61,23 @@ def unread(a, e=None, path=None):
         yield
     finally:
         Path.read_text, Path.read_bytes = real, raw
+
+
+@contextlib.contextmanager
+def out_of_reach(path):
+    """Not even whether it's there can be told: it isn't let through to it. (Path.exists() says no from Python 3.14 on, and raises before.)"""
+    real = os.stat
+
+    def stat(p, *x, **k):
+        if str(p) == str(path):
+            raise PermissionError(13, "made up")
+        return real(p, *x, **k)
+    os.stat = stat
+    try:
+        with unread(None, PermissionError(13, "made up"), path):
+            yield
+    finally:
+        os.stat = real
 
 
 @contextlib.contextmanager
@@ -316,6 +334,24 @@ def one_queued_before_isnt_lost():
         m._set_last(a, gfx_want=saw)
         run(p._apply_queued(a, GOAL))
         eq(["ShadowQuality=0" in file_of(a).read_text(), m._get_last(a).get("gfx_pending"), len(m._stamps(a))], [True, None, 1], which)
+
+
+@test
+def out_of_reach_isnt_none():
+    """Whether there's a file can't be told either: it isn't taken as there being none, what's asked for from what's seen then and from what was seen before."""
+    for which in ("set", "capture"):
+        for blind in (True, False):
+            for name in ("apply_graphics", "queue_graphics"):
+                a, path, _ = its_own(which)
+                p, was, raw = m.Plugin(), there_is(a), path.read_bytes()
+                saw = m._proposal(m._load_profile(a), GOAL)
+                with out_of_reach(path):
+                    prof = m._load_profile(a)
+                    r = run(getattr(p, name)(a, GOAL, m._proposal(prof, GOAL) if blind else saw, m._accepted_for(a)))
+                eq([m._own_unread(prof), r if name == "queue_graphics" else [r["ok"], r["code"]]], [True, False if name == "queue_graphics" else [False, "context_unknown"]], (which, blind, name))
+                eq([there_is(a), path.read_bytes()], [was, raw], (which, blind, name))
+        eq(run(p.apply_graphics(a, GOAL))["ok"], True)
+        assert "ShadowQuality=0" in file_of(a).read_text(), (which, "theirs, once it's read")
 
 
 if __name__ == "__main__":
