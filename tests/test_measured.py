@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_gains import G, GOALS, S, TOP, eq, performance, play  # noqa: E402
+from test_gains import G, GOALS, NOT_NUMBERS, S, TOP, eq, performance, play  # noqa: E402
 from advisor import identity  # noqa: E402
 
 TESTS = []
@@ -15,6 +15,7 @@ STEPS = ("1", "2", "3")  # of one setting, with everything else the same: the on
 SETS = {v: {**TOP, S: v} for v in STEPS}
 PRINT = {v: G.fingerprint(x) for v, x in SETS.items()}
 IMAGES = {PRINT[v]: int(v) for v in STEPS}
+TIME = itertools.count()
 
 
 def test(f):
@@ -26,7 +27,11 @@ def side(v, w, n=2, fps=66, **k):
     """n sessions with the shadows at v, at the FPS limit, and the watts that were measured. w: one for each, or all alike"""
     ws = w if isinstance(w, (list, tuple)) else [w] * n
     rows = play(SETS[v], len(ws), {}, base=fps, cap=60, **{"scene": "lake", **k})
-    return [{**r, "w": x} for r, x in zip(rows, ws)]
+    out = []
+    for r, x in zip(rows, ws):  # (each at a minute of its own: play()'s come round again, and two at the same one would be the same session)
+        t = next(TIME)
+        out.append({**r, "w": x, "at": f"2026-{1 + t // 40320:02d}-{1 + t // 1440 % 28:02d} {t // 60 % 24:02d}:{t % 60:02d}"})
+    return out
 
 
 def now(**k):
@@ -118,6 +123,30 @@ def only_the_processors_watts():
     # a limit that moved, or isn't the same one
     eq(out_of([*good, *side("2", 10.4, auto=True)]), {"2": "power_not_fixed"})
     eq(out_of([*good, *side("2", 5, limit=12)]), {"2": "context_differs"})
+
+
+@test
+def watts_that_cant_be_arent_measured():
+    """Looked at one by one: the middle of 0 and 12 is a 6 that nobody measured, and the fewest."""
+    good = side("1", 10)
+    for bad in (0, 0.0, -0.0, -1, -0.001, *NOT_NUMBERS):
+        for n in (2, 3):
+            for at in range(n):
+                ws = [12] * n
+                ws[at] = bad
+                rows = [*good, *side("2", ws)]
+                got = G.measured(rows, now(), "lake", IMAGES)
+                eq([[c["print"] for c in got["cands"]], got["left_out"]], [[PRINT["1"]], {PRINT["2"]: "no_watts"}], f"{bad!r}, {at + 1} of {n}")
+                eq([G.pick(g, got["cands"])["w"] for g in GOALS], [10] * 3)
+                # those before aren't brought back to make up for it
+                got = G.measured([*good, *side("2", 12, 3), *rows[2:]], now(), "lake", IMAGES)
+                eq(got["left_out"], {PRINT["2"]: "no_watts"}, f"{bad!r}, {at + 1} of {n}, with three before")
+        # once it's no longer among the last ones, it says nothing
+        eq(G.measured([*good, *side("2", [bad, 10.4, 10.4, 10.4])], now(), "lake", IMAGES)["left_out"], {}, repr(bad))
+    # few watts are watts
+    for n in (2, 3):
+        got = made([*good, *side("2", 0.1, n)])
+        eq([got["left_out"], [c["w"] for c in got["cands"]], chosen([*good, *side("2", 0.1, n)])], [{}, [10, 0.1], ["2"] * 3])
 
 
 @test

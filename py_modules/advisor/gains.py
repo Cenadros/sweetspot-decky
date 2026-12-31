@@ -431,7 +431,7 @@ def measured(rows: list, ctx: list | None, scene: str | None, images: dict) -> d
     game too. images: {print: ordinal, more is better}, all on one same order: whoever calls answers for that. Nothing here works it out, and a set of graphics
     with none is no candidate.
     Of each set, its last sessions (MOST), two at least, by compare()'s rules. Watts are the processor's, as they were measured: never the limit nor the battery's, and
-    if one of them has none it wasn't measured. "holds": all of them held the target, and smoothly; False, one is known not to; None, it can't be told."""
+    if one of them has none, or none that can be, it wasn't measured. "holds": all of them held the target, and smoothly; False, one is known not to; None, it can't be told."""
     sides, why = {}, {}
     for s in identity.sessions(rows):
         prints = {print_of(rows[n]) for n in s["rows"]} - {None}  # (which graphics it had isn't known: it's of no set)
@@ -450,7 +450,7 @@ def measured(rows: list, ctx: list | None, scene: str | None, images: dict) -> d
         ws = [_figure(r, "w") for r in there]
         no = no or "two_of_each" if not side else "context_differs" if not here else "scene_differs" if not there \
             else "resolution_unknown" if not evidence.certain(evidence.same_config(there[0])) else "two_of_each" if len(there) < NEED \
-            else "no_watts" if None in ws else "image_unknown" if not _finite(images.get(p)) else None
+            else "no_watts" if not all(_finite(w) and w > 0 for w in ws) else "image_unknown" if not _finite(images.get(p)) else None
         if no:
             why[p] = no
             continue
