@@ -617,7 +617,7 @@ await test("it can't go: it's said, nothing else is written on what's out of dat
 
 await test("the panel asks for it with what's on screen", () => {
   const src = readFileSync(new URL("../../src/index.tsx", import.meta.url), "utf8");
-  for (const s of ["graphics: !!info.can_apply_graphics && nChanged > 0, waiting: !!info.can_apply_graphics && !info.running && !!info.gfx_pending,",
+  for (const s of ["graphics: !!info.can_apply_graphics && nChanged > 0, waiting: !!info.can_apply_graphics && !running && !!info.gfx_pending,",
     '("graphics_as_asked")(...a), { ok: false, code: "moved_on" }),',
     'const parts = ev?.state.actions.find((a) => a.id === "optimize")?.parts ??',
     "if (evStale || !begins() || !still(preset, recFps)()) return;", // (the parts are never another priority's: attempts.test.ts)

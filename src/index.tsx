@@ -726,6 +726,9 @@ function Content() {
   /** Whether something pressed on this drawing can begin: its game is still the one on screen, and Steam isn't on another one that the panel hasn't
    * noticed yet (with none, the panel stays on this one). Only asked at the start: what has begun ends, for its own game */
   const begins = () => onScreen.appid === appid && onScreen.whose === info.whose && (currentAppId() ?? appid) === appid;
+  /** Open when the panel looked, and still so for Steam: closed since, no close is left to come that would write what's queued for it. Steam not saying is no proof of
+   * a close, and being wrong costs a wait: apply_graphics writes nothing till the backend sees it closed */
+  const openNow = () => !!info.running && ((Router as any).RunningApps?.some((a: any) => Number(a.appid) === appid) ?? true);
   const doFpsCap = async (fps: number | null, o: Orders, asked: O.Asked | null = null, pt: number | null = autoNow): Promise<FpsOutcome> => {
     if (!capOk) return "failed";
     // With Panel's Auto-TDP, never limit below its target: Panel would raise the watts needlessly
@@ -797,7 +800,7 @@ function Content() {
       ([...(info.can_apply_graphics && nChanged > 0 ? ["graphics"] : []), ...(tdpTodo ? ["power"] : []),
         ...(capTodo ? ["fps_limit"] : [])] as O.Part[]);
     const asked: O.Asked = { goal: preset, target: recFps, w: recTdp };
-    const o = ordersOn(order, info.whose);
+    const o = ordersOn(order, info.whose), running = openNow();
     try {
       const rs = await O.runOptimize({
         setGoal: (id, g) => orElse<boolean | "changed">(o<boolean>("set_game_goal")(id, g), "changed"),
@@ -808,8 +811,8 @@ function Content() {
         power: powerDeps(o, asked, still(preset, recFps)), still: still(preset, recFps),
         limit: (_id, fps, _running, pw) => doFpsCap(fps, o, { goal: preset, target: recFps }, autoTarget(pw, useAuto ? recFps : null)),
       }, {
-        appid, goal: preset, target: recFps, seen: info.proposals?.[preset] ?? null, running: !!info.running, parts,
-        graphics: !!info.can_apply_graphics && nChanged > 0, waiting: !!info.can_apply_graphics && !info.running && !!info.gfx_pending,
+        appid, goal: preset, target: recFps, seen: info.proposals?.[preset] ?? null, running, parts,
+        graphics: !!info.can_apply_graphics && nChanged > 0, waiting: !!info.can_apply_graphics && !running && !!info.gfx_pending,
         power: powerOrder(power),
         fps: capOk ? recFps : null,
       });

@@ -4,7 +4,7 @@
  * set_fps_cap only accepts the request: Steam's per-game profile is written when the game is on screen, and the
  * backend learns it from steam_written. So the outcome is one of
  *   "confirmed": Steam's profile holds the value requested (the backend's eval says so);
- *   "open":      accepted, written when the game next opens;
+ *   "open":      accepted, written when the game next opens (also if it was closed since the panel looked);
  *   "confirm":   accepted with the game open, Steam hasn't confirmed it yet;
  *   "failed":    refused (false), an exception, or the backend's answer missing.
  * Only "confirmed" and "failed" are recorded with record_apply: a request still waiting never clears an earlier
@@ -66,7 +66,7 @@ export async function applyFpsCap(deps: FpsDeps, appid: number, fps: number | nu
     }
     if (confirmed(c, fps)) return "confirmed";
   }
-  return "confirm";
+  return c?.wait === "open" ? "open" : "confirm"; // (closed since the panel looked: Steam writes it at the next launch)
 }
 
 /** What Optimize records for the FPS limit: only a confirmed write or a failure; a wait records nothing. */

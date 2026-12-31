@@ -123,7 +123,7 @@ Optimize runs part by part (`src/optimize.ts`), each with its own result:
 | Result | Means |
 |---|---|
 | `applied` | written, and read back with the value asked: graphics by the backend's transaction, the FPS limit by Steam's answer to that very request, the power limit by who holds it (Power Control's profile of the game, Steam's answer, SweetSpot's helper) |
-| `pending` | accepted, not written yet: `open` (the game's launch), `close` (its close), `confirm` (sent, and nobody has said it's there after 8 s) |
+| `pending` | accepted, not written yet: `open` (the game's launch), `close` (its close), `confirm` (sent, and nobody has said it's there after 8 s). Closed since the panel looked, by what Steam says at the press, nothing waits for a close that's over: the graphics are written, once the backend sees it closed |
 | `unchanged` · `unsupported` | nothing to change; it can't be changed here |
 | `failed` | refused, an error, another value in force after 8 s, or out of date, with why |
 

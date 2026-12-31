@@ -157,14 +157,14 @@ function panel() {
     };
   };
   /** Optimize's button as it's drawn now, with what's worked out here when there's no evaluation (left: what would be left to change), and what pressing it asks for */
-  const button = (lang: "es" | "en" = "en", left = 1) => {
+  const button = (lang: "es" | "en" = "en", left = 1, at: { open: boolean; apps?: unknown; queued?: string } = { open: false }) => {
     const words = (lang === "es" ? es : en) as Record<string, string>, orders: string[] = [], held: ((x: unknown) => void)[] = [];
     const t = (k: string, v: Record<string, unknown> = {}) => (words[k] ?? `no ${k}`).replace(/\{(\w+)\}/g, (_, x) => String(v[x]));
     const h = (type: any, props: any, ...kids: any[]) => ({ type, props: props ?? {}, kids });
     const optimizeLabel = new Function("t", "tx", `${CAPS}; return optimizeLabel;`)(t, String);
     const said = async (_a: number, _w: string | null, name: string, args: unknown[]) => { orders.push(`${name} ${args[0] ?? ""}`.trim()); if (name === "set_game_goal") await new Promise((ok) => held.push(ok)); return { done: true, out: name === "graphics_as_asked" || name === "apply_graphics" ? { ok: true } : true }; };
     const env: Record<string, unknown> = { h, Fragment: "all", t, optimizeLabel, O, oneAtATime: once, ordersOn, order: said, tries, ofThis, firstScreen, DialogButton: "button", unanswered: { current: null },
-      info: { whose: s.whose, can_apply_graphics: true, running: false, proposals: null, gfx_pending: null }, appid: s.appid, preset: PRESETS[s.idx], recFps: s.target, recTdp: 15, fpsDraft: s.draft, unloaded: unloaded(), ev: s.ev,
+      info: { whose: s.whose, can_apply_graphics: true, running: at.open, proposals: null, gfx_pending: at.queued ?? null }, Router: { RunningApps: at.apps }, appid: s.appid, preset: PRESETS[s.idx], recFps: s.target, recTdp: 15, fpsDraft: s.draft, unloaded: unloaded(), ev: s.ev,
       working: s.busy || once.busy(s.appid), busy: s.busy, optimizedNow: left === 0, nTodo: left, nChanged: left, tdpTodo: left > 0, capTodo: false, capOk: true, useAuto: false, improve: false, gState: "rows", gTodo: [], gfxQueued: false, gManualOnly: false,
       power: { rec: 15, todo: true }, powerOrder: () => ({ watts: 15, fps: null }), autoTarget: () => null,
       powerDeps: () => ({ write: async (_i: number, w: number) => (orders.push(`watts ${w}`), true), read: async () => ({ watts: 15, fps: null }), sleep: async () => {} }), doFpsCap: async (n: number) => (orders.push(`limit ${n}`), "confirmed"),
@@ -1112,6 +1112,29 @@ await test("Steam is on another game and the panel hasn't noticed yet: Optimize 
     p.s.steam = 2; // (what's on its way ends, for its own game)
     await again.goalKept();
     eq(again.orders.filter((x) => /watts|limit/.test(x)), evaluated ? ["watts 15", "limit 60"] : ["watts 15"], what);
+  }
+});
+
+await test("closed since the panel looked: its close is over and nothing's left for it; open, or if Steam doesn't say, they wait for the close", async () => {
+  const gone: unknown[] = [[], [{ appid: 2 }]], there: unknown[] = [[{ appid: 1 }], [{ appid: 2 }, { appid: "1" }], undefined, null];
+  for (const [open, apps, want] of [...gone.map((x) => [true, x, "apply_graphics"]), ...there.map((x) => [true, x, "queue_graphics"]), [false, undefined, "apply_graphics"], [false, [{ appid: 1 }], "apply_graphics"]] as [boolean, unknown, string][]) {
+    const p = panel();
+    await p.start();
+    p.s.ev = offering(p.s.ev, "graphics");
+    const b = p.button("en", 1, { open, apps });
+    await b.press(), await b.goalKept();
+    eq(b.orders.filter((x) => /graphics/.test(x)), [`${want} equilibrado`], `${open} ${JSON.stringify(apps)}`);
+  }
+});
+
+await test("closed since the panel looked, with an earlier Optimize's graphics still kept and nothing to change: that one goes", async () => {
+  for (const [apps, want] of [[[], ["graphics_as_asked equilibrado"]], [[{ appid: 1 }], []]] as [unknown, string[]][]) {
+    const p = panel();
+    await p.start();
+    p.s.ev = offering(p.s.ev, "graphics");
+    const b = p.button("en", 0, { open: true, apps, queued: "calidad" });
+    await b.press(), await b.goalKept();
+    eq(b.orders.filter((x) => /graphics/.test(x)), want, JSON.stringify(apps));
   }
 });
 
