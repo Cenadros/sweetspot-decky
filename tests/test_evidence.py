@@ -218,7 +218,12 @@ def a_guided_comparison_cut_to_its_window_does_not_bring_them_back():
         eq((json.dumps([first, b]), E.sids([first, b])), (was, ids), "records and identities as they were")
     longer = played(1, 15, 54, "gamescope", late=30)  # 15 minutes: worse after the tenth
     eq((longer["low"], longer["perf"]["low"]), (30, 30))
-    eq(E.compare(longer, played(2, 13, 54, "gamescope"))["low"], [54, 54], "the window's own, never the whole session's in its place")
+    for source, low, told in (("gamescope", 54, 54), ("gamescope", 12, 12), ("panel", 12, None)):
+        b = played(2, 13, low, source)
+        was = json.dumps([longer, b])
+        for x, y, want in ((longer, b, [54, told]), (b, longer, [told, 54])):
+            eq((E.compare(x, y)["low"], [c["low"] for c in E.observed([x, y])]), (want, [want]), f"{source} {low}: the window's own, never the whole session's in its place, and Measure the same")
+        eq(json.dumps([longer, b]), was)
 
 
 @test
