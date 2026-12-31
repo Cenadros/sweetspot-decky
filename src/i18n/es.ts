@@ -396,6 +396,8 @@ export const es = {
   "v8.toast.queued": "{game}: potencia y FPS aplicados. Los gráficos, en cuanto cierres el juego.",
   "list.title": "Tus juegos",
   "list.failed": "No he podido leer la lista de tus juegos.",
+  "list.slow": "La lista está tardando. Si tienes muchos juegos, puede tardar un poco más.",
+  "list.both": "La he vuelto a pedir y sigo esperando las dos respuestas. La lista aparecerá en cuanto llegue una.",
   "list.optimized": "optimizados",
   "list.notOptimized": "por optimizar",
   "list.learningN": "aprendiendo",
