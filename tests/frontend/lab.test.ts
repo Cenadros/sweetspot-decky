@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
-import { readFps, toReading, whileOn } from "../../src/lab.ts";
+import { orIf, readFps, toReading, whileOn } from "../../src/lab.ts";
 
 const w = [60, 58, 61, 40, 60, 61, 60, 60];
 assert.deepEqual(toReading(w, "gamescope"), { avg: 57.5, low: 40, n: 8, source: "gamescope" });
@@ -52,7 +52,7 @@ function session(read: { ms: number; fps?: number } = { ms: 4000 }) {
     setTimeout: (f: () => void, ms: number) => (timers.set(++id, { at: now + ms, f }), id),
     setInterval: (f: () => void, ms: number) => (timers.set(++id, { at: now + ms, f, every: ms }), id),
     clearTimeout: (k: number) => void timers.delete(k), clearInterval: (k: number) => void timers.delete(k),
-    whileOn: (on: () => boolean, f: () => Promise<any>) => whileOn(on, f, { set: env.setInterval as any, clear: env.clearInterval as any }),
+    orIf, whileOn: (on: () => boolean, f: () => Promise<any>) => whileOn(on, f, { set: env.setInterval as any, clear: env.clearInterval as any }),
     readFps: () => (reads++, new Promise((ok) => timers.set(++id, { at: now + read.ms, f: () => ok({ avg: read.fps ?? 60, low: 1, n: 8, source: "gamescope" }) }))),
     addFps: async (...a: number[]) => (sent.push(a), true), liveCheck: async (_: number, avg: unknown) => (checked.push(avg), []),
     toaster: { toast: () => {} }, appName: String, h: () => null, AllyIcon: "icon", openAllyTab: () => {}, lastTab: "",
@@ -120,6 +120,35 @@ await test("Steam can't say what's on screen for a moment, or the reader fails: 
     await s.pass(6000 - back);
     eq([s.sent.length, s.checked, s.timers.size], [0, [null], 1], `from ${out} to ${back}: only the wait for the next one`);
     await s.pass(33000), eq([s.sent.length, s.checked], [1, [null, 60]]);
+  }
+});
+
+await test("a reader that takes an hour, or never answers: nothing's left looking from the moment the game isn't there, and no second reading begins beside it", async () => {
+  for (const to of [null, OTHER]) for (const closed of [true, false]) {
+    const z = session({ ms: 3600000 });
+    await z.pass(61000), eq(z.timers.size, 2, "the reader's own, and the looks");
+    if (closed) z.steam.RunningApps = [];
+    away(z, to), await z.pass(250), eq([z.timers.size, z.sent.length], [1, 0], `${to} ${closed}: only the reader's own`);
+    if (!closed) away(z, GAME);
+    z.again(), await z.pass(120000);
+    eq([z.timers.size, z.reads(), z.sent.length], [1, 1, 0], `${to} ${closed}: back, or opened again`);
+  }
+  const z = session({ ms: 3600000 }); // (and once it does answer, it's as ever)
+  await z.pass(61000), away(z, null), await z.pass(1000), away(z, GAME);
+  await z.pass(3600000), eq([z.sent.length, z.checked, z.timers.size], [0, [null], 1]);
+  z.steam.RunningApps = [], away(z, null), await z.pass(30000), await z.done, eq(z.timers.size, 0);
+});
+
+await test("Steam fails right as a reading would begin, or as it's asked whether the game's open: that one's left out, and the next one is read", async () => {
+  for (const what of ["MainRunningApp", "RunningApps"]) for (const nth of [0, 1]) {
+    const s = session(), say = Object.getOwnPropertyDescriptor(s.steam, what)!, at = 60000 + 34000 * nth;
+    await s.pass(at - 1), Object.defineProperty(s.steam, what, { configurable: true, get: () => { throw new Error("made up"); } });
+    await s.pass(1), Object.defineProperty(s.steam, what, say);
+    let over = false;
+    s.done.then(() => (over = true), () => (over = true));
+    await s.pass(1), eq([over, s.reads() - nth], [false, what === "RunningApps" ? 1 : 0], `${what} ${nth}`);
+    await s.pass(90000), eq([over, s.reads() > nth + 1, s.sent.length > nth, s.checked.includes(null)], [false, true, true, false], `${what} ${nth}: it goes on`);
+    s.steam.RunningApps = [], away(s, null), await s.pass(60000), await s.done, eq(s.timers.size, 0);
   }
 });
 

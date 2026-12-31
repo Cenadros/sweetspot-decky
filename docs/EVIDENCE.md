@@ -82,7 +82,8 @@ with every number in one place: **they're hypotheses, to be calibrated with real
 
 **What is read.** While the game is on screen, 4 s of FPS every 30 s or so. If Steam says it's on another one at some moment of those 4 s, or none, that reading is left out, also when the game's back by the
 end: what isn't drawn meanwhile would look like a freeze (`lab.ts`, `whileOn`). Steam is asked every 250 ms, and as the reading begins and ends: gone and back between two of those looks isn't seen, nor is anything
-Steam doesn't tell (its side menu over the game, if it still gives the game as the one on screen). Such a reading counts as before. If Steam can't be asked at one of them, the reading is left out. A *reading* is: the average, the slowest
+Steam doesn't tell (its side menu over the game, if it still gives the game as the one on screen). Such a reading counts as before. If Steam can't be asked at one of them, the reading is left out. A reader that never answers leaves that game with
+no more readings until the plugin is loaded again: another one isn't begun beside it. A *reading* is: the average, the slowest
 half-second of those 4 s, how many half-seconds it had, when, who read it (`gamescope`, or `panel`: Power Control, when
 gamescope doesn't answer) and how long the console had slept by then. The slowest half-second is **not a "1 % low"**, of
 the session or of the reading, and is never called one. Power Control's comes at another grain, so it isn't judged.

@@ -40,7 +40,7 @@ import {
   pdcWriteTdp,
 } from "./pdc";
 import * as launchMerge from "./launch";
-import { readFps, whileOn } from "./lab";
+import { orIf, readFps, whileOn } from "./lab";
 import { fullCharge, hoursText, type Battery } from "./battery";
 import { claim, liveLimit, powerOrder, powerView } from "./power";
 import { lang, locale, setDynamic, t, tx } from "./i18n";
@@ -3237,8 +3237,10 @@ async function sampleSession(appid: number) {
   sampling.add(appid);
   try {
     await new Promise((r) => setTimeout(r, 60000)); // let the initial loading pass
-    while ((Router as any).RunningApps?.some((a: any) => Number(a.appid) === appid)) {
-      const on = () => Number((Router as any).MainRunningApp?.appid) === appid;
+    // (Steam failing as it's asked leaves a reading out, and doesn't end the session's)
+    const open = orIf(() => !!(Router as any).RunningApps?.some((a: any) => Number(a.appid) === appid), true);
+    const on = orIf(() => Number((Router as any).MainRunningApp?.appid) === appid, false);
+    while (open()) {
       if (on()) {
         // 4 s of FPS with our own reader (Panel as fallback). The player may leave the game while it's being read, and be back by the end:
         // what isn't drawn meanwhile would look like a freeze, and that reading isn't the game's
