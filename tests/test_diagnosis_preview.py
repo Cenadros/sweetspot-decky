@@ -428,6 +428,122 @@ def many_games_and_sessions():
     eq([d["games"]["total"], d["sessions"]["total"], d["metrics"]["minutes"]["p25"], d["metrics"]["minutes"]["n"]], [1000, 1000, 30, 1000])
 
 
+class Asked:
+    """What one diagnosis takes: how many times it looks at the screen and the charger, and reads and works out installs.json"""
+
+    def __init__(self, screen=lambda n: "own", plugged=lambda n: False):
+        self.n = dict.fromkeys(("screen", "plugged", "read", "worked"), 0)
+        self.of = {"screen": screen, "plugged": plugged}
+
+    def tell(self, k):
+        self.n[k] += 1
+        return self.of[k](self.n[k])
+
+    @contextlib.contextmanager
+    def __call__(self):
+        me, real, said = self, m.json.loads, []
+
+        class Installs(type(m.INSTALLS)):
+            def read_text(self, *x, **k):
+                me.n["read"] += 1
+                said.append(super().read_text(*x, **k))
+                return said[-1]
+
+        def loads(x, *a, **k):
+            me.n["worked"] += any(x is t for t in said)
+            return real(x, *a, **k)
+        self.n.update(dict.fromkeys(self.n, 0))
+        with for_now(m, "_screen_now", lambda: me.tell("screen")), for_now(m, "_plugged_now", lambda b=None: me.tell("plugged")), for_now(m, "INSTALLS", Installs(m.INSTALLS)), for_now(m.json, "loads", loads):
+            yield self.n
+
+
+@contextlib.contextmanager
+def played(n: int):
+    """Only n Steam games, played twice each, with something noted of each in installs.json. Of every third one nothing's kept but its sessions"""
+    ids = [B.game() for _ in range(n)]
+    files = (m.SESSIONS, m.INSTALLS, m.EVIDENCE)
+    was, lasts = {f: f.read_bytes() if f.exists() else None for f in files}, {a: m._last_file(a).read_bytes() for a in ids}
+    m.EVIDENCE.unlink(missing_ok=True)
+    m.SESSIONS.write_text(json.dumps({str(a): [row(i, 5 + k) for i in range(2)] for k, a in enumerate(ids)}))
+    m.INSTALLS.write_text(json.dumps({str(a): {"native": False} for a in ids}))
+    for a in ids[2::3]:
+        m._last_file(a).unlink()
+    try:
+        with for_now(m, "_game_ids", lambda every: set(ids)):
+            yield ids
+    finally:
+        for f, b in was.items():
+            f.unlink(missing_ok=True) if b is None else f.write_bytes(b)
+        for a, b in lasts.items():
+            m._last_file(a).write_bytes(b)
+
+
+@test
+def its_cost_doesnt_grow_with_the_square_of_the_games():
+    """The screen and the charger are looked at once for all of them, and installs.json, that has them all, is worked out once: it's read as many times as ever, so that a change is seen"""
+    reads = []
+    for n in (1, 3, 9):
+        with played(n), Asked()() as took:
+            was = on_disk()
+            d = asked()
+            eq(on_disk() == was, True, "nothing's written")
+        eq([d["games"]["total"], d["left_out"]["damaged"], took["screen"], took["plugged"], took["worked"]], [n, 0, 1, 1, 1], f"{n} games")
+        reads.append(took["read"] / n)
+    assert min(reads) >= 5, f"it's still read for each: {reads}"
+    with for_now(m, "_game_ids", lambda every: set()), Asked()() as took:
+        asked()
+        eq([took["screen"], took["plugged"], took["worked"]], [0, 0, 0], "with no games there's nothing to look at it for")
+
+
+@test
+def nothing_of_it_is_left_for_the_next_one():
+    with played(3) as ids, Asked(plugged=lambda n: n > 1)() as took:
+        looks = []
+        with for_now(m, "_game_eval", lambda a, *x, **k: (looks.append(dict(m._here())), real(a, *x, **k))[1]) as real:
+            asked()
+            eq([took["screen"], took["plugged"], took["worked"], m._HERE.get(), m._INSTALLS_SAID.get()], [1, 1, 1, None, None])
+            m.INSTALLS.write_text(json.dumps({str(a): {"native": True} for a in ids}))
+            asked()
+        eq([took["screen"], took["plugged"], took["worked"]], [2, 2, 2], "asked again, it looks again")
+        asked()
+        eq([took["screen"], took["plugged"], took["worked"]], [3, 3, 3], "and also with everything as it was")
+        eq([x["plugged"] for x in looks], [False] * 3 + [True] * 3, "all of one by the same look, and the next one by its own")
+        m._install_note(ids[0]), m._install_note(ids[0])
+        eq(took["worked"], 5, "and out of it everything's as ever")
+
+
+@test
+def a_look_that_goes_wrong_is_one_games():
+    def once(n):
+        if n == 1:
+            raise OSError("made up")
+        return "own"
+    with played(4) as ids:
+        for a in ids:
+            m._last_file(a).write_text(json.dumps({"preset": B.GOAL, "goal_key": B.GOAL}))
+        with Asked(screen=once)() as took:
+            d = asked()
+        eq([d["games"]["total"], d["left_out"]["damaged"], took["screen"], took["plugged"]], [3, 1, 2, 1], "the next one looks, and it's good for the rest")
+
+
+@test
+def a_change_of_the_notes_while_its_read_is_seen():
+    """Whose the last ones are is written down by somebody else as the first one's looked at"""
+    with played(4) as ids, Asked()() as took:
+        got = []
+
+        def look(a, *x, **k):
+            got.append(m._install_note(a).get("native"))
+            if len(got) == 2:
+                m.INSTALLS.write_text(json.dumps({str(b): {"native": True} for b in ids}))
+            m._install_note(a, native="only told")  # (nothing's written: nor is it known by the next one)
+            assert m._install_note(a).get("native") != "only told"
+            return real(a, *x, **k)
+        with for_now(m, "_game_eval", look) as real:
+            asked()
+        eq([got, took["worked"]], [[False, False, True, True], 2])
+
+
 @test
 def asked_twice_is_once_and_a_failure_says_nothing():
     async def go():
