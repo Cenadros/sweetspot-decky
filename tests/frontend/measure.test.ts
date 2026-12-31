@@ -224,6 +224,12 @@ test("with nothing that fell short below, or only once, it's the lowest measured
   eq(M.limitsView({ ...LIM.stable, highest_failed: null })!.head.key, "m3.pl.measured");
 });
 
+test("the one that fell short is told as such, and isn't what proves it when there's a step in between", () => {
+  const v = M.limitsView(LIM.smaller_step)!;
+  eq([LIM.smaller_step.highest_failed, v.tone, say("es", v.head), say("en", v.head)], [15, "no", "Menor límite medido: 17 W", "Lowest limit measured: 17 W"]);
+  eq([v.why!.key, v.rows], ["m3.pl.measured.why", M.limitsView(LIM.stable)!.rows]);
+});
+
 test("without evidence, or in another context, no limit is named", () => {
   for (const k of ["nothing", "changed", "unknown", "unconfirmed", "short", "external"]) {
     const v = M.limitsView(LIM[k])!;

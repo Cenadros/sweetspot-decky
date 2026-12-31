@@ -1102,6 +1102,10 @@ await test("the panel closes with a load on its way: no time's left running, nor
 });
 
 const MEASURE = ts.transpileModule(PART("const POLL_MS = 30000;", "  const d = s.d;\n  const hist = ") + `  api.ev = e, api.evd = evd;
+  api.card = ((t: any) => {
+    const sessions = [1], diff = false;
+` + PART("  const limits = M.limitsView(", "  const goBack = ") + "return <>" + PART("{sessions.length > 0 && fps && e && !limits && (", "      {d.regress &&") + `</>;
+  })(api.t);
   return s.stale ? h("div", null, "data " + s.d.word, h(DialogButton, { onClick: () => { ses.retry(); evd.poll(); } }, t(ses.again ? "common.retrying" : "m3.retry"))) : "data " + s.d.word;\n}`, JSX).outputText;
 /** Measure as it's written in src/index.tsx up to its data, with what it asks for held by the test */
 function measure(takes: { ses?: number; ev?: number } = {}) { // seconds each one takes; 0: the test answers
@@ -1111,14 +1115,14 @@ function measure(takes: { ses?: number; ev?: number } = {}) { // seconds each on
   const useRef = (x: any) => { const i = at++; return (cells[i] ??= { current: x }); };
   const useEffect = (f: any, deps: unknown[]) => { const i = at++, was = cells[i]; if (was && was.deps.every((x: any, k: number) => Object.is(x, deps[k]))) return; run.push(() => { was?.end?.(); cells[i] = { deps, end: f() }; }); };
   const read = (name: string) => (appid: number, goal: string, fps: number) => new Promise((ok, no) => {
-    (name === "get_sessions" ? asked : evs).push({ fps, ok: (word: unknown = fps) => ok({ appid, goal, fps, word }), no: (e: unknown = new Error("made up")) => no(e) });
+    (name === "get_sessions" ? asked : evs).push({ fps, ok: (word: unknown = fps) => ok({ appid, goal, fps, ...(word && typeof word === "object" ? word : { word }) }), no: (e: unknown = new Error("made up")) => no(e) });
     if (name === "get_sessions" ? takes.ses : takes.ev) timer(() => ok({ appid, goal, fps, word: `at ${now / 1000}` }), (name === "get_sessions" ? takes.ses! : takes.ev!) * 1000);
     else if (name !== "get_sessions" && takes.ev === undefined) ok({ appid, goal, fps });
   });
-  const timers = new Map<number, [number, () => void, number]>(), api: any = {}; // the time goes by only as the test says; the poll's too
+  const timers = new Map<number, [number, () => void, number]>(), api: any = { t: String }; // the time goes by only as the test says; the poll's too
   let now = 0, last = 0;
   const timer = (f: () => void, ms: number, each = 0) => (timers.set(++last, [now + ms, f, each]), last), off = (i: any) => void timers.delete(i);
-  const env: Record<string, unknown> = { useState, useRef, useEffect, M, h, api, WAIT_MS, perGame: () => perGame<string>({ set: timer, clear: off }), Fragment: "fragment", readsOf: () => read, look: null, Another, t: String, appName: String, TrialCard: "TrialCard", DialogButton: "DialogButton", Spinner: "Spinner",
+  const env: Record<string, unknown> = { useState, useRef, useEffect, M, h, api, WAIT_MS, perGame: () => perGame<string>({ set: timer, clear: off }), Fragment: "fragment", readsOf: () => read, look: null, Another, t: String, appName: String, TrialCard: "TrialCard", DialogButton: "DialogButton", Spinner: "Spinner", Verdict: "Verdict", KV: "KV", watts: String, locale: "en",
     setInterval: (f: () => void, ms: number) => (polls.add(f), timers.set(++last, [now + ms, f, ms]), { f, i: last }), clearInterval: (x: any) => (polls.delete(x.f), off(x.i)) };
   const Tab = new Function(...Object.keys(env), `${MEASURE}\nreturn MeasureTab;`)(...Object.values(env));
   const settled = async () => { for (let i = 0; i < 12; i++) { while (due) due = false, at = 0, run = [], on.drawn(Tab(props)), run.forEach((f) => f()); await tick(); } };
@@ -1229,6 +1233,62 @@ await test("Measure on another target and back, read again as it was another's, 
   m.asked[4].no(new Another()), m.evs[4].ok("late"), await m.settled();
   eq([strayed, m.on.screen().includes("data"), m.timers.size], [0, false, 0], "closed");
   eq(unheard, []);
+});
+
+/** The power limits' card as it's drawn, told in a language, with what the backend really gives (tests/test_power_view.py) */
+const LIM = JSON.parse(readFileSync(new URL("./fixtures/power_limits.json", import.meta.url), "utf8")) as Record<string, M.Limits>;
+const TEXTS = Object.fromEntries(["es", "en"].map((l) => [l, Object.fromEntries([...readFileSync(new URL(`../../src/i18n/${l}.ts`, import.meta.url), "utf8").matchAll(/^\s*("[^"]+"): (".*"),$/gm)].map((m) => [JSON.parse(m[1]), JSON.parse(m[2])]))]));
+async function limitsCard(lang = "en") {
+  const m = measure({ ses: 0, ev: 0 });
+  m.api.t = (k: string, vars: any = {}) => (TEXTS[lang][k] as string).replace(/\{(\w+)\}/g, (_, v) => String(vars[v]));
+  await m.settled(), m.asked[0].ok("sessions"), await m.settled();
+  const says = () => { const out: string[] = [], go = (n: any): void => { if (Array.isArray(n)) n.forEach(go); else if (typeof n === "string") out.push(n); else if (n && typeof n === "object") { if (n.type === "KV") out.push(...n.props.rows.map((r: string[]) => r.join(" "))); go(n.children); } }; go(m.api.card); return out; };
+  /** The last one asked for is answered, with the sessions' own */
+  const tells = async (k: string | M.Limits, i = m.evs.length - 1) => { m.asked.at(-1)!.ok("sessions"), m.evs[i].ok({ limits: typeof k === "string" ? LIM[k] : k }), await m.settled(); };
+  return { m, says, tells, stable: () => says().some((x) => /stable/i.test(x)) };
+}
+
+await test("Measure's power limits: \"proven stable\" goes as soon as the next answer doesn't say so, for another step, another way of playing or none at all", async () => {
+  for (const [k, head] of [["smaller_step", "Lowest limit measured: 17 W"], ["changed", TEXTS.en["m3.pl.nothing"]], ["unknown", TEXTS.en["m3.pl.context_unknown"]], ["external", TEXTS.en["m3.pl.nothing"]]]) {
+    const c = await limitsCard();
+    await c.tells("stable"), eq([c.stable(), c.says()[1]], [true, "Lowest limit proven stable: 17 W"]);
+    await c.m.pass(30), await c.tells(k);
+    eq([c.m.evs.length, c.stable(), c.says()[1]], [2, false, head], k);
+    await c.m.pass(30), await c.tells("stable"), eq(c.stable(), true, `${k}, and back`);
+    await c.m.pass(30), await c.tells(null as any), eq(c.says(), ["Power limit for 60 FPS", TEXTS.en["m3.pl.err"]], "couldn't be worked out");
+  }
+});
+
+await test("Measure's power limits: with no newer answer they're told as of when they were read, and one from before the change never comes back", async () => {
+  const c = await limitsCard(), old = /^I couldn't refresh this: it's what there was at \d/;
+  await c.tells("stable"), eq(c.says().some((x) => old.test(x)), false);
+  await c.m.pass(30), c.m.evs[1].no(), await c.m.settled();
+  eq([old.test(c.says()[1]), c.says()[3]], [true, "Lowest limit proven stable: 17 W"], "said before anything else");
+  await c.m.pass(30), c.m.api.evd.retry(), await c.m.settled(); // the poll's is still on its way
+  await c.tells("changed", 3), eq([c.stable(), c.says().some((x) => old.test(x))], [false, false]);
+  await c.tells("stable", 2), eq(c.stable(), false, "what was asked for before");
+});
+
+await test("Measure's power limits on another game, priority or target: nothing's told of the one before, whatever comes, fails or is late", async () => {
+  for (const to of [{ appid: 2 }, { goal: "bateria" }, { fps: 40 }]) {
+    const c = await limitsCard(), what = JSON.stringify(to);
+    await c.tells("stable"), await c.m.pass(30); // and another one on its way
+    await c.m.goes(to), c.m.asked.at(-1)!.ok("sessions"), await c.m.settled();
+    eq([c.m.evs.length, c.says()], [3, []], `${what}: not read yet`);
+    await c.tells("stable", 1), eq(c.says(), [], `${what}: the one before's, late`);
+    c.m.evs[2].no(), await c.m.settled(), eq([c.says().length, c.says()[1]], [3, TEXTS.en["m3.pl.err"]], `${what}: it fails`);
+    await c.m.pass(30), await c.tells("measured"), eq([c.stable(), c.says()[1]], [false, "Lowest limit measured: 17 W"], what);
+  }
+});
+
+await test("Measure's power limits in Power Control's hands: it's said whose they are, and never that anything was applied", async () => {
+  for (const lang of ["es", "en"]) for (const l of [LIM.stable, LIM.measured, LIM.nothing, LIM.short]) for (const control of ["external", "auto_unknown", "auto_tdp"]) {
+    const c = await limitsCard(lang);
+    await c.tells({ ...l, control });
+    const said = c.says(), hands = TEXTS[lang][`m3.pl.c.${control === "auto_tdp" ? control : "external"}`];
+    eq([said.filter((x) => x === hands).length, said.at(-1)], [1, TEXTS[lang]["m3.pl.foot"]], `${lang}, ${l.state}, ${control}`);
+    eq(said.filter((x) => /aplicad|aplicó|he puesto|applied|I('ve)? set\b/i.test(x)), [], `${lang}, ${l.state}, ${control}`);
+  }
 });
 
 await test("Measure's evidence doesn't come: there's one button to try it again, also with no comparisons to show it in", async () => {

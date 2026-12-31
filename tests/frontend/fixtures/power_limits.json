@@ -151,6 +151,28 @@
    }
   ]
  },
+ "smaller_step": {
+  "control": null,
+  "floor": false,
+  "highest_failed": 15,
+  "lowest_measured": 17,
+  "lowest_stable": null,
+  "state": "measured",
+  "tried": [
+   {
+    "limit": 15,
+    "met": 0,
+    "missed": 2,
+    "state": "fails"
+   },
+   {
+    "limit": 17,
+    "met": 2,
+    "missed": 0,
+    "state": "holds"
+   }
+  ]
+ },
  "stable": {
   "control": null,
   "floor": false,
