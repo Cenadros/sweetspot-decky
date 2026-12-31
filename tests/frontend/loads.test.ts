@@ -1100,20 +1100,37 @@ await test("the panel closes with a load on its way: no time's left running, nor
   eq(unheard, []);
 });
 
-const MEASURE = ts.transpileModule(PART("function MeasureTab({", "  const d = s.d;\n  const hist = ") + `  return "data " + s.d.word;\n}`, JSX).outputText;
+const MEASURE = ts.transpileModule(PART("const POLL_MS = 30000;", "  const d = s.d;\n  const hist = ") + `  api.ev = e, api.evd = evd;
+  return s.stale ? h("div", null, "data " + s.d.word, h(DialogButton, { onClick: () => { ses.retry(); evd.poll(); } }, t(ses.again ? "common.retrying" : "m3.retry"))) : "data " + s.d.word;\n}`, JSX).outputText;
 /** Measure as it's written in src/index.tsx up to its data, with what it asks for held by the test */
-function measure() {
-  const cells: any[] = [], on = pad(), polls = new Set<() => void>(), asked: { fps: number; ok: () => void; no: () => void }[] = [];
+function measure(takes: { ses?: number; ev?: number } = {}) { // seconds each one takes; 0: the test answers
+  const cells: any[] = [], on = pad(), polls = new Set<() => void>(), asked: { fps: number; ok: (word?: unknown) => void; no: (e?: unknown) => void }[] = [], evs: typeof asked = [];
   let at = 0, due = true, run: (() => void)[] = [], props: any = { appid: 1, whose: "A", onStray: () => {}, cameBack: 0, goal: "equilibrado", fps: 60, active: true };
   const useState = (x: any) => { const i = at++; if (!(i in cells)) cells[i] = x; return [cells[i], (v: any) => { const n = typeof v === "function" ? v(cells[i]) : v; if (!Object.is(n, cells[i])) cells[i] = n, due = true; }]; };
   const useRef = (x: any) => { const i = at++; return (cells[i] ??= { current: x }); };
   const useEffect = (f: any, deps: unknown[]) => { const i = at++, was = cells[i]; if (was && was.deps.every((x: any, k: number) => Object.is(x, deps[k]))) return; run.push(() => { was?.end?.(); cells[i] = { deps, end: f() }; }); };
-  const read = (name: string) => (appid: number, goal: string, fps: number) => new Promise((ok, no) => (name === "get_sessions" ? asked.push({ fps, ok: () => ok({ appid, goal, fps, word: fps }), no: () => no(new Error("made up")) }) : ok({ appid, goal, fps })));
-  const env: Record<string, unknown> = { useState, useRef, useEffect, M, h, Fragment: "fragment", readsOf: () => read, look: null, Another, t: String, appName: String, TrialCard: "TrialCard", DialogButton: "DialogButton", Spinner: "Spinner",
-    setInterval: (f: () => void) => (polls.add(f), f), clearInterval: (f: () => void) => polls.delete(f) };
+  const read = (name: string) => (appid: number, goal: string, fps: number) => new Promise((ok, no) => {
+    (name === "get_sessions" ? asked : evs).push({ fps, ok: (word: unknown = fps) => ok({ appid, goal, fps, word }), no: (e: unknown = new Error("made up")) => no(e) });
+    if (name === "get_sessions" ? takes.ses : takes.ev) timer(() => ok({ appid, goal, fps, word: `at ${now / 1000}` }), (name === "get_sessions" ? takes.ses! : takes.ev!) * 1000);
+    else if (name !== "get_sessions" && takes.ev === undefined) ok({ appid, goal, fps });
+  });
+  const timers = new Map<number, [number, () => void, number]>(), api: any = {}; // the time goes by only as the test says; the poll's too
+  let now = 0, last = 0;
+  const timer = (f: () => void, ms: number, each = 0) => (timers.set(++last, [now + ms, f, each]), last), off = (i: any) => void timers.delete(i);
+  const env: Record<string, unknown> = { useState, useRef, useEffect, M, h, api, WAIT_MS, perGame: () => perGame<string>({ set: timer, clear: off }), Fragment: "fragment", readsOf: () => read, look: null, Another, t: String, appName: String, TrialCard: "TrialCard", DialogButton: "DialogButton", Spinner: "Spinner",
+    setInterval: (f: () => void, ms: number) => (polls.add(f), timers.set(++last, [now + ms, f, ms]), { f, i: last }), clearInterval: (x: any) => (polls.delete(x.f), off(x.i)) };
   const Tab = new Function(...Object.keys(env), `${MEASURE}\nreturn MeasureTab;`)(...Object.values(env));
   const settled = async () => { for (let i = 0; i < 12; i++) { while (due) due = false, at = 0, run = [], on.drawn(Tab(props)), run.forEach((f) => f()); await tick(); } };
-  return { on, asked, settled, goes: async (more: any) => { props = { ...props, ...more }, due = true; await settled(); }, poll: async () => { polls.forEach((f) => f()); await settled(); } };
+  /** So many seconds go by; each: what's looked at whenever something happens */
+  const pass = async (s: number, each = () => {}) => {
+    for (const end = now + s * 1000; now < end; each()) {
+      now += 1000;
+      if (![...timers.values()].some((x) => x[0] <= now)) continue; // (nothing to do till then)
+      for (const [i, x] of [...timers]) if (x[0] <= now && timers.has(i)) x[2] ? (x[0] += x[2]) : timers.delete(i), x[1]();
+      await settled();
+    }
+  };
+  return { on, asked, evs, api, timers, pass, close: () => cells.forEach((x) => x?.end?.()), settled, goes: async (more: any) => { props = { ...props, ...more }, due = true; await settled(); }, poll: async () => { polls.forEach((f) => f()); await settled(); } };
 }
 
 await test("Measure can't be loaded and it's tried again: the pad stays on the same button till it comes, and another target doesn't take it for its own", async () => {
@@ -1126,19 +1143,105 @@ await test("Measure can't be loaded and it's tried again: the pad stays on the s
     eq([m.on.button(), m.asked.length], [AGAIN, n + 1], "once at a time");
     m.asked[n].no(), await m.settled();
   }
-  m.on.press(), await m.settled(), await m.poll(); // its own every 30 s, with that one still to answer
+  m.on.press(), await m.settled(), await m.poll(); // its own every 30 s, with that one still to answer: nothing more
+  eq([m.on.button(), m.asked.length], [AGAIN, 4]);
   m.asked[3].no(), await m.settled();
-  eq([m.on.button(), m.asked.length], [AGAIN, 5], "the newest one counts");
-  m.asked[4].no(), await m.settled();
   eq(m.on.button(), RETRY);
   m.on.press(), await m.settled(), await m.goes({ fps: 40 });
   eq([m.on.button(), m.asked.at(-1)!.fps], [null, 40], "another target: not the button of the one before");
-  m.asked[5].no(), await m.settled();
+  m.asked[4].no(), await m.settled();
   eq(m.on.screen().includes(RETRY), false, "nor what came late");
-  m.asked[6].no(), await m.settled();
+  m.asked[5].no(), await m.settled();
   m.on.down(), eq(m.on.button(), RETRY);
-  m.on.press(), await m.settled(), m.asked[7].ok(), await m.settled();
+  m.on.press(), await m.settled(), m.asked[6].ok(), await m.settled();
   eq([m.on.screen(), m.on.button()], ["data 40", null]);
+});
+
+await test("Measure for 300 s with reads that always take 29, 31 or 61 s: one at a time of each, and what comes is shown", async () => {
+  for (const [s, asks] of [[29, 11], [31, 6], [61, 4]]) {
+    const m = measure({ ses: s, ev: s }), seen = { ses: new Set(), ev: new Set() };
+    let stale = 0;
+    await m.settled();
+    await m.pass(300, () => {
+      const [, w] = /data at (\d+)/.exec(m.on.screen()) ?? [];
+      if (w) seen.ses.add(w), stale += +m.on.screen().includes(RETRY);
+      if (m.api.ev?.d) seen.ev.add(m.api.ev.d.word);
+    });
+    const came = Array.from({ length: asks }, (_, i) => i * Math.ceil(s / 30) * 30 + s).filter((x) => x <= 300).length;
+    eq([m.asked.length, m.evs.length, seen.ses.size, seen.ev.size], [asks, asks, came, came], `${s} s`);
+    eq(stale > 0, s > 60, `${s} s: only what's more than 60 s late is said as not updated`);
+  }
+});
+
+await test("Measure with no answer at all: asked for once, said after 15 s with a way to try again, and once more only as it's pressed; a slow answer is shown, the old one isn't", async () => {
+  const m = measure({ ses: 0, ev: 0 });
+  await m.settled(), await m.pass(14);
+  eq([m.on.screen().includes(RETRY), m.asked.length, m.evs.length], [false, 1, 1]);
+  await m.pass(1), m.on.down();
+  eq(m.on.button(), RETRY);
+  await m.pass(285), await m.goes({ active: false }), await m.goes({ active: true });
+  eq([m.on.button(), m.asked.length, m.evs.length, m.api.ev], [RETRY, 1, 1, undefined], "nor as the menu's opened again");
+  m.on.press(), m.on.press(), await m.settled();
+  eq([m.on.button(), m.asked.length, m.evs.length], [AGAIN, 2, 1], "the sessions': the evidence is still on its way on its own");
+  m.asked[0].ok("old"), await m.settled(), eq(m.on.button(), AGAIN, "the old one's dropped");
+  await m.pass(15), eq([m.on.button(), m.asked.length], [RETRY, 2], "nor this one");
+  await m.pass(60), m.asked[1].ok("slow"), await m.settled();
+  eq([m.on.screen(), m.api.ev.err], ["data slow", true], "slow, and nobody asked for another: shown; the evidence has its own mark");
+  m.evs[0].ok("slow too"), await m.settled(), eq([m.api.ev.d.word, m.asked.length], ["slow too", 2]);
+  await m.pass(30), eq([m.asked.length, m.evs.length], [3, 3 - 1], "and the poll goes on");
+});
+
+await test("Measure's last reading stays while the next one doesn't come: marked after 60 s, tried again with the pad on the same button, each of the two on its own", async () => {
+  const m = measure({ ses: 0, ev: 0 });
+  await m.settled(), m.asked[0].ok("good"), m.evs[0].ok("good"), await m.settled(), await m.pass(30);
+  m.evs[1].ok("newer"), await m.settled(), await m.pass(59);
+  eq([m.on.screen(), m.asked.length, m.evs.length], ["data good", 2, 3], "the evidence goes on");
+  await m.pass(1), m.on.down();
+  eq([m.on.screen(), m.on.button(), m.api.ev.d.word, !!m.api.ev.stale], ["data good|" + RETRY, RETRY, "newer", false]);
+  m.on.press(), await m.settled(), eq([m.on.screen(), m.asked.length], ["data good|" + AGAIN, 3]);
+  await m.pass(15), eq([m.on.screen(), m.on.button()], ["data good|" + RETRY, RETRY], "no answer either");
+  m.on.press(), await m.settled(), m.asked[1].ok("old"), m.asked[2].no(), await m.settled();
+  eq([m.on.screen(), m.on.button(), m.asked.length], ["data good|" + AGAIN, AGAIN, 4], "nothing of the ones before");
+  m.asked[3].no(), await m.settled(), eq([m.on.screen(), m.on.button()], ["data good|" + RETRY, RETRY]);
+  m.on.press(), await m.settled(), m.asked[4].ok("now"), await m.settled(), eq(m.on.screen(), "data now");
+  const n = m.evs.length; // the evidence, tried again on its own
+  m.api.evd.retry(), m.api.evd.retry(), await m.settled();
+  eq([m.api.evd.again, m.evs.length, m.asked.length], [true, n + 1, 5]);
+  m.evs[n - 1].ok("old"), await m.settled(), eq(m.api.ev.d.word, "newer");
+  m.evs[n].ok("its own"), await m.settled(), eq([m.api.evd.again, m.api.ev.d.word, m.on.screen()], [false, "its own", "data now"]);
+});
+
+await test("Measure on another target and back, read again as it was another's, or closed: nothing's shown of what was asked for before, and no time's left", async () => {
+  const m = measure({ ses: 0, ev: 0 });
+  await m.settled(), await m.pass(10), await m.goes({ fps: 40 });
+  await m.pass(10), eq([m.on.screen().includes(RETRY), m.asked.map((x) => x.fps)], [false, [60, 40]], "each one's own time");
+  m.asked[0].ok("60's"), await m.settled(), eq(m.on.screen().includes("data"), false);
+  await m.goes({ fps: 60 }), eq(m.asked.length, 3, "back: asked for anew");
+  m.asked[1].ok("40's"), await m.settled(), eq(m.on.screen().includes("data"), false);
+  await m.goes({ cameBack: 1 }), eq([m.asked.length, m.evs.length], [4, 4], "read again as it was another's");
+  m.asked[2].ok("another's"), await m.settled(), eq(m.on.screen().includes("data"), false);
+  m.asked[3].ok("now"), m.evs[3].ok("now"), await m.settled(), eq([m.on.screen(), m.api.ev.d.word], ["data now", "now"]);
+  let strayed = 0;
+  await m.goes({ onStray: () => strayed++, fps: 30 });
+  eq([m.asked.length, m.timers.size], [5, 4], "the poll, one each, and the evidence's of 40, that nobody answered");
+  m.close(), eq(m.timers.size, 0);
+  m.asked[4].no(new Another()), m.evs[4].ok("late"), await m.settled();
+  eq([strayed, m.on.screen().includes("data"), m.timers.size], [0, false, 0], "closed");
+  eq(unheard, []);
+});
+
+await test("Measure's evidence doesn't come: there's one button to try it again, also with no comparisons to show it in", async () => {
+  const cards = ts.transpileModule(PART("  const diff = !!grp", "  const inGroup = ") + "return <>" + PART("{diff && (", "          {!e ? (") + "</div>)}" + PART("{sessions.length > 0 && fps && e && !limits && (", "      {d.regress &&") + "</>;", JSX).outputText;
+  const shown = (e: any, grp: any, limits: any) => {
+    const env: Record<string, unknown> = { h, Fragment: "fragment", t: String, e, grp, limits, sessions: [1], fps: 60, observed: [], since: String, said: String, watts: String, Verdict: "Verdict", KV: "KV", FaExclamationTriangle: "icon", evAgain: "AGAIN" };
+    return (JSON.stringify(new Function(...Object.keys(env), cards)(...Object.values(env))).match(/"AGAIN"/g) ?? []).length;
+  };
+  const limits = { head: "", why: null, rows: [], control: null };
+  for (const grp of [null, { n: 0 }, { n: 2, n_w: 0 }]) {
+    eq([shown({ err: true }, grp, null), shown({ d: {}, stale: true }, grp, limits)], [1, 1]);
+    eq([shown({ d: {} }, grp, limits), shown({ d: {} }, grp, null), shown(null, grp, null)], [0, 0, 0], "nothing to try again");
+  }
+  eq([shown({ d: {}, stale: true }, { n: 2, n_w: 2 }, limits), shown({ err: true }, { n: 2, n_w: 2 }, null)], [1, 0], "the comparisons' card has it (its own error is drawn further down)");
 });
 
 console.log(`\n${passed}/${passed + failed} passed`);

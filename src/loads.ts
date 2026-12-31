@@ -7,22 +7,22 @@ export const WAIT_MS = 15000;
 type Clock = { set: (f: () => void, ms: number) => unknown; clear: (h: any) => void };
 const REAL: Clock = { set: (f, ms) => setTimeout(f, ms), clear: (h) => clearTimeout(h) };
 
-/** Per game, only the newest load may show: an answer to an older load of the same game is dropped, and so is any
+/** Per game (or per view, by its own name), only the newest load may show: an answer to an older load of the same game is dropped, and so is any
  * answer once another game is on screen. A load of another game never invalidates this one's.
- * One that fails fails for whoever waits for it, whichever it is; lost is told only if it would have been shown. So is late, once, when it takes WAIT_MS. */
-export function perGame(clock: Clock = REAL) {
-  const last = new Map<number, number>(), going = new Map<number, unknown>(); // going: the newest of each that hasn't ended, with its time
+ * One that fails fails for whoever waits for it, whichever it is; lost is told only if it would have been shown. So is late, once, when it takes that long. */
+export function perGame<K extends number | string = number>(clock: Clock = REAL) {
+  const last = new Map<K, number>(), going = new Map<K, unknown>(); // going: the newest of each that hasn't ended, with its time
   let n = 0, stopped = false;
-  const end = (id: number) => {
+  const end = (id: K) => {
     clock.clear(going.get(id));
     going.delete(id);
   };
-  async function run<T>(id: number, ask: () => Promise<T>, current: () => number | null, lost?: (e: unknown) => void, late?: () => void): Promise<T | null> {
+  async function run<T>(id: K, ask: () => Promise<T>, current: () => K | null, lost?: (e: unknown) => void, late?: () => void, wait = WAIT_MS): Promise<T | null> {
     const k = ++n;
     end(id);
     last.set(id, k);
     const shows = () => last.get(id) === k && current() === id;
-    going.set(id, late && !stopped ? clock.set(() => { if (shows()) late(); }, WAIT_MS) : undefined);
+    going.set(id, late && !stopped ? clock.set(() => { if (shows()) late(); }, wait) : undefined);
     try {
       const r = await ask();
       return shows() ? r : null;
@@ -35,7 +35,7 @@ export function perGame(clock: Clock = REAL) {
   }
   return Object.assign(run, {
     /** The newest load of that game is still to end */
-    pending: (id: number) => going.has(id),
+    pending: (id: K) => going.has(id),
     /** The panel closes: no time runs any more */
     stop: () => {
       stopped = true;
@@ -43,7 +43,7 @@ export function perGame(clock: Clock = REAL) {
     },
   });
 }
-export type Loads = ReturnType<typeof perGame>;
+export type Loads = ReturnType<typeof perGame<number>>;
 
 /** What Content.reload asks the backend and Steam for a game, all at once */
 export type GameFetch<G, D, T, S> = {

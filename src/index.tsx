@@ -55,7 +55,7 @@ import * as M from "./measure";
 import { DiagnosisRow } from "./diagnosisui";
 import { AdvancedSettings, AiLegend, AiMark, ProposalChip, RS_CSS, ResearchCard, forgetOutcome, researchEvent } from "./researchui";
 import { reloadOn } from "./research";
-import { loadGame, perGame } from "./loads";
+import { loadGame, perGame, WAIT_MS } from "./loads";
 import { look } from "./look";
 import { Another, another, looks, readsOf, orUnsteady, Unsteady, steady, strays } from "./looks";
 import { order } from "./order";
@@ -2514,6 +2514,33 @@ const deltaText = (d: number) => (d < 0 ? t("m3.less", { n: watts(-d) }) : d > 0
 
 type MView = { kind: "ses"; id: string } | { kind: "cmp"; id: string } | null;
 
+const POLL_MS = 30000;
+/** One of Measure's two reads, each on its own: what's shown of the view on screen (key), and what asks for it. The poll asks for nothing while one's still to
+ * answer; only the player does, or another view. With no answer in a while (two polls, with something on screen) it's said as not updated, with a way to
+ * try again; a slow one is shown whenever it comes, if it's still the last one asked for. */
+function useMeasured<T extends { appid?: number; goal?: string | null; fps?: number | null }>(key: string, ask: () => Promise<T>, onAnother: () => void) {
+  const [got, setGot] = useState<M.Slot<T> | null>(null);
+  const [again, setAgain] = useState<string | null>(null); // the view the player asked for again: its button stays meanwhile, with the pad's focus
+  const loads = useRef(perGame<string>()).current;
+  const now = useRef<{ key: string | null; got: typeof got; again: string | null }>({ key, got, again });
+  now.current = { key, got, again };
+  useEffect(() => () => { loads.stop(); now.current = { key: null, got: null, again: null }; }, []);
+  const failed = () => setGot((p) => M.settle(p, key, { ok: false })); // (what there was of this view stays, marked)
+  const load = (pressed = false) => {
+    const has = now.current.got?.key === key && now.current.got.d !== undefined;
+    const done = () => setAgain((x) => (x === key && !loads.pending(key) ? null : x));
+    void loads(key, ask, () => now.current.key, (e) => (e instanceof Another ? onAnother() : failed()), () => { failed(); setAgain(null); }, has && !pressed ? 2 * POLL_MS : WAIT_MS)
+      // (one for another game, priority or target is never shown)
+      .then((d) => { if (d && M.current(key, d, 0, 0)) setGot((p) => M.settle(p, key, { ok: true, d, at: Date.now() })); })
+      .catch(() => {}).then(done);
+  };
+  return {
+    got: got?.key === key ? got : null, load, again: again === key,
+    poll: () => { if (!loads.pending(key)) load(); },
+    retry: () => { if (now.current.again !== key) setAgain((now.current.again = key)), load(true); },
+  };
+}
+
 function MeasureTab({
   appid, whose, onStray, cameBack, goal, goalLabel, fps, active, onCompat, tr, running = false,
 }: {
@@ -2521,60 +2548,27 @@ function MeasureTab({
   tr?: Trial; running?: boolean;
 }) {
   const key = M.viewKey(appid, goal, fps);
-  const [ses, setSes] = useState<M.Slot<MeasureSessions> | null>(null);
-  const [evd, setEvd] = useState<M.Slot<MeasureEvidence> | null>(null);
   const [view, setView] = useState<MView>(null);
   const [back, setBack] = useState<string | null>(null); // the row to focus again when coming back from a detail
-  const [again, setAgain] = useState<string | null>(null); // the view being asked for again: its button stays meanwhile, with the pad's focus
-  const seq = useRef({ s: 0, e: 0 });
-  const viewRef = useRef(key);
-  viewRef.current = key;
-  const read = readsOf(look, whose);
-
-  const loadSes = () => {
-    const n = ++seq.current.s;
-    const k = key;
-    read<MeasureSessions>("get_sessions")(appid, goal, fps)
-      .then((d) => {
-        // a late answer for another game, priority or target is dropped, never shown
-        if (M.current(viewRef.current, d, n, seq.current.s)) setSes((p) => M.settle(p, k, { ok: true, d, at: Date.now() }));
-      })
-      .catch((e) => {
-        if (e instanceof Another) return onStray(appid, whose);
-        // a failed refresh keeps the last good data of this view, marked as not updated (M.settle)
-        if (n === seq.current.s && viewRef.current === k) setSes((p) => M.settle(p, k, { ok: false }));
-      })
-      .finally(() => { if (n === seq.current.s) setAgain(null); });
-  };
-  const loadEv = () => {
-    const n = ++seq.current.e;
-    const k = key;
-    read<MeasureEvidence>("energy_evidence")(appid, goal, fps)
-      .then((d) => {
-        if (M.current(viewRef.current, d, n, seq.current.e)) setEvd((p) => M.settle(p, k, { ok: true, d, at: Date.now() }));
-      })
-      .catch((e) => {
-        if (e instanceof Another) return onStray(appid, whose);
-        if (n === seq.current.e && viewRef.current === k) setEvd((p) => M.settle(p, k, { ok: false }));
-      });
-  };
+  const read = readsOf(look, whose), another = () => onStray(appid, whose);
+  const ses = useMeasured(key, () => read<MeasureSessions>("get_sessions")(appid, goal, fps), another);
+  const evd = useMeasured(key, () => read<MeasureEvidence>("energy_evidence")(appid, goal, fps), another);
   useEffect(() => {
     setView(null);
     setBack(null);
   }, [key]);
+  const loaded = useRef(""); // the view, and the time it was loaded again for being another's: what was asked for before isn't for it
   useEffect(() => {
     if (!active) return;
-    loadSes();
-    loadEv();
-    const iv = setInterval(() => {
-      loadSes();
-      loadEv();
-    }, 30000);
+    const mine = `${key}|${cameBack}`, both = [ses, evd];
+    both.forEach((x) => (loaded.current === mine ? x.poll() : x.load()));
+    loaded.current = mine;
+    const iv = setInterval(() => both.forEach((x) => x.poll()), POLL_MS);
     return () => clearInterval(iv);
   }, [key, active, cameBack]);
 
-  const s = ses?.key === key ? ses : null;
-  const e = evd?.key === key ? evd : null;
+  const s = ses.got, e = evd.got;
+  const evAgain = <DialogButton className="aa-secondary" onClick={evd.retry}>{t(evd.again ? "common.retrying" : "m3.retry")}</DialogButton>;
   if (!s || (!s.d && !s.err)) {
     return (
       <div className="aa-card aa-pane">
@@ -2590,8 +2584,8 @@ function MeasureTab({
         <div className="aa-card aa-pane aa-m3-warnb">
           <div className="aa-sub">{t("m3.err.title")}</div>
           <div className="aa-note">{t("m3.err.body")}</div>
-          <DialogButton className="aa-secondary" onClick={() => { if (again === key) return; setAgain(key); loadSes(); loadEv(); }}>
-            {t(again === key ? "common.retrying" : "m3.retry")}
+          <DialogButton className="aa-secondary" onClick={() => { ses.retry(); evd.poll(); }}>
+            {t(ses.again ? "common.retrying" : "m3.retry")}
           </DialogButton>
         </div>
       </div>
@@ -2717,6 +2711,7 @@ function MeasureTab({
   }
 
   // ---- the tab (screens 01, 02, 04, 05, 08, 09)
+  const diff = !!grp && grp.n > 0 && (grp.n_w ?? 0) > 0; // the comparisons' card is there: it has the evidence's own "try again"
   const inGroup = hist.filter((h) => h.kind === "ses" && h.gk === goal && h.tgt === fps);
   const sessions = hist.filter((h) => h.kind === "ses");
   const open = (v: MView, rowKey: string) => {
@@ -2731,7 +2726,7 @@ function MeasureTab({
             <FaExclamationTriangle size={11} />
             <span>{t("m3.stale.ses", { time: since(s) })}</span>
           </div>
-          <DialogButton className="aa-secondary" onClick={() => { loadSes(); loadEv(); }}>{t("m3.retry")}</DialogButton>
+          <DialogButton className="aa-secondary" onClick={() => { ses.retry(); evd.poll(); }}>{t(ses.again ? "common.retrying" : "m3.retry")}</DialogButton>
         </div>
       )}
       {tr && <TrialCard appid={appid} game={appName(appid)} tr={tr} running={running} place="top" />}
@@ -2789,7 +2784,7 @@ function MeasureTab({
           <div className="aa-note">{t("m3.sum.none", { goal: goalLabel, fps })}</div>
         </div>
       ) : null}
-      {grp && grp.n > 0 && (grp.n_w ?? 0) > 0 && (
+      {diff && (
         <div className={"aa-card aa-pane" + (e?.err ? " aa-m3-warnb" : "")}>
           <div className="aa-goal-h">
             <span className="aa-sub">{t("m3.diff.title")}</span>
@@ -2801,7 +2796,7 @@ function MeasureTab({
                 <FaExclamationTriangle size={11} />
                 <span>{t("m3.stale.ev", { time: since(e) })}</span>
               </div>
-              <DialogButton className="aa-secondary" onClick={() => loadEv()}>{t("m3.retry")}</DialogButton>
+              {evAgain}
             </>
           )}
           {!e ? (
@@ -2809,7 +2804,7 @@ function MeasureTab({
           ) : e.err ? (
             <>
               <div className="aa-note aa-m3-body">{t("m3.diff.err")}</div>
-              <DialogButton className="aa-secondary" onClick={() => { setEvd(null); loadEv(); }}>{t("m3.retry")}</DialogButton>
+              {evAgain}
             </>
           ) : observed.length === 0 ? (
             <div className="aa-note aa-m3-body">
@@ -2854,12 +2849,14 @@ function MeasureTab({
         <div className="aa-card aa-pane">
           <div className="aa-sub">{t("m3.pl.title", { fps })}</div>
           <div className="aa-note aa-m3-body">{t("m3.pl.err")}</div>
+          {e.err && !diff && evAgain}
         </div>
       )}
       {sessions.length > 0 && fps && limits && (
         <div className="aa-card aa-pane">
           <div className="aa-sub">{t("m3.pl.title", { fps })}</div>
           {e?.stale && <div className="aa-note">{t("m3.pl.stale", { time: since(e) })}</div>}
+          {e?.stale && !diff && evAgain}
           <Verdict tone={limits.tone}>{said(limits.head)}</Verdict>
           {limits.why && <div className="aa-note aa-m3-body">{said(limits.why)}</div>}
           {limits.rows.length > 0 && <KV rows={limits.rows.map((r) => [t("m3.pl.row", { w: watts(r.w) }), said(r.line)])} />}
