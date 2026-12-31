@@ -2276,17 +2276,17 @@ function GameList() {
   const [retry, setRetry] = useState<"try" | "again" | null>(null); // it can be asked for again. again: it has been
   const [both, setBoth] = useState(false); // LISTS_MAX are on their way: there's nothing to press till one of them ends
   const asking = useRef(false), here = useRef(true), asked = useRef(0), shown = useRef(0), going = useRef(0), times = useRef<ReturnType<typeof setTimeout>[]>([]);
-  const quiet = () => times.current.splice(0).forEach((h) => clearTimeout(h));
+  const stopTimes = () => times.current.splice(0).forEach((h) => clearTimeout(h));
   const now = (n: number) => { going.current += n; if (here.current) setBoth(going.current >= LISTS_MAX); };
   // A call to the backend has no time of its own, and may never end. Taking long isn't having failed: whatever comes is shown, unless one asked for later already has been.
   // Never asked for again by itself, and one at a time till it's been LIST_LONG_MS: then the player may, once. With both still on their way it waits for either.
   const load = () => {
-    if (asking.current || going.current >= LISTS_MAX || !here.current) return;
+    if (asking.current || going.current >= LISTS_MAX || shown.current || !here.current) return; // (shown: a button of before the list came asks for nothing)
     asking.current = true;
     const k = ++asked.current;
     now(1);
     setRetry((x) => (x && going.current < LISTS_MAX ? "again" : null));
-    quiet();
+    stopTimes();
     times.current = [
       setTimeout(() => setWhy("slow"), WAIT_MS),
       setTimeout(() => { asking.current = false; setRetry("try"); }, LIST_LONG_MS),
@@ -2294,17 +2294,17 @@ function GameList() {
     listGames().then((r) => {
       now(-1);
       if (!here.current) return;
-      quiet(), asking.current = false;
+      stopTimes(), asking.current = false;
       if (k > shown.current) shown.current = k, setItems(r);
     }, () => {
       now(-1);
-      if (here.current && k === asked.current) quiet(), asking.current = false, setWhy("failed"), setRetry("try");
+      if (here.current && k === asked.current) stopTimes(), asking.current = false, setWhy("failed"), setRetry("try");
     });
   };
   useEffect(() => {
     here.current = true;
     load();
-    return () => { here.current = false; quiet(); };
+    return () => { here.current = false; stopTimes(); };
   }, []);
   const installed = (id: number) => {
     try {

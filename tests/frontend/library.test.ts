@@ -427,6 +427,25 @@ await test("one that takes long is shown when it comes, whenever it is", async (
   }
 });
 
+await test("the button of before, pressed once the list has come: there's nothing to ask for again", async () => {
+  const press = (v: any) => v.nodes((n: Node) => n.type === "DialogButton")[0].props.onClick;
+  for (const lang of LANGS) for (const games of [[], [GAME]]) {
+    const then = games.length ? ONE : NONE, a = waited(lang), b = waited(lang);
+    await a.end(0, "no");
+    const failed = press(a.v);
+    failed(), await a.pass(0);
+    const trying = press(a.v);
+    await a.end(1, games), a.same(then, "it came");
+    await b.pass(60000);
+    const slow = press(b.v);
+    await b.end(0, games), b.same(then, "it came by itself");
+    for (const old of [failed, trying]) old(), await a.pass(60000);
+    slow(), await b.pass(60000);
+    a.same(then, "as it was"), b.same(then, "as it was");
+    eq([a.c.lists.length, a.c.timers.size, b.c.lists.length, b.c.timers.size], [2, 0, 1, 0], `${lang}, ${games.length}`);
+  }
+});
+
 await test("two on their way: either is shown as it comes, and the older never takes the place of the newer", async () => {
   for (const lang of LANGS) for (const ms of [0, 1000, 120000]) {
     const a = waited(lang), b = waited(lang);
