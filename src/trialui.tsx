@@ -272,9 +272,9 @@ export function TrialCard({ appid, game, tr, running, place }: {
   const m = tr.m;
   const offer = tr.data?.offer ?? null;
   const tv = tr.data?.trial ?? null;
-  if (tr.err && place === "top") {
-    // never silently gone: a refused restore may be behind it
-    return (
+  if (tr.err) {
+    // never silently gone: a refused restore may be behind it. Said once, at the top; and what was offered before isn't any more till it's read again
+    return place === "bottom" ? null : (
       <div className="aa-card aa-pane aa-tr aa-tr-warn">
         <div className="aa-tr-h">
           <FaExclamationTriangle size={13} />

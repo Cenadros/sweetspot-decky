@@ -2,6 +2,7 @@
 // bring back an older state. Run: node --experimental-strip-types tests/frontend/loads.test.ts (CI: frontend job).
 import { readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
+import * as TR from "../../src/trial.ts";
 import { loadGame, perGame, WAIT_MS } from "../../src/loads.ts";
 import { another, Another, looks, orUnsteady, readsOf, steady, strays, Unsteady } from "../../src/looks.ts";
 import { attempts } from "../../src/attempts.ts";
@@ -1245,29 +1246,30 @@ await test("Measure's evidence doesn't come: there's one button to try it again,
 });
 
 const TRIAL_SRC = readFileSync(new URL("../../src/trialui.tsx", import.meta.url), "utf8");
-const TRIAL = ts.transpileModule([["const listeners = new Set", "// ----- \"Entendido\""], [TRIAL_SRC.includes("const SLOW_MS") ? "const SLOW_MS" : "export function useTrial(", "export type Trial = "], ["export function TrialCard({", "  if (!m) return null;\n  const bottom"]]
+const trialCode = (cardEnd: string, rest: string) => ts.transpileModule([["const listeners = new Set", "// ----- \"Entendido\""], [TRIAL_SRC.includes("const SLOW_MS") ? "const SLOW_MS" : "export function useTrial(", "export type Trial = "], ["const ICON = {", cardEnd]]
   .map(([from, to]) => { const i = TRIAL_SRC.indexOf(from), j = TRIAL_SRC.indexOf(to, i); if (i < 0 || j < 0) throw new Error(`the trial's code moved: ${from}`); return TRIAL_SRC.slice(i, j).replaceAll("export function", "function"); })
-  .join("\n") + `  return "card " + tr.data?.trial;\n}`, JSX).outputText;
+  .join("\n") + rest, JSX).outputText;
+const TRIAL = trialCode("  if (!m) return null;\n  const bottom", `  return "card " + tr.data?.trial;\n}`), TRIAL_WHOLE = trialCode("// ----- screen 20", "");
 /** The guided trial's reading as it's written in src/trialui.tsx, with its card when it can't be read and its notices. takes: seconds each one takes; with none, the test answers */
-function guided(takes?: number, more: any = {}) {
+function guided(takes?: number, more: any = {}, whole = false) { // whole: the two places of the card, as they're drawn
   const cells: any[] = [], on = pad(), asked: { appid: number; ok: (word: unknown) => void; no: (e?: unknown) => void }[] = [], strayed: unknown[] = [];
   const timers = new Map<number, [number, () => void, number]>();
-  let at = 0, due = true, now = 0, last = 0, run: (() => void)[] = [], tr: any = null;
+  let at = 0, due = true, now = 0, last = 0, run: (() => void)[] = [], tr: any = null, placed: any = {};
   let props: any = { appid: 1, active: true, running: true, whose: "A", onStray: (...x: unknown[]) => strayed.push(x), cameBack: 0, ...more };
   const timer = (f: () => void, ms: number, each = 0) => (timers.set(++last, [now + ms, f, each]), last), off = (i: any) => void timers.delete(i);
   const useState = (x: any) => { const i = at++; if (!(i in cells)) cells[i] = x; return [cells[i], (v: any) => { if (!Object.is(v, cells[i])) cells[i] = v, due = true; }]; };
   const useRef = (x: any) => { const i = at++; return (cells[i] ??= { current: x }); };
   const useEffect = (f: any, deps: unknown[]) => { const i = at++, was = cells[i]; if (was && was.deps.every((x: any, k: number) => Object.is(x, deps[k]))) return; run.push(() => { was?.end?.(); cells[i] = { deps, end: f() }; }); };
   const read = () => (appid: number) => new Promise((ok, no) => {
-    asked.push({ appid, ok: (word) => ok({ trial: word, offer: null, store_ok: true }), no: (e: unknown = new Error("made up")) => no(e) });
+    asked.push({ appid, ok: (word: any) => ok(whole ? { trial: null, offer: null, store_ok: true, ...word } : { trial: word, offer: null, store_ok: true }), no: (e: unknown = new Error("made up")) => no(e) });
     if (takes) { const x = asked.at(-1)!; timer(() => x.ok(`at ${now / 1000}`), takes * 1000); }
   });
   const env: Record<string, unknown> = { useState, useRef, useEffect, h, WAIT_MS, perGame: () => perGame<string>({ set: timer, clear: off }), readsOf: () => read, look: null, Another, t: String, num: String, toaster: { toast: () => {} },
-    TR: { model: (x: any) => x }, FOLDABLE: new Set(), acks: () => ({}), ackKey: String, setAck: () => {}, DialogButton: "DialogButton", FaExclamationTriangle: "icon", setInterval: (f: () => void, ms: number) => timer(f, ms, ms), clearInterval: off };
-  const made = new Function(...Object.keys(env), `${TRIAL}\nreturn { useTrial, TrialCard, trialEvent };`)(...Object.values(env));
-  const draw = () => { tr = made.useTrial(props.appid, props.active, props.running, props.whose, props.onStray, props.cameBack); on.drawn(made.TrialCard({ appid: props.appid, game: "", tr, running: props.running, place: "top" })); };
+    TR: whole ? TR : { model: (x: any) => x }, tt: (x: any) => x?.k ?? "", FaFlask: "icon", FaUndo: "icon", FaCheck: "icon", FaInfoCircle: "icon", Focusable: "Focusable", Fragment: "fragment", FOLDABLE: new Set(), acks: () => ({}), ackKey: String, setAck: () => {}, DialogButton: "DialogButton", FaExclamationTriangle: "icon", setInterval: (f: () => void, ms: number) => timer(f, ms, ms), clearInterval: off };
+  const made = new Function(...Object.keys(env), `${whole ? TRIAL_WHOLE : TRIAL}\nreturn { useTrial, TrialCard, trialEvent };`)(...Object.values(env));
+  const draw = () => { tr = made.useTrial(props.appid, props.active, props.running, props.whose, props.onStray, props.cameBack); const card = (place: string) => made.TrialCard({ appid: props.appid, game: "", tr, running: props.running, place }); placed = { top: card("top"), bottom: card("bottom") }; on.drawn(whole ? [placed.top, placed.bottom] : placed.top); };
   const settled = async () => { for (let i = 0; i < 12; i++) { while (due) due = false, at = 0, run = [], draw(), run.forEach((f) => f()); await tick(); } };
-  return { on, asked, timers, strayed, settled, api: () => tr, close: () => cells.forEach((x) => x?.end?.()), notice: async (id = 1) => { made.trialEvent(id, { kind: "made up" }); await settled(); },
+  return { on, asked, timers, strayed, settled, api: () => tr, at: (place: string) => JSON.stringify(placed[place]), close: () => cells.forEach((x) => x?.end?.()), notice: async (id = 1) => { made.trialEvent(id, { kind: "made up" }); await settled(); },
     goes: async (x: any) => { props = { ...props, ...x }, due = true; await settled(); },
     pass: async (s: number, each = () => {}) => {
       for (const end = now + s * 1000; now < end; each()) {
@@ -1347,6 +1349,26 @@ await test("the guided trial of another game, another owner, a game that's start
   await m.notice(), m.asked[7].no(new Another()), await m.settled();
   eq([m.asked.length, m.strayed.length, m.on.screen(), m.timers.size], [8, 1, "card undefined", 0]);
   eq(unheard, []);
+});
+
+await test("the guided trial can't be read, or takes too long, with something offered before: it's said once, at the top, and nothing's offered below till it's read again", async () => {
+  const offers = { manual: [{ ok: true, mode: "manual" }, "tr.continue"], steam: [{ ok: true, mode: "manual", note: "profile_not_ours" }, "tr.continue"], auto: [{ ok: true, mode: "auto" }, "tr.entry.btn"] } as const;
+  for (const [mode, [offer, start]] of Object.entries(offers)) for (const how of ["fails", "late"] as const) for (const then of ["offered", "no longer", "under way"] as const) {
+    const m = guided(undefined, { running: false }, true), what = `${mode}, ${how}, ${then}`;
+    await m.settled();
+    if (how === "late") await m.pass(15), eq([m.on.screen().includes("tr.loadErr"), m.at("bottom")], [true, "null"], `${what}: nor the first time`);
+    m.asked[0].ok({ offer }), await m.settled();
+    eq([m.at("top"), m.at("bottom").includes(start)], ["null", true], `${what}: offered below`);
+    await m.pass(how === "late" ? 15 : 30); // (the poll)
+    if (how === "late") await m.pass(59), eq([m.at("top"), m.at("bottom").includes(start)], ["null", true], `${what}: in time`), await m.pass(1);
+    else m.asked[1].no(), await m.settled();
+    eq([m.at("top").includes("tr.loadErr"), m.at("top").includes(RETRY), m.at("bottom"), m.on.screen().split("tr.loadErr").length], [true, true, "null", 2], `${what}: only the error`);
+    m.on.down(), eq(m.on.button(), RETRY, what), m.on.press(), await m.settled();
+    eq([m.on.button(), m.at("bottom")], [AGAIN, "null"], `${what}: nor while it's tried again`);
+    m.asked.at(-1)!.ok(then === "offered" ? { offer } : then === "no longer" ? { offer: { ok: false, why: "running" } } : { offer, trial: { id: "x", state: "ready_1", limit_a: 15 } }), await m.settled();
+    eq([m.on.screen().includes("tr.loadErr"), m.at("bottom").includes(start), m.at("top") === "null", m.at("bottom") === "null"], [false, then === "offered", then !== "under way", then === "under way"], `${what}: as it's read`);
+    if (then === "no longer") eq(m.at("bottom").includes("DialogButton"), false, `${what}: why, and nothing to press`);
+  }
 });
 
 console.log(`\n${passed}/${passed + failed} passed`);
