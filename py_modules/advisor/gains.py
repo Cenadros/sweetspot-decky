@@ -231,8 +231,10 @@ def compare(ref: list, cand: list, prints: tuple | None = None) -> dict:
     split = {}
     for m in MEASURES:
         a, b = [_figure(r, m) for r in ref], [_figure(r, m) for r in cand]
-        if None in a or None in b:
-            continue  # not measured in one of them: it says nothing, and it isn't zero
+        if m == "low":  # one session whose lows can't be compared says nothing of them, and doesn't hide what the others do
+            a, b = ([x for x in s if x is not None] for s in (a, b))
+        if None in a or None in b or min(len(a), len(b)) < NEED:
+            continue  # not measured in one of them, or the lows in fewer than two of a side: it says nothing, and it isn't zero
         mid, to, n = _median(a), _median(b), noise(m, a, b)
         d = to - mid
         out[m] = {"from": round(mid, 1), "to": round(to, 1), "delta": round(d, 1), "rel": round(d / mid, 4) if mid else 0, "noise": round(n, 1), "way": _way(d, n)}
