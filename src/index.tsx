@@ -40,7 +40,7 @@ import {
   pdcWriteTdp,
 } from "./pdc";
 import * as launchMerge from "./launch";
-import { readFps } from "./lab";
+import { orIf, readFps, whileOn } from "./lab";
 import { fullCharge, hoursText, type Battery } from "./battery";
 import { claim, liveLimit, powerOrder, powerView } from "./power";
 import { lang, locale, setDynamic, t, tx } from "./i18n";
@@ -3276,12 +3276,15 @@ async function sampleSession(appid: number) {
   sampling.add(appid);
   try {
     await new Promise((r) => setTimeout(r, 60000)); // let the initial loading pass
-    while ((Router as any).RunningApps?.some((a: any) => Number(a.appid) === appid)) {
-      if (Number((Router as any).MainRunningApp?.appid) === appid) {
-        // 4 s of FPS with our own reader (Panel as fallback)
-        const f = await readFps(appid, 4);
-        // the player may have left the game while it was being read: that reading isn't the game's
-        const avg = f && Number((Router as any).MainRunningApp?.appid) === appid ? f.avg : null;
+    // Open by Steam's list. null: there's no list, or it fails. That leaves a reading out, but only a list without it is a close, whatever Steam gives as the one on screen
+    const open = orIf(() => ((Router as any).RunningApps?.some((a: any) => Number(a.appid) === appid) ?? null) as boolean | null, null);
+    const on = orIf(() => open() === true && Number((Router as any).MainRunningApp?.appid) === appid, false);
+    while (open() !== false) {
+      if (on()) {
+        // 4 s of FPS with our own reader (Panel as fallback). The player may leave the game while it's being read, and be back by the end:
+        // what isn't drawn meanwhile would look like a freeze, and that reading isn't the game's
+        const f = await whileOn(on, () => readFps(appid, 4));
+        const avg = f ? f.avg : null;
         if (f && avg != null) await addFps(appid, avg, f.low, f.n, f.source).catch(() => {});
         // In-game warnings: suggestions only, tapping opens SweetSpot on the game
         const warns = await liveCheck(appid, avg).catch(() => [] as LiveWarn[]);

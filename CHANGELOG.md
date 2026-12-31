@@ -155,6 +155,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Fewer watts or better graphics are only suggested when the target held smoothly in two such sessions. If it stops
   holding afterwards, SweetSpot suggests going back, and doesn't offer that same change again until the game is updated. A
   suggestion you haven't applied yet is withdrawn if the game stops holding its target.
+- Leaving the game for a moment and coming back no longer counts as if it had frozen when judging how smoothly it runs.
 - Measure says "Target reached" only of sessions that held it smoothly. It counts apart the ones that weren't steady, and
   the ones it can't tell, as those from before this version.
 - SweetSpot no longer blames the processor for a missed target: when it can't tell the cause, it says so.
@@ -371,6 +372,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Bajar vatios o subir gráficos solo se propone si el objetivo se mantuvo con fluidez en dos partidas así. Si después
   deja de cumplirse, SweetSpot propone volver atrás y no ofrece ese mismo cambio hasta que el juego se actualice. Una
   propuesta que aún no aplicaste se retira si el juego deja de cumplir su objetivo.
+- Salir un momento del juego y volver ya no cuenta como si se hubiera congelado al juzgar con qué fluidez va.
 - Medir dice «Objetivo alcanzado» solo de las partidas que lo mantuvieron con fluidez. Cuenta aparte las que no fueron
   estables y las que no se pueden saber, como las anteriores a esta versión.
 - SweetSpot ya no culpa al procesador cuando no se alcanza el objetivo: si no puede saber la causa, lo dice.
