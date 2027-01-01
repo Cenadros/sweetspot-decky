@@ -4,6 +4,7 @@
 // Run: node --experimental-strip-types tests/frontend/library.test.ts (CI: frontend job).
 import { readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
+import { orIf } from "../../src/lab.ts";
 import { en } from "../../src/i18n/en.ts";
 import { es } from "../../src/i18n/es.ts";
 
@@ -30,7 +31,8 @@ const CODE = [
   piece(index, "function GameList() {", "/** A collapsed list inside a card"),
   piece(index, "function Chip({", "function Row({"),
   piece(index, "function LibraryButton({", "function patchLibraryApp("),
-  piece(index, "function onAllyEvent(", "  if (kind === \"learn_cmd\")") + "}",
+  piece(index, "function steamAppId()", "function appName("),
+  piece(index, "let opening: ", "\n// ------------------------------------------------------------- custom icon"),
 ].join("\n").replace(/^export /gm, "");
 const ms = (text: string, name: string) => Number(piece(text, `const ${name} = `, ";").split("= ")[1]);
 const js = ts.transpileModule(CODE, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None, jsx: ts.JsxEmit.React, jsxFactory: "h", jsxFragmentFactory: "Fragment" } }).outputText;
@@ -51,6 +53,7 @@ function console_(lang: "es" | "en") {
     await settle();
   };
   const status: Held[] = [], lists: Held[] = [], watts: Held[] = [], toasts: any[] = [], went: string[] = [], events = new Map<string, Set<(e: any) => void>>();
+  const page = { pathname: "/library/home" as string | undefined, takes: 0 }, steam: any = { RunningApps: [], MainRunningApp: undefined, WindowStore: { GamepadUIMainWindowInstance: { m_history: { location: page } } } };
   const ask = (to: Held[]) => (of = 0) => new Promise<any>((ok, no) => to.push({ of, ok, no: () => no(new Error("made up")) }));
   let hooks: any[] = [], at = 0, dirty = false;
   const useState = (first: any) => {
@@ -68,12 +71,12 @@ function console_(lang: "es" | "en") {
   const env: Record<string, unknown> = {
     dict: lang === "es" ? es : en, es, useState, useRef, useEffect, h: (type: any, props: any, ...children: any[]): Node => ({ type, props: props ?? {}, children }), Fragment: "fragment",
     listGames: ask(lists), gameStatus: ask(status), pdcTdp: ask(watts), PRESET_LABEL: PRESET[lang], appName: (a: number) => `Game ${a}`, openAllyTab: () => went.push("panel"),
-    Navigation: { Navigate: (x: string) => went.push(x) }, toaster: { toast: (x: any) => toasts.push(x) }, CSS: "", RS_CSS: "", WAIT_MS: ms(src("loads.ts"), "WAIT_MS"), LIST_LONG_MS: ms(index, "LIST_LONG_MS"), LISTS_MAX: ms(index, "LISTS_MAX"), Focusable: "Focusable", DialogButton: "DialogButton", Spinner: "Spinner", AllyIcon: "icon",
-    UpdateCard: none, AdvancedSettings: none, DiagnosisRow: none, UpdateFooter: none, UpdateToggle: none, lastTab: "", steamPerfWant: none, steamPerfTrial: none, trialEvent: none,
+    Navigation: { Navigate: (x: string) => { went.push(x), page.takes ? page.takes < Infinity && timers.set(++id, [now + page.takes, () => (page.pathname = x)]) : (page.pathname = x); } }, toaster: { toast: (x: any) => toasts.push(x) }, CSS: "", RS_CSS: "", WAIT_MS: ms(src("loads.ts"), "WAIT_MS"), LIST_LONG_MS: ms(index, "LIST_LONG_MS"), LISTS_MAX: ms(index, "LISTS_MAX"), Focusable: "Focusable", DialogButton: "DialogButton", Spinner: "Spinner", AllyIcon: "icon",
+    UpdateCard: none, AdvancedSettings: none, DiagnosisRow: none, UpdateFooter: none, UpdateToggle: none, lastTab: "medir", Router: steam, orIf, tx: String, researchEvent: none, researchListeners: new Set(), steamPerfWant: none, steamPerfTrial: none, trialEvent: none,
     window: { appStore: { GetAppOverviewByAppID: () => ({ installed: true }) }, addEventListener: (n: string, f: any) => void (events.get(n) ?? events.set(n, new Set()).get(n)!).add(f), removeEventListener: (n: string, f: any) => void events.get(n)?.delete(f) },
     setTimeout: (f: () => void, ms: number) => (timers.set(++id, [now + ms, f]), id), clearTimeout: (k: number) => void timers.delete(k),
   };
-  const made = new Function(...Object.keys(env), `${js}\nreturn { GameList, LibraryButton, onAllyEvent, PANEL_SAVED };`)(...Object.values(env));
+  const made = new Function(...Object.keys(env), `${js}\nreturn { GameList, LibraryButton, onAllyEvent, PANEL_SAVED, tab: () => lastTab };`)(...Object.values(env));
   /** One of them on screen, drawn again as its state changes */
   const show = (C: (p: any) => Node, first: any = {}) => {
     const mine: any[] = [];
@@ -109,7 +112,7 @@ function console_(lang: "es" | "en") {
       close: () => mine.forEach((x) => x?.off?.()),
     };
   };
-  return { made, show, status, lists, watts, toasts, went, pass, timers, fire: (n: string, detail: unknown) => events.get(n)?.forEach((f) => f({ detail })) };
+  return { made, steam, page, show, status, lists, watts, toasts, went, pass, timers, fire: (n: string, detail: unknown) => events.get(n)?.forEach((f) => f({ detail })) };
 }
 const LANGS = ["es", "en"] as const;
 const dict = { es, en } as Record<string, Record<string, string>>;
@@ -545,6 +548,136 @@ await test("closed while it takes long: no time's left running, nothing's change
     eq([says(), c.lists.length, w.text().includes("Game 1"), button().length], [before, n + 2, false, 0], `${lang}, ${ms}, ${again}`);
     w.close();
     eq(c.timers.size, 0);
+  }
+});
+
+/** The notices that can be pressed, and the tab each one goes to (null: the one there was) */
+const PRESSED: [string, string, string | null][] = [
+  ...["learning", "first_close", "gfx_applied", "gfx_failed", "improve"].map((k): [string, string, string] => ["notice", JSON.stringify({ kind: k }), "perfil"]),
+  ["notice", JSON.stringify({ kind: "status", watts: 12 }), "perfil"],
+  ["research", JSON.stringify({ ok: true, presets: 3 }), "perfil"], ["research", JSON.stringify({ ok: false, error: "made up" }), "perfil"],
+  ["crash", JSON.stringify({ dur: 30, reasons: [] }), "juego"], ["crash", JSON.stringify({ dur: 900, reasons: ["made up"] }), "juego"],
+  ["status", JSON.stringify({ by: "ok", kept: 3, total: 3 }), null], ["status", JSON.stringify({ by: "user", kept: 2, total: 3, n_menu: 1 }), null],
+];
+const PAGE = "/library/app/1", on = (c: any, ...open: number[]) => { c.steam.RunningApps = open.map((appid) => ({ appid })), c.steam.MainRunningApp = open.length ? { appid: open[0] } : undefined; };
+/** That notice about game 1, there to be pressed */
+async function told(kind: string, detail: string, ...open: number[]) {
+  const c = console_("en");
+  on(c, ...open), c.made.onAllyEvent(kind, 1, detail), await c.pass(0);
+  eq([c.toasts.length, typeof c.toasts[0]?.onClick], [1, "function"], `${kind} ${detail}`);
+  return { c, press: () => c.toasts[0].onClick(), is: (went: string[], tab: string | null, what: string) => eq([c.went, c.made.tab()], [went, tab ?? "medir"], `${kind} ${detail}, ${what}`) };
+}
+
+await test("a game's notice, pressed with it closed or on screen: to its page, and the panel there on its tab. Right after a crash too", async () => {
+  for (const [kind, detail, tab] of PRESSED) for (const [what, before, after] of [
+    ["closed", [], []], ["on screen", [1], [1]], ["it has just crashed, and Steam still gives it", [1], []], ["it's opened again meanwhile", [], [1]], ["another one open behind it", [1, 2], [1, 2]],
+    ["another one closed meanwhile", [2], []],
+  ] as [string, number[], number[]][]) {
+    const { c, press, is } = await told(kind, detail, ...before);
+    press(), is([PAGE], null, `${what}: first its page`);
+    await c.pass(200), on(c, ...after), await c.pass(199), is([PAGE], null, what);
+    await c.pass(1), is([PAGE, "panel"], tab, what);
+    eq(c.timers.size, 0);
+  }
+});
+
+await test("pressed with another game on screen, or one that comes before the panel does: to its page, but the panel isn't opened on the other, and the tab stays", async () => {
+  for (const [kind, detail] of PRESSED) for (const first of [[], [1], [2], [2, 1]]) for (const then of [[2], [2, 1]]) {
+    const { c, press, is } = await told(kind, detail, 1);
+    on(c, ...first), press(), await c.pass(399), on(c, ...then), await c.pass(1);
+    is([PAGE], null, `${first} → ${then}`), await c.pass(5000), is([PAGE], null, `${first} → ${then}, later`);
+    on(c), press(), await c.pass(400), eq(c.went, [PAGE, PAGE, "panel"], "and once the other's closed, pressing it again does");
+  }
+});
+
+await test("no game on screen, and another page by the time the panel would open, or none that's known: the panel isn't opened, and the tab stays", async () => {
+  for (const [kind, detail, tab] of PRESSED) for (const to of ["/library/app/2", "/library/app/11", "/library/home", "/library/app/", "", undefined]) {
+    const { c, press, is } = await told(kind, detail);
+    press(), await c.pass(399), (c.page.pathname = to), await c.pass(1), is([PAGE], null, `${to}`);
+    await c.pass(5000), is([PAGE], null, `${to}, later`);
+    press(), await c.pass(400), is([PAGE, PAGE, "panel"], tab, "pressed again");
+  }
+  for (const gone of ["WindowStore", "GamepadUIMainWindowInstance", "m_history", "location"]) {
+    const { c, press, is } = await told("crash", "{}");
+    let x = c.steam;
+    for (const k of ["WindowStore", "GamepadUIMainWindowInstance", "m_history", "location"]) { if (k === gone) { x[k] = undefined; break; } x = x[k]; }
+    press(), await c.pass(400), is([PAGE], null, `without ${gone}`);
+  }
+});
+
+await test("the game on screen goes before the page: on its own, the panel opens whatever page is behind it", async () => {
+  for (const [kind, detail, tab] of PRESSED) {
+    const { c, press, is } = await told(kind, detail, 1);
+    press(), await c.pass(100), (c.page.pathname = "/library/app/2"), await c.pass(300), is([PAGE, "panel"], tab, "another page behind");
+  }
+});
+
+await test("a game that has just crashed, with its page already there: the panel opens on it, on its tab", async () => {
+  for (const d of [{ dur: 30, reasons: [] }, { dur: 900, reasons: ["made up"] }]) {
+    const { c, press, is } = await told("crash", JSON.stringify(d), 1);
+    on(c), (c.page.pathname = PAGE), await c.pass(3000);
+    press(), await c.pass(399), is([PAGE], null, "not yet"), await c.pass(1), is([PAGE, "panel"], "juego", "its own");
+  }
+});
+
+await test("two games' notices pressed one right after the other: the panel opens once, on the last one and its tab", async () => {
+  for (const [first, second, tab] of [[1, 2, "juego"], [2, 1, "perfil"]] as const) for (const ms of [0, 100, 399]) {
+    const c = console_("en");
+    c.made.onAllyEvent("notice", 1, JSON.stringify({ kind: "improve" })), c.made.onAllyEvent("crash", 2, "{}");
+    const press = (a: number) => c.toasts[a - 1].onClick(), pages = [`/library/app/${first}`, `/library/app/${second}`];
+    press(first), await c.pass(ms), press(second), await c.pass(400 - ms);
+    eq([c.went, c.made.tab()], ms ? [pages, "medir"] : [[...pages, "panel"], tab], `${first}, ${second} after ${ms}: the first one's time`);
+    await c.pass(ms), eq([c.went, c.made.tab(), c.timers.size], [[...pages, "panel"], tab, 0], `${first}, ${second} after ${ms}`);
+  }
+});
+
+await test("Steam fails as it's asked what's on screen: to its page, and nothing's opened without knowing on which game", async () => {
+  for (const [kind, detail, tab] of PRESSED) {
+    const { c, press, is } = await told(kind, detail);
+    Object.defineProperty(c.steam, "MainRunningApp", { configurable: true, get: () => { throw new Error("made up"); } });
+    press(), await c.pass(400), is([PAGE], null, "it fails");
+    Object.defineProperty(c.steam, "MainRunningApp", { configurable: true, value: undefined });
+    press(), await c.pass(400), is([PAGE, PAGE, "panel"], tab, "and once it answers");
+  }
+});
+
+/** The notices of both games, each with its tab, and game 1's page there; a page takes that long to come */
+function both(takes: number) {
+  const c = console_("en");
+  c.made.onAllyEvent("notice", 1, JSON.stringify({ kind: "improve" })), c.made.onAllyEvent("crash", 2, "{}");
+  c.page.pathname = PAGE, c.page.takes = takes;
+  return { c, press: (a: number) => c.toasts[a - 1].onClick(), is: (went: unknown[], tab: string, what: string) => eq([c.went, c.made.tab()], [went, tab], what) };
+}
+const OTHER_PAGE = "/library/app/2";
+
+await test("two games' notices pressed, and the second one's page takes a while: the panel doesn't open on the first one meanwhile, and once it does it's on the second", async () => {
+  for (const at of [1, 300, 399]) {
+    const { c, press, is } = both(200);
+    press(1), await c.pass(at), press(2), await c.pass(199);
+    is([PAGE, OTHER_PAGE], "medir", `${at}: its page isn't there yet`);
+    for (let k = 0; k < 200; k++) await c.pass(1), is([PAGE, OTHER_PAGE], "medir", `${at}: nor once it is, before its time`);
+    await c.pass(1), is([PAGE, OTHER_PAGE, "panel"], "juego", `${at}: its own`);
+    await c.pass(5000), eq([c.went.length, c.timers.size], [3, 0], "once");
+  }
+});
+
+await test("the second one's page never comes, or comes too late: the panel isn't opened on either, and the tab stays", async () => {
+  for (const takes of [401, Infinity]) for (const at of [1, 300, 399]) {
+    const { c, press, is } = both(takes);
+    press(1), await c.pass(at), press(2);
+    for (let k = 0; k < 50; k++) await c.pass(20);
+    is([PAGE, OTHER_PAGE], "medir", `${takes}, ${at}`), eq(c.timers.size, 0);
+    c.page.takes = 0, press(1), await c.pass(400), is([PAGE, OTHER_PAGE, PAGE, "panel"], "perfil", "and pressed again once it does");
+  }
+});
+
+await test("the same game's notice pressed twice: the panel opens once, 400 ms after the last one; pressed after it has opened, it opens again", async () => {
+  for (const at of [0, 1, 300, 399]) {
+    const { c, press, is } = both(0);
+    press(1), await c.pass(at), press(1), await c.pass(399), is([PAGE, PAGE], "medir", `${at}`);
+    await c.pass(1), is([PAGE, PAGE, "panel"], "perfil", `${at}`);
+    await c.pass(5000), eq([c.went.length, c.timers.size], [3, 0]);
+    press(1), await c.pass(400), is([PAGE, PAGE, "panel", PAGE, "panel"], "perfil", "a later one");
   }
 });
 
