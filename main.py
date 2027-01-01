@@ -10586,7 +10586,7 @@ class Plugin:
                     if d.get(k) is not None:
                         who[k] = bool(d.get("player"))  # the player's value counts as theirs, never as SweetSpot's
             _set_last(appid, steam=st, steam_pending=pend, steam_player=who)
-        if "fps" in st or d.get("off"):  # what the player had set (_player_fps) isn't what there is any more, or it's noted there
+        if "fps" in confirmed or d.get("off"):  # only now isn't what the player had set (_player_fps) what there is any more
             getattr(self, "_sessions", {}).get(appid, {}).pop("steam_fps", None)
         try:
             if d.get("player"):  # what the player set, even while a write of SweetSpot's is still pending
@@ -10623,9 +10623,7 @@ class Plugin:
         ses = getattr(self, "_sessions", {}).get(int(appid))
         if ses is None:
             return []
-        ses["cap"] = _fps_now(appid)
-        if ses["cap"] is None:
-            ses["cap"] = ses.get("steam_fps") or None  # (_player_fps)
+        ses["cap"] = self._fps_on(appid, ses)
         if ses.get("target") and ses.get("preset"):  # the target as it is now: the player may have changed it mid-game
             ses["target"] = self._live_target(appid, ses)
         out = _live_warnings(ses, _played(ses), fps, _apu_temp(), _battery())
@@ -10690,21 +10688,35 @@ class Plugin:
                     _live_for(ses, ses["live_for"][0], v)
 
     def _player_fps(self, appid: int, ses: dict, fps: int):
-        """An FPS limit (0: none) that the player has just set in Steam with the game on screen. In a profile SweetSpot doesn't keep, the game's own or everybody's, it didn't know what
-        there was before: it's Steam saying that it's another one that tells. Only this session knows it, nothing is saved."""
-        last = _get_last(appid) or {}
-        if _steam_meant(appid, "fps") is None and not last.get("fps_cap"):
-            if "steam_fps" not in ses:
-                if "fps_limit" not in ses.setdefault("varied", []):
-                    ses["varied"].append("fps_limit")
-                ses["live_fps"] = []
-            ses["steam_fps"] = fps
+        """An FPS limit (0: none) that the player has just set in Steam with the game on screen: the one there is, whatever SweetSpot has saved or still waits for, until Steam
+        confirms another. It's another one than before unless that's known to be the same: by Steam's word, or by the one saved of a shortcut. What an older version saved, or a
+        request that waits, doesn't tell what there was, though it's the same number. Only this session knows it."""
+        if "steam_fps" in ses:
+            known, was = True, ses["steam_fps"]
+        else:
+            now = _fps_limit_now(appid)
+            known, was = now["source"] in ("confirmed", "saved"), now["value"] or 0
+        if not known or was != fps:
+            if "fps_limit" not in ses.setdefault("varied", []):
+                ses["varied"].append("fps_limit")
+            ses["live_fps"] = []
+        ses["steam_fps"] = fps
         self._note_ctx(appid, fps_limit=fps)
+
+    @staticmethod
+    def _fps_on(appid: int, ses: dict) -> int | None:
+        """The FPS limit the in-game warning goes by: the player's of this session (_player_fps), else the last one Steam confirmed, though another waits; without either, what's saved or asked for."""
+        if "steam_fps" in ses:
+            return ses["steam_fps"] or None
+        st = (_get_last(appid) or {}).get("steam") or {}
+        return st["fps"] or None if "fps" in st else _fps_now(appid)
 
     def _ctx_now(self, appid: int) -> dict:
         """The limits in force that _note_ctx follows, as they are now. The priority and FPS target are a choice that
         changes nothing by itself while playing (compared at the warm-up and the close instead)."""
-        cap = _steam_meant(appid, "fps")
+        cap = getattr(self, "_sessions", {}).get(int(appid), {}).get("steam_fps")  # (_player_fps: a request that waits isn't what there is)
+        if cap is None:
+            cap = _steam_meant(appid, "fps")
         if cap is None:  # a shortcut or no Steam write yet: the saved limit
             cap = int((_get_last(appid) or {}).get("fps_cap") or 0)
         return {"fps_limit": cap, "watts": _steam_meant(appid, "watts")}

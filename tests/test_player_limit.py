@@ -1,6 +1,7 @@
-"""An FPS limit that the player moves in Steam, in a profile SweetSpot doesn't keep (the game's own, or everybody's). Nothing is saved of it, but the session is played at two
-limits: it's evidence for none, and the in-game warning goes by what there is. Whole sessions through the backend's own steps, with a clock of the test's; made-up games, no
+"""An FPS limit that the player moves in Steam while playing, whatever SweetSpot has of it: nothing, one confirmed, one saved or one that waits. The session is played at two
+limits unless it's known that there was that one already: it's evidence for none, and the in-game warning goes by what there is. Whole sessions through the backend's own steps, with a clock of the test's; made-up games, no
 processes, no network, no Steam. Usage: python3 tests/test_player_limit.py"""
+import itertools
 import json
 import sys
 from pathlib import Path
@@ -95,14 +96,79 @@ def the_warning_goes_by_the_limit_there_is():
     eq(session({1500: limit(60), 1600: limit(40, 60)}, low(1500))[1], [first(1600) + 35 * 5], "another and back, between two readings, does")
 
 
+LOW = lambda at: 60 if at < 1500 else 40  # noqa: E731
+
+
 @test
-def one_that_sweetspot_keeps():
-    """As it was: it's known what there was, so the same number isn't another limit."""
+def what_was_there_is_known():
+    """By Steam's word, or for a shortcut (Steam says nothing of it) by what's saved: the same number isn't another limit, another one is."""
     kept = {"steam": {"fps": 60}}
     eq(says(session({1500: limit(60, 60)}, lambda at: 60, **kept)[0]), ALONE)
     eq(says(session({1500: limit(40, 60)}, lambda at: 60, **kept)[0]), NEITHER)
-    eq(says(session({1500: limit(60)}, lambda at: 60, fps_cap=60)[0]), ALONE, "saved by an older version")
+    r, warned, _ = session({1500: limit(40)}, LOW, **kept)
+    eq((says(r), warned), (NEITHER, []))
+    ids, B._ID = B._ID, itertools.count(m.STEAM_SHORTCUT_MIN + 1888000)
+    try:
+        same, none = (session(e, lambda at: 60, fps_cap=60)[0] for e in ({1500: limit(60)}, {}))
+        eq((says(same), same["ev"]["graphics"]), (says(none), none["ev"]["graphics"]), "a shortcut's: as with no word of it")
+        eq((same.get("varied"), same["target"], same["perf"]["state"]), (None, T, "met"))
+        r, warned, (before, after) = session({1500: limit(40)}, LOW, fps_cap=60)
+        eq((says(r), warned, after), (NEITHER, [], before), "a shortcut's, and another")
+    finally:
+        B._ID = ids
+
+
+@test
+def what_was_there_isnt_known():
+    """Saved by an older version, or waiting for Steam: it doesn't tell what there was, though it's the very number the player sets. Nor does it hide the one there is."""
+    for name, last in (("older", lambda v: {"fps_cap": v}), ("waits", lambda v: {"steam_pending": {"fps": v}}),
+                       ("waits, numbered", lambda v: {"fps_cap": v, "steam_pending": {"fps": v, "req": 5}, "steam_req": 5}),
+                       ("waits, over one confirmed", lambda v: {"steam": {"fps": 60}, "steam_pending": {"fps": v, "req": 5}, "steam_req": 5})):
+        for v in (60, 40, 30):
+            r, warned, (before, after) = session({1500: limit(40)}, LOW, **last(v))
+            eq((says(r), warned), (NEITHER, []), f"{name}, {v}")
+            if "steam" not in last(v):
+                eq(after, before, f"{name}, {v}: nothing is saved of it")
     eq(says(session({1500: limit(0)}, lambda at: 60, steam={"watts": 15})[0])[0], ["fps_limit"], "it keeps its watts only: of its FPS nothing was known")
+    # and with no limit any more, the one saved or waiting doesn't excuse a game that runs badly
+    for last in ({"fps_cap": 30}, {"steam_pending": {"fps": 30}}):
+        eq(len(session({1500: limit(0)}, LOW, **last)[1]), 1, str(last))
+
+
+@test
+def one_confirmed_isnt_hidden_by_one_that_waits():
+    """With no word of the player's in this session either: what Steam confirmed last is what there is."""
+    for there, waits, warns in ((40, 60, False), (60, 40, True), (0, 30, True)):
+        eq(bool(session({}, LOW, steam={"fps": there}, steam_pending={"fps": waits, "req": 5}, steam_req=5)[1]), warns, f"{there}, {waits} waits")
+
+
+@test
+def answers_in_a_whole_session():
+    """60 asked for before it opens, and the player at 40 meanwhile. Steam's refusal, a late answer to another request or one of the watts leave the 40; its word of the 60, late as it is,
+    takes its place: under 60 from then on, it does run badly."""
+    asked = {"fps_cap": 60, "steam_pending": {"fps": 60, "watts": 15, "req": 5}, "steam_req": 5}
+    for name, d, warns in (("refused", {"fps": 60, "req": 5, "failed": True}, None), ("another request's", {"fps": 60, "req": 4}, None), ("its watts", {"watts": 15, "req": 5}, None),
+                           ("there, late", {"fps": 60, "req": 5}, 2000)):
+        r, warned, _ = session({1500: limit(40), 2000: [{"player": False, **d}]}, LOW, **asked)
+        eq(says(r), NEITHER, name)
+        eq(warned, [] if warns is None else [next(x for x in range(warns, 9999) if x % 35 == 5) + 35 * 5], name)
+
+
+@test
+def a_watts_answer_doesnt_start_the_readings_again():
+    """The FPS limit that waits with them isn't another one in force."""
+    since = next(x for x in range(1500, 9999) if x % 35 == 5)
+    for steam in ({}, {"fps": 60}):
+        asked = {"steam": steam, "steam_pending": {"fps": 30, "watts": 15, "req": 5}, "steam_req": 5}
+        eq(session({1500: limit(60), 1600: [{"player": False, "watts": 15, "req": 5}]}, LOW, **asked)[1], [since + 35 * 5], str(steam))
+
+
+@test
+def readings_from_before_a_limit_that_wasnt_known():
+    """They don't go with the ones after, though the player sets the number that was saved or waiting."""
+    since = next(x for x in range(1500, 9999) if x % 35 == 5)
+    for last in ({"fps_cap": 60}, {"steam_pending": {"fps": 60}}):
+        eq(session({1500: limit(60)}, lambda at: 60 if at < 1400 else 40, **last)[1], [since + 35 * 5], str(last))
 
 
 async def opened(p, *games):
@@ -135,13 +201,13 @@ def steam_s_word_of_sweetspot_s_own_comes_after():
             return caps, ses["varied"]
         return run(go())
     sixty, none = {"fps": 60}, {"fps": 0}
-    eq(after("asked", {"fps": 60, "req": 5}, wants=sixty), ([60, 60], ["fps_limit"]), "60, and it's there")
+    eq(after("asked", {"fps": 60, "req": 5}, wants=sixty), ([40, 60], ["fps_limit"]), "60: once it's there")
     eq(after("asked", {"fps": 0, "req": 5}, wants=none), ([40, None], ["fps_limit"]), "no limit: once it's there")
     eq(after("asked", {"fps": 60, "req": 4}, "dropped", wants=sixty)[0][-1], 40, "an older request's answer, and this one's taken back")
     eq(after("asked", {"fps": 60, "req": 5, "failed": True}, "dropped", wants=sixty)[0][-1], 40, "Steam refused it")
     eq(after("asked", {"watts": 15, "req": 5}, wants={"watts": 15})[0], [40, 40], "only its watts: of the FPS nothing's said")
     eq(after("asked", {"fps": 60, "req": 5}, {"off": True}, wants=sixty)[0][-1], None, "and nor does the player's come back once that's gone")
-    eq(after("asked", {"fps": 60, "req": 5}, {"player": True, "own": True, "fps": 45}, wants=sixty)[0], [60, 60, 45], "the player's again, after it")
+    eq(after("asked", {"fps": 60, "req": 5}, {"player": True, "own": True, "fps": 45}, wants=sixty)[0], [40, 60, 45], "the player's again, after it")
 
 
 @test
