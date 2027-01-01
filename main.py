@@ -4993,7 +4993,10 @@ def _check_session(gt: dict, ck: dict, rec: dict, lower: int | None = None, goal
         return None
     if performance.verdict(rec)["state"] == "unknown":
         return None
-    ck["after"] = (ck.get("after") or []) + [rec.get("fps")]
+    fps = performance.judged_fps(rec)
+    if ck.get("by") != "verdict" and fps != rec.get("fps"):
+        return None  # kept by an earlier version: what it's measured against may have another reader's FPS in it, so one with two figures isn't put next to it
+    ck["after"] = (ck.get("after") or []) + [fps]
     verdict = learn.check_step(ck.get("base"), [f for f in ck["after"] if f is not None], ck.get("target"))
     if said is not None:
         seen = [n for n, f in enumerate(ck["after"]) if f is not None][-2:] if verdict else []
@@ -10954,8 +10957,8 @@ class Plugin:
             if not kind:
                 return None  # says nothing: neither a vote nor a gap between two others
             # one entry a session, with all it's judged by, so nothing can get out of step
-            gt["votes"] = ((gt.get("votes") or []) + [{"kind": kind, "fps": rec.get("fps"), "power": power_ev,
-                                                       "as": sig}])[-8:]
+            gt["votes"] = ((gt.get("votes") or []) + [{"kind": kind, "fps": performance.judged_fps(rec), "by": "verdict",
+                                                       "power": power_ev, "as": sig}])[-8:]
             # only the ones played just like this one; not knowing how it was played, none
             votes = [v for v in gt["votes"] if v.get("as") == sig] if sig else gt["votes"][-1:]
             _tell(said, voted=True)
@@ -11052,7 +11055,8 @@ class Plugin:
                                    "base": round(sum(asked) / 2, 1), "target": rec.get("target"),
                                    "limit": rec.get("limit"), "label": r["label"], "from": r["optimal_text"],
                                    "to": optimal.text(scales.get(r["key"]), v), "after": [],
-                                   "rest": _rest_of(files, _step_places([r["key"], *r["also"]], files))}
+                                   "rest": _rest_of(files, _step_places([r["key"], *r["also"]], files)),
+                                   **({"by": "verdict"} if all(v.get("by") == "verdict" for v in votes[-2:]) else {})}  # (one from before doesn't say which FPS it has)
                     _tell(said, check={"event": "started", **{k: gt["check"][k] for k in ("key", "also", "before", "base", "after")}, "used": []})
                 return {**d, "label": r["label"], "from": r["optimal_text"],
                         "to": optimal.text(scales.get(r["key"]), v)}

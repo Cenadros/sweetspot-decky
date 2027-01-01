@@ -28,6 +28,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   there. A power or FPS limit that waits for the game to open says so in its row, and the average FPS only appear next to a target that has been checked.
 - Settings that go together are only lowered or raised as one if all of them have the same value, so that going back leaves each as it was. And
   the first step down is only said to help, or not to, if nothing else that Optimize writes changed meanwhile.
+- To check the first graphics change, SweetSpot uses the FPS it judged each session by. Before, with two readers, it could accept or undo the change depending on which one gave more samples.
 - When better graphics turn out to be too much, what SweetSpot raised goes back also if you have set another of those settings yourself
   meanwhile. Yours stays as you put it. And a setting that the game writes by itself is no longer offered to be raised.
 - The package is checked before it is published: nothing private or from development, the settings-file index with
@@ -252,6 +253,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   puestos. Un límite de potencia o de FPS que espera a que se abra el juego lo dice en su fila, y los FPS de media solo salen junto a un objetivo ya comprobado.
 - Los ajustes que van juntos solo bajan o suben a la vez si todos tienen el mismo valor, para que al volver atrás cada uno quede como estaba. Y
   solo se dice que la primera bajada ayudó, o que no, si mientras tanto no cambió nada más de lo que escribe Optimizar.
+- Para comprobar el primer ajuste gráfico, SweetSpot usa los FPS con los que evaluó cada partida. Si había dos lectores, antes podía aceptar o deshacer el ajuste según cuál aportara más
+  muestras.
 - Cuando unos gráficos mejores resultan ser demasiado, lo que subió SweetSpot vuelve atrás también si mientras tanto has fijado tú otro de esos
   ajustes. El tuyo se queda como lo pusiste. Y ya no se ofrece subir un ajuste que el juego escribe por su cuenta.
 - El paquete se revisa antes de publicarlo: nada privado ni de desarrollo, el índice de archivos de ajustes con su

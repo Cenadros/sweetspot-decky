@@ -234,6 +234,7 @@ class Origins:
         whether what it went by is known. They're the same, but for the settings that go along with one that's lowered with no check of its own, if the entry doesn't name them: those, and no
         others, are only said; and they did move, all to the same value, from what it says they had."""
         anew = bool(was.get("build")) and now.get("build") != was["build"]  # (an update of the game: its votes and its check start over)
+        fps = (rec.get("perf") or {}).get("fps") or rec.get("fps")  # (the ones it was judged by)
         had, left, check, looked = [] if anew else was.get("votes") or [], now.get("votes") or [], {} if anew else was.get("check") or {}, word["check"]
         kind = "undo" if isinstance(change, dict) and change.get("undo") else change.get("kind") if isinstance(change, dict) else {"settled": "settled", "checked": "checked"}.get((seems or [[None]])[0][0])
         ended = {"undo": "failed", "checked": "passed"}.get(kind)
@@ -242,7 +243,7 @@ class Origins:
         if word["kind"] != kind and not (kind is None and spent and word["kind"] in ((again,) if again in ("cant_reach", "cause_pending") else ("cant_reach",))):
             self.apart.append((name, "kind", word["kind"], kind))
         alike = [i for i, v in enumerate(reversed([*had, {"as": sig}])) if sig and v.get("as") == sig][:learn.SETTLED_AFTER if kind == "settled" else 2 if spent else 0]
-        if [v["ago"] for v in word["votes"]] != alike or any(had[-v["ago"]] != v["vote"] if v["ago"] else [v["vote"].get("fps"), v["vote"].get("as")] != [rec.get("fps"), sig] for v in word["votes"]):
+        if [v["ago"] for v in word["votes"]] != alike or any(had[-v["ago"]] != v["vote"] if v["ago"] else [v["vote"].get("fps"), v["vote"].get("as")] != [fps, sig] for v in word["votes"]):
             self.apart.append((name, "votes", word["votes"], alike))
         if not origin._same(word["watts"], now.get("watts") if word["kind"] == "power" else None):
             self.apart.append((name, "watts", word["watts"], now.get("watts")))
@@ -250,7 +251,7 @@ class Origins:
         if voted is not None and word["voted"] != voted:
             self.apart.append((name, "voted", word["voted"], had, left))
         fields, kept = ("key", "also", "before", "base"), now.get("check") or {}
-        after = [*(check.get("after") or []), rec.get("fps")]
+        after = [*(check.get("after") or []), fps]
         if ended or kept and kept.get("after") == after and check:
             used = [i for i, f in enumerate(reversed(after)) if f is not None][:2][::-1] if ended else []
             look = {**{k: check.get(k) for k in fields}, "also": check.get("also") or [], "event": ended or "looked", "after": after, "used": used}

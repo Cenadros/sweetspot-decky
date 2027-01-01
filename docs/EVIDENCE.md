@@ -108,7 +108,8 @@ the session or of the reading, and is never called one. Power Control's comes at
 - **Two readers in one session** (gamescope stops answering for a while): it's judged by gamescope's readings if they
   cover enough by themselves, and lows are never mixed. But the others must not say otherwise: if all of them together,
   or the other reader's five or more by themselves, disagree about the median or the share of poor readings, the session
-  says nothing (`sources_disagree`), neither held nor missed. The session's own FPS stays the median of all of them.
+  says nothing (`sources_disagree`), neither held nor missed. The session's own FPS stays the median of all of them, and is what the history
+  shows; what compares sessions to check a graphics step goes by the verdict's (`performance.judged_fps`).
 - Lows the verdict couldn't use (another reader's, two readers', or a reading without its own) aren't shown in Measure nor put
   next to another session's (`evidence.lows`). Nor are a guided comparison's if some reading was left out after waking up: a
   window saved before had them all and doesn't say which. Since then a trial's window leaves out the FPS readings its verdict does,

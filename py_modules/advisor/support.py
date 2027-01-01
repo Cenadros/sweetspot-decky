@@ -55,7 +55,12 @@ def _asks(f, *x, default=None):
 
 def _which(check: dict) -> list:
     """Which check it is: a look at another one says nothing of this."""
-    return [check.get(k) for k in ("key", "also", "before", "base", "target", "limit")]
+    return [*(check.get(k) for k in ("key", "also", "before", "base", "target", "limit")), *([check["by"]] if check.get("by") else [])]
+
+
+def _fps(row: dict, by):
+    """The FPS of a session that a vote or a check goes by: its verdict's if it says so, its record's in the ones from before."""
+    return _asks(performance.judged_fps, row) if by == "verdict" else row.get("fps")
 
 
 def _sid(row) -> str | None:
@@ -79,9 +84,9 @@ def _fits(row: dict, what: str, x) -> bool:
     """Whether a session says the same as what's noted as its own. x: a vote, or [which check, what the look measured]."""
     if what == "vote":
         x = _dict(x)
-        return x.get("as") is not None and identity._text_of(x.get("as")) == identity._text_of(_asks(evidence.same_config, row)) and x.get("fps") is not None and x.get("fps") == row.get("fps")
+        return x.get("as") is not None and identity._text_of(x.get("as")) == identity._text_of(_asks(evidence.same_config, row)) and x.get("fps") is not None and x.get("fps") == _fps(row, x.get("by"))
     of, fps = x
-    return fps is not None and fps == row.get("fps") and of[4] == row.get("target") and of[5] == row.get("limit")
+    return fps is not None and fps == _fps(row, of[6] if len(of) > 6 else None) and of[4] == row.get("target") and of[5] == row.get("limit")
 
 
 def _row(xs, notes) -> list:
@@ -192,7 +197,7 @@ def judged(notes: dict | None, was: dict | None, said: dict | None, w: dict, row
     kind, whole = said.get("kind") if isinstance(said.get("kind"), str) else None, False
     if kind in ("checked", "undo"):
         check, look = _dict(was.get("check")), _dict(said.get("check"))
-        which, after = _which(check), [*_list(check.get("after")), row.get("fps")]
+        which, after = _which(check), [*_list(check.get("after")), _fps(row, check.get("by"))]
         had = [*_row(check.get("after"), notes.get("after")), None]
         used = _list(look.get("used"))
         for ago in used:
@@ -260,7 +265,7 @@ def _the_step(check: dict, gfx: dict, places: dict | None, before: list, after: 
     how = [_played(r) for r in (*before, *after)]
     if None in how or any(h != how[0] for h in how) or before[0].get("limit") != check.get("limit"):
         return False
-    if round(sum(r["fps"] for r in before) / 2, 1) != check.get("base"):
+    if round(sum(_fps(r, check.get("by")) for r in before) / 2, 1) != check.get("base"):
         return False
     a, b, x, y = (_graphics(r) for r in (*before, *after))
     if identity.compared(a, b)[0] != "same" or identity.compared(x, y)[0] != "same":
