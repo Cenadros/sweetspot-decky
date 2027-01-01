@@ -810,6 +810,90 @@ def a_target_changed_between_two_looks_is_seen():
 
 
 @test
+def a_limit_changed_between_two_looks_is_seen():
+    """The session notes another FPS limit, and the one before again, between two readings: those from before don't count."""
+    main = import_main()
+    a = 9
+    cap = {"now": None}
+    names = ("_fps_now", "_game_fps", "_apu_temp", "_battery", "_steam_or_saved")
+    old = {k: getattr(main, k) for k in names}
+    main._fps_now, main._game_fps, main._apu_temp = lambda _: cap["now"], lambda _, g: 60, lambda: 70
+    main._battery, main._steam_or_saved = lambda: {"status": "Charging"}, lambda a, b: 15
+    p = main.Plugin()
+    card = lambda: (p._live_info(a) or {}).get("fps")  # noqa: E731
+
+    def note(*limits):
+        for x in limits:
+            p._note_ctx(a, fps_limit=x)
+
+    def play(fps, n=6):
+        return [w["kind"] for _ in range(n) for w in asyncio.run(p.live_check(a, fps))]
+
+    def begin(limit, known=True):
+        cap["now"] = limit or None
+        p._sessions = {a: {"target": 60, "preset": "equilibrado", "m0": main.time.monotonic() - 600, "fps": []}}
+        if known:
+            note(limit)
+        return p._sessions[a]
+    try:
+        for limit in (60, 0):  # (0: none)
+            what = f"{limit} → 40 → {limit}"
+            ses = begin(limit)
+            eq(play(40, 5), [], what)
+            note(40, limit)
+            eq((play(60, 1), ses["varied"], ses["seen"]["fps_limit"]), ([], ["fps_limit"], limit), f"{what}: one at 60 isn't a dip, and the session still knows it changed")
+            eq((play(40, 4), play(40, 1)), ([], ["fps"]), f"{what}: it does warn of what's so from then on, that one and five more")
+            # the first one after it counts
+            begin(limit)
+            play(40, 5)
+            note(40, limit)
+            eq((play(40, 5), play(40, 1), card()), ([], ["fps"], 40), f"{what}: six of its own")
+            # the card is about the target, that's the same, and it's said once
+            note(40, limit)
+            eq((card(), play(40), p._sessions[a]["warned"]), (40, [], ["fps"]), what)
+            # the same said again, or not known, is no change
+            for same in ((limit,), (limit, limit), (None,), (None, limit, None)):
+                ses = begin(limit)
+                play(40, 5)
+                note(*same)
+                eq((play(40, 1), ses.get("varied")), (["fps"], None), f"{limit}, then {same}: the five count")
+        # Steam's word of a limit that a reading had already gone by: it isn't another change
+        begin(60)
+        play(40, 2)
+        cap["now"] = 90
+        play(40, 5)
+        note(90)
+        eq(play(40, 1), ["fps"], "told late: the five with it count")
+        # nothing was known of it: the first value is only noted
+        ses = begin(0, known=False)
+        play(40, 5)
+        note(60)
+        eq((play(40, 1), ses.get("varied")), (["fps"], None), "a first value")
+        ses = begin(60)
+        play(40, 5)
+        for w in (15, 17, 15):
+            p._note_ctx(a, watts=w)
+        eq((play(40, 1), ses["varied"]), (["fps"], ["watts"]), "another power limit is none of its business")
+        # no limit, whether it's said as 0 or as nothing
+        begin(0)
+        play(40, 3)
+        cap["now"] = 0
+        play(40, 2)
+        cap["now"] = None
+        eq(play(40, 1), ["fps"], "0 and none are the same")
+        # the game's own profile turned off by the player, and whatever limit everybody's has, for a while
+        ses = begin(0)
+        play(40, 5)
+        eq(asyncio.run(p.steam_written(a, '{"player": true, "off": true, "own": false, "profile": true}')), True)
+        eq((play(60, 1), "fps_limit" in ses["varied"]), ([], True), "Steam's shared profile")
+        p._sessions = {}
+        note(40)  # no game open: nothing to note
+    finally:
+        for k, v in old.items():
+            setattr(main, k, v)
+
+
+@test
 def measure_tab_groups_by_priority_and_fps():
     main = import_main()
     auto = main._goal_fps("equilibrado")

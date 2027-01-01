@@ -523,8 +523,9 @@ def _asleep(ses: dict) -> float:
 def _live_for(ses: dict, target, cap):
     """The FPS target and limit in force now, for the in-game warning alone, as whoever finds them out tells it: what was read with others says nothing of these, nor does what was
     offered for another target, though it's back at it later. It isn't said again: "warned" stays."""
-    was, ses["live_for"] = ses.get("live_for"), (target, cap)
-    if was and was != (target, cap):
+    was, now = ses.get("live_for"), (target, cap or None)  # (0: no limit either)
+    ses["live_for"] = now
+    if was and was != now:
         ses["live_fps"] = []
         if was[0] != target:
             ses["live_warn"] = None
@@ -10495,6 +10496,7 @@ class Plugin:
                     for k in ("fps_limit", "watts"):
                         if k not in ses.setdefault("varied", []):
                             ses["varied"].append(k)
+                    ses["live_fps"] = []  # (nor do the in-game warning's readings from before go with what comes)
                 if d.get("watts") is not None:  # Steam's power limit moved by the player, SweetSpot's or not
                     self._note_ctx(appid, steam_watts=d["watts"])
             mine, was = self._som_mine(appid), _get_last(appid) or {}
@@ -10677,6 +10679,8 @@ class Plugin:
                 seen[k] = v
                 if k not in ses.setdefault("varied", []):
                     ses["varied"].append(k)
+                if k == "fps_limit" and ses.get("live_for"):  # the in-game warning too: it may be back before the next reading
+                    _live_for(ses, ses["live_for"][0], v)
 
     def _ctx_now(self, appid: int) -> dict:
         """The limits in force that _note_ctx follows, as they are now. The priority and FPS target are a choice that
