@@ -3309,11 +3309,14 @@ async function sampleSession(appid: number) {
   }
 }
 
+let opening: ReturnType<typeof setTimeout> | undefined;
 /** A game's notice, pressed: to its page, and the panel there (on that tab) if it's that game the panel would be about: the one on screen or, with
- * none, as after a crash, the page's. Another one, or one Steam can't tell, and neither the panel nor its tab are touched. */
+ * none, as after a crash, the page's. Another one, or one Steam can't tell, and neither the panel nor its tab are touched. Only the last one pressed
+ * opens it: the page of the one before may still be there while the last one's comes. */
 function openOn(appid: number, tab?: TabKey) {
+  clearTimeout(opening);
   Navigation.Navigate(`/library/app/${appid}`);
-  setTimeout(() => {
+  opening = setTimeout(() => {
     if (orIf(steamAppId, null)() !== appid) return;
     if (tab) lastTab = tab;
     openAllyTab();
