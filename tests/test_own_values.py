@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_raise_applied as RA  # noqa: E402
 import watch_bench as W  # noqa: E402
 from test_origin_real import SHORT, SPARE, entries, go  # noqa: E402
 from test_session_ids import GOAL, R, S, eq, file_of, game, m, rows as kept_rows, run  # noqa: E402
@@ -497,6 +498,84 @@ def what_they_captured_isnt_learned_from():
         go(a, SHORT, SHORT)
     assert times
     eq([learned(a), len(kept_rows(a)), [r.get("opt") for r in kept_rows(a)]], [{}, 2, [None, None]])
+
+
+def on_offer(a) -> list:
+    """(What's recommended and was never told as in place, all of its entry)"""
+    (e,) = learned(a).values()
+    return [e.get("new"), e]
+
+
+def panel_asks(a, name):
+    """What the panel asks for as it's open, with the game as recommended by what it saw"""
+    p = m.Plugin()
+    return run(p.game_state(a, {}) if name == "game_state" else p.set_panel_state(a, {"state": "optimized", "goal": GOAL, "fps": 60, "auto": False, "todo": 0, "known": 2, "total": 2}))
+
+
+def offered(which, way) -> tuple:
+    """A graphics step that's on offer and in the game's file, with the player having another one of their own there. → (id, the file it's in, who reads it)"""
+    a, p = W.game() if way == "down" else W.game(RA.LOW), m.Plugin()
+    go(a, "optimize", *[SHORT if way == "down" else SPARE] * 2)
+    (key,), e = on_offer(a)
+    eq(e["dir"], way)
+    name = key.rpartition("/")[2] + "="
+    f = file_of(a)
+    was = re.search(name + r"(\w+)", f.read_text()).group(1)
+    eq(run(p.set_override(a, GOAL, key, was) if which == "set" else p.capture_preset(a, GOAL))["ok"], True)
+    f.write_text(re.sub(name + r"\w+", name + str(e["gfx"][key]), f.read_text()))
+    return (a, kept(a), "_load_overrides") if which == "set" else (a, captured(a), "_load_captures")
+
+
+@test
+def the_panel_doesnt_confirm_what_it_cant_tell():
+    """The step is in the file, but it isn't what'd be written: theirs is. Not read, in all of its looks or in any one of them, it goes on being new, just as it is. Read, it's as ever: new while theirs
+    stands, and noted as in place at the next time the panel asks once they've taken it off."""
+    for which in ("set", "capture"):
+        for way in ("down", "up"):
+            for name in ("game_state", "set_panel_state"):
+                a, path, who = offered(which, way)
+                was, raw = on_offer(a), path.read_bytes()
+                assert was[0]
+                with fails_in(path, who, after=10 ** 6) as times:
+                    panel_asks(a, name)
+                eq(on_offer(a), was, (which, way, name, "theirs stands"))
+                assert times
+                for after, upto in [(0, None), *((n, n + 1) for n in range(len(times)))]:
+                    with fails_in(path, who, after=after, upto=upto):
+                        panel_asks(a, name)
+                    eq([on_offer(a), path.read_bytes()], [was, raw], (which, way, name, after, upto))
+                run(getattr(m.Plugin(), "clear_overrides" if which == "set" else "clear_capture")(a, GOAL))
+                with fails_in(path, who):
+                    panel_asks(a, name)
+                eq(on_offer(a), was, (which, way, name, "nobody can tell that it's off"))
+                panel_asks(a, name)
+                eq(on_offer(a), [None, {k: v for k, v in was[1].items() if k != "new"}], (which, way, name, "in place"))
+
+
+@test
+def the_watts_dont_wait_for_them():
+    """An offer of watts alone says nothing of their graphics: it's noted as in place, or not, as it was."""
+    real = m._native_get
+    try:
+        for which in ("set", "capture"):
+            for name in ("game_state", "set_panel_state"):
+                for there in (True, False):
+                    for blind in (False, True):
+                        a, p = W.game(), m.Plugin()
+                        go(a, "optimize", SPARE, SPARE)
+                        was = on_offer(a)
+                        eq(was[0], ["watts"])
+                        run(p.set_override(a, "calidad", S, "3") if which == "set" else p.capture_preset(a, "calidad"))
+                        path, who = (kept(a), "_load_overrides") if which == "set" else (captured(a), "_load_captures")
+                        assert path.exists()
+                        n = was[1]["watts"] + (0 if there else 2)
+                        m._set_last(a, steam={"fps": m._game_fps(a, GOAL), "watts": n})
+                        m._native_get = lambda a=a, n=n: {str(a): n}
+                        with fails_in(path, who) if blind else contextlib.nullcontext():
+                            panel_asks(a, name)
+                        eq(on_offer(a)[0], None if there else ["watts"], (which, name, there, blind))
+    finally:
+        m._native_get = real
 
 
 if __name__ == "__main__":

@@ -5538,6 +5538,11 @@ def _offered(appid: int, goal: str) -> dict:
     return {"goal": goal, "fps": fps, "ctx": ctx, "gt": _tune_get(appid, goal, fps, ctx)}
 
 
+def _cant_tell(gt: dict, unread: set) -> bool:
+    """Whether what's on offer is in place can't be told: it's of the graphics, and the player's own values couldn't be read as it was looked at. It goes on being new till it's looked at again. Watts alone aren't theirs."""
+    return bool(unread) and any(k != "watts" for k in gt.get("new") or [])
+
+
 def _same_offer(gt: dict, seen: dict) -> bool:
     """What an entry recommends is what was seen, though somebody may have noted since that it's in place: by what it says (without the notes there may be in it), and nothing of its votes nor when it was written.
     One that's on offer now and wasn't when it was seen is another, even with the same values."""
@@ -7728,14 +7733,14 @@ class Plugin:
         if kp.get("backend") == "panel" and kp.get("current") is not None:
             # Panel de Control's limit (and Auto-TDP) as the panel sees it while the game runs
             self._note_ctx(appid, panel=[kp.get("current"), kp.get("auto")])
-        with _one_look():  # what's on offer first, and whether it's in place after, by the same look
+        with _one_look(), _own_looks() as unread:  # what's on offer first, and whether it's in place after, by the same look
             seen = _offered(appid, _game_goal(appid))
             ev = await looked()
         if owner != _standing(appid):  # it was another game's when that was looked at: it says nothing of this one
             return await looked()
         goal = (ev or {}).get("goal")
         gt = seen["gt"] if goal in PRESETS and optimal.GOAL_OF_PRESET.get(goal, goal) == seen["goal"] else {}
-        if ev and gt.get("new") and ev["config"].get("graphics", {}).get("matches") and \
+        if ev and gt.get("new") and not _cant_tell(gt, unread) and ev["config"].get("graphics", {}).get("matches") and \
                 (not gt.get("watts") or ev["config"].get("power", {}).get("matches")):
             # the improvement was applied: the file and the power limit hold the learned values
             await asyncio.to_thread(_confirm_new, appid, seen, owner)
@@ -8365,10 +8370,11 @@ class Plugin:
         turn = turns[int(appid)] = turns.get(int(appid), 0) + 1
         applied = False
         if keep["state"] == "optimized" and keep["goal"] in PRESETS:
-            with _one_look():  # (one for all of it, and another once it has waited)
+            with _one_look(), _own_looks() as unread:  # (one for all of it, and another once it has waited)
                 seen = _offered(appid, keep["goal"])
                 applied = seen["gt"].get("new") and _optimized_preset(appid, keep["goal"])[0] == keep["goal"] and \
-                    (not seen["gt"].get("watts") or _steam_or_saved(appid, self._power_backend()) == seen["gt"]["watts"])
+                    (not seen["gt"].get("watts") or _steam_or_saved(appid, self._power_backend()) == seen["gt"]["watts"]) and \
+                    not _cant_tell(seen["gt"], unread)
         if applied:
             # the improvement was applied: the file and the power limit hold the learned values
             same = await asyncio.to_thread(_confirm_new, appid, seen, owner)
