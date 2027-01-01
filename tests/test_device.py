@@ -749,6 +749,41 @@ def the_live_card_goes_with_the_target_it_was_about():
 
 
 @test
+def heat_that_couldnt_be_shown_is_looked_at_again():
+    """The panel had another game on screen as the warning arrived: it's said once back if it's still so, and the FPS one never again."""
+    main = import_main()
+    now = {"temp": main.LIVE_TEMP_C, "pct": main.LIVE_BAT_PCT}
+    names = ("_fps_now", "_game_fps", "_apu_temp", "_battery")
+    old = {k: getattr(main, k) for k in names}
+    main._fps_now, main._game_fps, main._apu_temp = lambda a: None, lambda a, g: 60, lambda: now["temp"]
+    main._battery = lambda: {"status": "Discharging", "power_w": 20, "now_wh": 10, "pct": now["pct"]}
+    try:
+        def begin():
+            now.update(temp=main.LIVE_TEMP_C, pct=main.LIVE_BAT_PCT)
+            p = main.Plugin()
+            p._sessions = {9: {"target": 60, "preset": "equilibrado", "m0": main.time.monotonic() - 600, "fps": []}}
+            look = lambda *unsaid: [w["kind"] for w in asyncio.run(p.live_check(9, 40, *unsaid))]  # noqa: E731
+            eq([look() for _ in range(7)], [["bat"], [], [], ["temp"], [], ["fps"], []], "each one once, as ever")
+            return p, look
+        p, look = begin()
+        eq([look([]), look(None), look(["made up", "fps"])], [[], [], []], "the FPS one isn't said again: the panel keeps it")
+        eq([look(["temp"]), look([]), look(["bat"]), look()], [["temp"], [], ["bat"], []], "still hot: at once, and once")
+        p, look = begin()
+        now.update(temp=main.LIVE_TEMP_C - 1, pct=main.LIVE_BAT_PCT + 1)
+        eq(look(["temp", "bat"]), [], "no longer so: nothing old is said")
+        now.update(temp=main.LIVE_TEMP_C)
+        eq([look([]) for _ in range(main.LIVE_TEMP_N)], [[]] * (main.LIVE_TEMP_N - 1) + [["temp"]], "hot again: with as many readings as ever")
+        eq(asyncio.run(p.live_check(8, 40, ["temp"])), [], "a game without a session")
+        p, look = begin()  # opened again, and something of the session before still comes with its first look
+        p._sessions = {9: {"target": 60, "preset": "equilibrado", "m0": main.time.monotonic() - 600, "fps": []}}
+        now.update(pct=main.LIVE_BAT_PCT + 1)
+        eq([look(["temp", "bat"])] + [look([]) for _ in range(main.LIVE_TEMP_N)], [[]] * (main.LIVE_TEMP_N - 1) + [["temp"], []], "the new one warns by its own readings, once")
+    finally:
+        for k, v in old.items():
+            setattr(main, k, v)
+
+
+@test
 def a_target_changed_between_two_looks_is_seen():
     """The panel, or the slider, knows of another target before the next reading: back at the first, nothing from before is left."""
     main = import_main()

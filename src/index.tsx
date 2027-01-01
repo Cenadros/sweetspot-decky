@@ -260,7 +260,7 @@ type LearnState = {
 };
 const learnedListeners = new Set<(appid: number) => void>();
 type LiveWarn = { kind: string; title: string; body: string };
-const liveCheck = callable<[appid: number, fps: number | null], LiveWarn[]>("live_check");
+const liveCheck = callable<[appid: number, fps: number | null, unsaid: string[]], LiveWarn[]>("live_check");
 const addFps = callable<[appid: number, avg: number, low: number, n: number, source: string], boolean>("add_fps");
 
 
@@ -2961,7 +2961,7 @@ function MeasureTab({
   );
 }
 
-type TabKey = "perfil" | "energia" | "medir" | "juego";
+type TabKey = "perfil" | "medir" | "juego";
 let lastTab: TabKey = "perfil"; // remembered while Steam is running
 const TABS: [TabKey, string][] = [
   ["perfil", t("tab.profile")],
@@ -3271,7 +3271,9 @@ async function pushTdp(appid: number) {
 
 // Samples 3 s of FPS every 30 s while the game is in the foreground and sends it to the backend (per-session log).
 const sampling = new Set<number>();
+const starts = new Map<number, number>(); // how many times each game has been opened, as the backend tells it
 async function sampleSession(appid: number) {
+  starts.set(appid, (starts.get(appid) ?? 0) + 1); // (opened again while the one before is still being waited for, too)
   if (sampling.has(appid)) return;
   sampling.add(appid);
   try {
@@ -3279,6 +3281,10 @@ async function sampleSession(appid: number) {
     // Open by Steam's list. null: there's no list, or it fails. That leaves a reading out, but only a list without it is a close, whatever Steam gives as the one on screen
     const open = orIf(() => ((Router as any).RunningApps?.some((a: any) => Number(a.appid) === appid) ?? null) as boolean | null, null);
     const on = orIf(() => open() === true && Number((Router as any).MainRunningApp?.appid) === appid, false);
+    // Closed, or another one is on screen: its warnings are about nothing the player has in front. Steam not saying isn't that
+    const gone = orIf(() => open() === false || ![0, appid].includes(Number((Router as any).MainRunningApp?.appid) || 0), false);
+    const unsaid = new Set<string>(); // what came too late to be shown: the backend looks at it again once the game's back
+    let of = starts.get(appid);
     while (open() !== false) {
       if (on()) {
         // 4 s of FPS with our own reader (Panel as fallback). The player may leave the game while it's being read, and be back by the end:
@@ -3287,17 +3293,28 @@ async function sampleSession(appid: number) {
         const avg = f ? f.avg : null;
         if (f && avg != null) await addFps(appid, avg, f.low, f.n, f.source).catch(() => {});
         // In-game warnings: suggestions only, tapping opens SweetSpot on the game
-        const warns = await liveCheck(appid, avg).catch(() => [] as LiveWarn[]);
-        for (const w of warns) {
+        if (starts.get(appid) !== of) unsaid.clear(), (of = starts.get(appid)); // opened again: what wasn't shown was the session's before
+        const said = await liveCheck(appid, avg, [...unsaid]).catch(() => null);
+        const warns = starts.get(appid) === of ? said : null;
+        if (warns) unsaid.clear();
+        for (const w of warns ?? []) {
+          if (gone()) {
+            if (w.kind !== "fps") unsaid.add(w.kind); // (the panel keeps that one)
+            continue;
+          }
           toaster.toast({
             title: `${w.kind === "temp" ? "🌡" : w.kind === "fps" ? "⚠" : "🔋"} ${appName(appid)}: ${w.title}`,
             body: w.body,
             icon: <AllyIcon size={28} />,
             duration: 10000,
             onClick: () => {
-              lastTab = w.kind === "temp" ? "energia" : "perfil";
+              if (!on()) return; // an old one, or Steam doesn't say: the panel could open on another game
               // From the Notifications list Decky closes the side menu right after this: open it once that's done
-              setTimeout(openAllyTab, 300);
+              setTimeout(() => {
+                if (!on()) return;
+                lastTab = "perfil";
+                openAllyTab();
+              }, 300);
             },
           } as any);
         }
