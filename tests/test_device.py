@@ -655,26 +655,30 @@ def live_fps_warning_kept_for_the_panel():
 
 @test
 def the_live_fps_warning_takes_six_readings_in_a_row():
-    """What was read before the console slept, or before the player left the game, isn't how it's running now."""
+    """What was read before the console slept, or before the player left the game, isn't how it's running now.
+    Nor is what was read with another FPS target or limit."""
     main = import_main()
     clock = {"played": 0.0, "asleep": 0.0}
     fake = types.SimpleNamespace(**{k: getattr(main.time, k) for k in dir(main.time) if not k.startswith("_")})
     fake.monotonic, fake.clock_gettime = lambda: clock["played"], lambda _: clock["played"] + clock["asleep"]
-    old = main.time, main._fps_now, main._apu_temp, main._battery
-    main.time, main._fps_now, main._apu_temp, main._battery = fake, lambda a: None, lambda: 70, lambda: {"status": "Charging"}
+    now = {"target": 60, "cap": None}
+    old = main.time, main._fps_now, main._game_fps, main._apu_temp, main._battery
+    main.time, main._fps_now, main._game_fps, main._apu_temp, main._battery = fake, lambda a: now["cap"], lambda a, g: now["target"], lambda: 70, lambda: {"status": "Charging"}
 
-    def play(*steps, start=600):
+    def play(*steps, start=600, target=60, cap=None):
         """steps: a reading (None: it couldn't be taken, or the player left meanwhile), {"away": looks at which the game wasn't on
-        screen}, or {"sleep": seconds}. As the panel does: 30 s, a reading of 4, and nothing is asked while it isn't on screen.
+        screen}, {"sleep": seconds}, or the "target" and "cap" from then on. As the panel does: 30 s, a reading of 4, and nothing is asked while it isn't on screen.
         → (at which of its readings it warned, the session)"""
         clock.update(played=float(start), asleep=0.0)
+        now.update(target=target, cap=cap)
         p, warned, n = main.Plugin(), [], 0
-        ses = {"target": 60, "m0": 0.0, "boot0": 0.0, "fps": []}
+        ses = {"target": target, "preset": "equilibrado", "m0": 0.0, "boot0": 0.0, "fps": []}
         p._sessions = {9: ses}
         for x in steps:
             if isinstance(x, dict):
                 clock["played"] += 30 * x.get("away", 0)
                 clock["asleep"] += x.get("sleep", 0)
+                now.update({k: v for k, v in x.items() if k in now})
                 continue
             clock["played"] += 34
             n += 1
@@ -699,8 +703,19 @@ def the_live_fps_warning_takes_six_readings_in_a_row():
         # the session keeps every reading, before and after, for its own verdict
         ses = play(*bad, hour, *bad)[1]
         eq([(x[0], x[5]) for x in ses["fps"]], [(50, 0)] * 5 + [(50, 3600)] * 5)
+        # five at 40, as it was told to run; from then on it's asked for 60
+        for what, was, then in (("target", {"target": 40}, {"target": 60}), ("limit off", {"cap": 40}, {"cap": None}), ("limit raised", {"cap": 40}, {"cap": 60}),
+                                ("both", {"target": 40, "cap": 40}, {"target": 60, "cap": None})):
+            eq(play(*[40] * 5, then, *[60] * 9, **was)[0], [], f"{what}: it runs at what it's asked for now")
+            eq(play(*[40] * 5, then, *[50] * 5, **was)[0], [], f"{what}: five aren't six")
+            warned, ses = play(*[40] * 5, then, *[50] * 20, **was)
+            eq((warned, ses["live_warn"]["avg"]), ([5 + 6], 50), f"{what}: six bad ones, the first one after it counted, and it's said once")
+            eq(play(*[40] * 5, then, None, *[50] * 6, **was)[0], [5 + 1 + 6], f"{what}: seen with no reading to go with it")
+            eq(play(*[40] * 5, **was)[0] + play(*[40] * 20, **was)[0], [], f"{what}: with no change it's fine")
+        eq(play(*[50] * 6, {"target": 90}, *[50] * 12)[0], [6], "once a session, whatever's changed after")
+        eq(play(*[50] * 3, {"target": 60, "cap": None}, *[50] * 3)[0], [6], "set again to what it was: no change")
     finally:
-        main.time, main._fps_now, main._apu_temp, main._battery = old
+        main.time, main._fps_now, main._game_fps, main._apu_temp, main._battery = old
 
 
 @test

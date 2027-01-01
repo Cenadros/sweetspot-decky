@@ -528,6 +528,9 @@ def _live_warnings(ses: dict, el: float, fps, temp, bat: dict) -> list:
     if asleep - ses.get("live_slept", 0) >= performance.SLEEP_JUMP_S:  # as in the session's verdict, the minute after waking up doesn't count. That leaves what was read before too far back to go with what comes
         ses["live_from"] = el + performance.RESUME_S
     ses["live_slept"] = asleep
+    played_to = (ses.get("target"), ses.get("cap"))
+    if ses.setdefault("live_for", played_to) != played_to:  # what was read with another target or FPS limit says nothing of these
+        ses["live_for"], ses["live_fps"] = played_to, []
     if el < 180:  # initial loading and menus don't count
         return out
     T = ses.get("target")
