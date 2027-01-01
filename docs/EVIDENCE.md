@@ -133,7 +133,7 @@ the session or of the reading, and is never called one. Power Control's comes at
 - The warning while playing (`live_dip`: 4 of the last 6 readings, and their average, under 90 %) is about right now. It
   is never the session's verdict, and starts after the same warm-up. The six are in a row: a suspension, or 60 s played without
   a reading (the game wasn't on screen, or couldn't be read), starts them again, and the minute after waking up isn't
-  counted either. Another FPS target or limit starts them again too, as soon as it's seen. A player who's out and back between two looks (30 s apart) isn't seen.
+  counted either. Another FPS target or limit starts them again too, as soon as it's seen, and another target takes its card away for good. A player who's out and back between two looks (30 s apart) isn't seen.
 
 What can't be seen: a graphics setting changed in the game's menu and back; a cutscene or a menu with its own frame rate
 (readings of it count); a game whose settings file changes by itself all the time and can't be interpreted never gets a

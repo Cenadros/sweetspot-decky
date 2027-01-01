@@ -719,6 +719,36 @@ def the_live_fps_warning_takes_six_readings_in_a_row():
 
 
 @test
+def the_live_card_goes_with_the_target_it_was_about():
+    """Warned at 60, played at 40 for a while and back to 60: what it offered then isn't offered again."""
+    main = import_main()
+    now = {"target": 60, "cap": None}
+    names = ("_fps_now", "_game_fps", "_apu_temp", "_battery", "_steam_or_saved")
+    old = {k: getattr(main, k) for k in names}
+    main._fps_now, main._game_fps, main._apu_temp = lambda a: now["cap"], lambda a, g: now["target"], lambda: 70
+    main._battery, main._steam_or_saved = lambda: {"status": "Charging"}, lambda a, b: 15
+    try:
+        p = main.Plugin()
+        ses = {"target": 60, "preset": "equilibrado", "m0": main.time.monotonic() - 600, "fps": []}
+        p._sessions = {9: ses}
+
+        def play(fps, n=6, **k):
+            now.update(k)
+            return [w["kind"] for _ in range(n) for w in asyncio.run(p.live_check(9, fps))]
+        card = lambda: (p._live_info(9) or {}).get("fps")  # noqa: E731
+        eq((play(40), card()), (["fps"], 40), "it's under 60: it offers 40")
+        eq((play(40, cap=45), card()), ([], 40), "another limit, the same target: it's still about this one")
+        eq((play(40, 1, target=40, cap=None), card()), ([], None), "another target")
+        eq((play(40), card()), ([], None))
+        eq((play(60, 1, target=60), card()), ([], None), "back at 60, and it gets there: nothing old is offered")
+        eq((play(60), card()), ([], None))
+        eq((play(40), card(), ses["warned"]), ([], None, ["fps"]), "and it was said already this session: not again")
+    finally:
+        for k, v in old.items():
+            setattr(main, k, v)
+
+
+@test
 def measure_tab_groups_by_priority_and_fps():
     main = import_main()
     auto = main._goal_fps("equilibrado")

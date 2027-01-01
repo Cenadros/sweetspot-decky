@@ -530,6 +530,8 @@ def _live_warnings(ses: dict, el: float, fps, temp, bat: dict) -> list:
     ses["live_slept"] = asleep
     played_to = (ses.get("target"), ses.get("cap"))
     if ses.setdefault("live_for", played_to) != played_to:  # what was read with another target or FPS limit says nothing of these
+        if ses["live_for"][0] != played_to[0]:
+            ses["live_warn"] = None  # nor does what was offered for another target, though it comes back to it later. It isn't said again: "warned" stays
         ses["live_for"], ses["live_fps"] = played_to, []
     if el < 180:  # initial loading and menus don't count
         return out
