@@ -46,7 +46,7 @@ function session(read: { ms: number; fps?: number } = { ms: 4000 }) {
   const timers = new Map<number, { at: number; f: () => void; every?: number }>();
   const steam: any = { RunningApps: [{ appid: GAME }], MainRunningApp: { appid: GAME } };
   const sent: number[][] = [], checked: unknown[] = [], unsaid: unknown[] = [], toasts: any[] = [], went: number[] = [];
-  const live = { ms: 0, warns: [] as string[], fails: false }; // what the backend's look gives, and how long it takes
+  const live = { ms: 0, warns: [] as string[], fails: false, adds: 0 }; // what the backend's look gives, and how long it and taking a reading in take
   let reads = 0;
   const env: Record<string, unknown> = {
     Router: steam,
@@ -55,7 +55,7 @@ function session(read: { ms: number; fps?: number } = { ms: 4000 }) {
     clearTimeout: (k: number) => void timers.delete(k), clearInterval: (k: number) => void timers.delete(k),
     orIf, whileOn: (on: () => boolean, f: () => Promise<any>) => whileOn(on, f, { set: env.setInterval as any, clear: env.clearInterval as any }),
     readFps: () => (reads++, new Promise((ok) => timers.set(++id, { at: now + read.ms, f: () => ok({ avg: read.fps ?? 60, low: 1, n: 8, source: "gamescope" }) }))),
-    addFps: async (...a: number[]) => (sent.push(a), true),
+    addFps: async (...a: number[]) => (sent.push(a), live.adds && (await new Promise<void>((ok) => timers.set(++id, { at: now + live.adds, f: ok }))), true),
     liveCheck: async (_: number, avg: unknown, back: unknown) => {
       checked.push(avg), unsaid.push(back);
       const { ms, warns, fails } = live;
@@ -306,6 +306,38 @@ await test("closed and opened again meanwhile: the answer about the session befo
   await two.pass(65000), over(two), await two.pass(2000), away(two, GAME), await two.pass(33000);
   eq(two.unsaid, [[], ["temp"]]), shut(two), back(two), two.again(), (two.live.warns = []), await two.pass(36000);
   eq([two.unsaid, two.toasts.length], [[[], ["temp"], []], 0]);
+});
+
+await test("opened again as it's read, with Steam giving it as on screen all along: that reading isn't the new session's, and the next one is", async () => {
+  for (const at of [60000, 62000, 63999]) {
+    const s = session();
+    await s.pass(at), s.again(), await s.pass(64001 - at);
+    eq([s.sent, s.checked, s.reads()], [[], [null], 1], `${at}`);
+    await s.pass(29998), eq(s.reads(), 1, "no second one beside it, nor before its time");
+    await s.pass(4002), eq([s.sent, s.checked, s.reads()], [[[GAME, 60, 1, 8, "gamescope"]], [null, 60], 2], `${at}: its own`);
+  }
+  const slow = session({ ms: 16000 }); // (twice, with a slow reader)
+  await slow.pass(61000), slow.again(), await slow.pass(5000), slow.again(), await slow.pass(10001);
+  eq([slow.sent, slow.checked, slow.reads(), slow.timers.size], [[], [null], 1, 1]);
+  await slow.pass(46000), eq([slow.sent.length, slow.checked, slow.reads()], [1, [null, 60], 2]);
+});
+
+await test("opened again between two readings: the next one is the new session's, whole", async () => {
+  const s = session();
+  await s.pass(70000), s.again(), await s.pass(28001);
+  eq([s.sent.length, s.checked, s.reads()], [2, [60, 60], 2]);
+});
+
+await test("opened again as a reading is taken in: the new session's warnings don't go by it, nor by what the one before had to tell", async () => {
+  const s = session();
+  Object.assign(s.live, { ms: 1500, warns: ["temp"] });
+  await s.pass(65000), over(s), await s.pass(2000), away(s, GAME);
+  Object.assign(s.live, { ms: 0, warns: ["bat"], adds: 2000 }), await s.pass(33000);
+  eq([s.sent.length, s.checked.length], [2, 1], "being taken in");
+  s.again(), await s.pass(2000);
+  eq([s.checked, s.unsaid, s.reads(), s.toasts.length], [[60, null], [[], []], 2, 1], "without it; and what's said is the new one's");
+  Object.assign(s.live, { adds: 0, warns: [] }), await s.pass(34000);
+  eq([s.sent.length, s.checked, s.reads(), s.timers.size], [3, [60, null, 60], 3, 1], "the next one is its own");
 });
 
 console.log(`\n${passed}/${passed + failed} passed`);

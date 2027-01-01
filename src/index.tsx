@@ -3285,15 +3285,22 @@ async function sampleSession(appid: number) {
     const gone = orIf(() => open() === false || ![0, appid].includes(Number((Router as any).MainRunningApp?.appid) || 0), false);
     const unsaid = new Set<string>(); // what came too late to be shown: the backend looks at it again once the game's back
     let of = starts.get(appid);
+    // Opened again since it was last asked: what was read, and what wasn't shown, was the session's before. Steam may have given it as on screen all along
+    const another = () => {
+      if (starts.get(appid) === of) return false;
+      of = starts.get(appid), unsaid.clear();
+      return true;
+    };
     while (open() !== false) {
       if (on()) {
+        another();
         // 4 s of FPS with our own reader (Panel as fallback). The player may leave the game while it's being read, and be back by the end:
         // what isn't drawn meanwhile would look like a freeze, and that reading isn't the game's
         const f = await whileOn(on, () => readFps(appid, 4));
-        const avg = f ? f.avg : null;
+        let avg = !another() && f ? f.avg : null;
         if (f && avg != null) await addFps(appid, avg, f.low, f.n, f.source).catch(() => {});
         // In-game warnings: suggestions only, tapping opens SweetSpot on the game
-        if (starts.get(appid) !== of) unsaid.clear(), (of = starts.get(appid)); // opened again: what wasn't shown was the session's before
+        if (another()) avg = null;
         const said = await liveCheck(appid, avg, [...unsaid]).catch(() => null);
         const warns = starts.get(appid) === of ? said : null;
         if (warns) unsaid.clear();
