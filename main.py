@@ -569,11 +569,12 @@ def _live_warnings(ses: dict, el: float, fps, temp, bat: dict) -> list:
             warned.append("temp")
             out.append({"kind": "temp", "title": tr("warn.temp.title", temp=round(temp)),
                         "body": tr("warn.temp.body")})
-    if bat.get("status") == "Discharging" and bat.get("power_w") and bat.get("now_wh"):
-        left = bat["now_wh"] / bat["power_w"]
-        if (bat.get("pct") or 100) <= LIVE_BAT_PCT and "bat" not in warned:
+    pct, wh, watts = (v if evidence._number(v := bat.get(k)) else None for k in ("pct", "now_wh", "power_w"))  # None: not known (0 % is)
+    if bat.get("status") == "Discharging" and wh is not None and wh > 0 and watts is not None and watts > 0:
+        left = wh / watts
+        if pct is not None and 0 <= pct <= LIVE_BAT_PCT and evidence._number(left) and "bat" not in warned:
             warned.append("bat")
-            out.append({"kind": "bat", "title": tr("warn.bat.title", pct=round(bat["pct"])),
+            out.append({"kind": "bat", "title": tr("warn.bat.title", pct=round(pct)),
                         "body": tr("warn.bat.body", left=_fmt_h(left))})
     return out
 
