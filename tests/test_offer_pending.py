@@ -347,7 +347,7 @@ class Desk(Player):
             f = m.OVERRIDES_DIR / f"{self.a}.json"
             o = kept(f, {})
             o[GOAL] = {**(o.get(GOAL) or {}), **{k: e["to"] for k in keys}}  # (all of them in one go)
-            steps.append((f, lambda: m._save_overrides(self.a, o)))
+            steps.append((f, lambda: m._change_own(f, lambda d: (d.clear(), d.update(o)))))
         if json.dumps(d) != was:
             steps.append((m.TUNE_FILE, lambda: m.TUNE_FILE.write_text(json.dumps(d))))
         if not all_or_none(steps):

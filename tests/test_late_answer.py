@@ -2,6 +2,7 @@
 Made-up games in a folder of the run's own. Usage: python3 tests/test_late_answer.py"""
 import contextlib
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -196,11 +197,11 @@ def half_a_file():
 
 @contextlib.contextmanager
 def wont_write(f, half):
-    """half: it's left half written, once, as with no room. If not, it isn't touched, however many times"""
-    real, times = Path.write_text, []
+    """half: it's left half written, once, as with no room. If not, it isn't touched, however many times. The same if it's written aside first, to be put in its place whole"""
+    real, times, aside = Path.write_text, [], f.with_name(f".{f.name}.{os.getpid()}.tmp")
 
     def write(self, text, *a, **k):
-        if self != f or half and times:
+        if self not in (f, aside) or half and times:
             return real(self, text, *a, **k)
         times.append(1)
         if half:

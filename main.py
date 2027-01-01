@@ -1714,26 +1714,31 @@ def _read_profile_file(appid: int):
     return None
 
 
+_OWN_FAILED = contextvars.ContextVar("sweetspot_own_failed", default=None)  # while a profile's put together (_load_profile): the files of the player's own values that couldn't be read for it
+
+
+def _own_failed(kind: str):
+    if (failed := _OWN_FAILED.get()) is not None:
+        failed.add(kind)
+
+
+def _own_unread(profile: dict | None) -> bool:
+    """This very profile was put together without some values the player set or captured, that couldn't be read then or are damaged: that isn't there being none. What it proposes isn't written,
+    accepted nor taken for a change."""
+    return bool((profile or {}).get("own_unread"))
+
+
 def _load_captures(appid: int) -> dict:
-    """{priority: what the player captured}, as it's kept: one that can't be written now is there too (_load_profile)."""
+    """{priority: what the player captured}, as it's kept: one that can't be written now is there too (_load_profile). A file that's read whole and isn't a list of priorities names none."""
     f = CAPTURES_DIR / f"{appid}.json"
     try:
-        d = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+        d = json.loads(f.read_text(encoding="utf-8"))
+    except FileNotFoundError:  # (only this is there being none: exists() says no too when it can't be told)
+        return {}
     except (OSError, ValueError):  # (not JSON, or not even text)
+        _own_failed("captures")
         return {}
     return d if isinstance(d, dict) else {}
-
-
-def _captures_to_change(appid: int) -> dict:
-    """_load_captures, to be written again: a file that isn't what it should be is kept apart first."""
-    f = CAPTURES_DIR / f"{appid}.json"
-    try:
-        whole = not f.exists() or isinstance(json.loads(f.read_text(encoding="utf-8")), dict)
-    except ValueError:
-        whole = False
-    if not whole:
-        _aside(f, "not captured settings")
-    return _load_captures(appid)
 
 
 def _found(appid: int):
@@ -2180,7 +2185,21 @@ def _proposed(data: dict, pr: dict) -> bool:
 
 
 def _load_profile(appid: int):
-    """Game profile with the user's captured settings merged in."""
+    """Game profile with the user's captured settings merged in. It says itself whether the player's own values could be read as it was put together (_own_unread)."""
+    failed: set = set()
+    token = _OWN_FAILED.set(failed)
+    try:
+        data = _put_together(appid)
+    finally:
+        _OWN_FAILED.reset(token)
+    if data is not None:
+        data.pop("own_unread", None)  # (whatever a file says of it)
+        if failed:
+            data["own_unread"] = sorted(failed)
+    return data
+
+
+def _put_together(appid: int):
     data = _read_profile_file(appid)
     disc, unread = _load_discovered(appid), _found_unread(appid)
     if not data and not disc and not unread:
@@ -2481,14 +2500,31 @@ def _diff_rows(appid: int, pr: dict, ai: set | None = None) -> list:
 
 def _load_overrides(appid: int) -> dict:
     try:
-        return json.loads((OVERRIDES_DIR / f"{appid}.json").read_text())
-    except (OSError, ValueError):
+        d = json.loads((OVERRIDES_DIR / f"{appid}.json").read_text())
+    except FileNotFoundError:
         return {}
+    except (OSError, ValueError):
+        d = None
+    if not isinstance(d, dict):
+        _own_failed("overrides")
+        return {}
+    return d
 
 
-def _save_overrides(appid: int, data: dict):
-    OVERRIDES_DIR.mkdir(parents=True, exist_ok=True)
-    (OVERRIDES_DIR / f"{appid}.json").write_text(json.dumps(data, indent=2, ensure_ascii=False))
+def _change_own(path: Path, change):
+    """A file of values the player set or captured (one per game), changed and saved in one go. Raises OSError when it can't be read now or can't be saved: what there is stays, in its
+    place. A damaged one is copied whole before it's written over."""
+    found: dict = {}
+    data = _to_change(path, found)
+    was = json.dumps(data)
+    change(data)
+    if "why" not in found and json.dumps(data) == was:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if "why" in found:
+        _keep_copy(to := _aside_name(path), found["raw"])
+        decky.logger.error(f"{path.name} can't be read ({found['why']}): kept in {to.name}")
+    _write_own(path, json.dumps(data, indent=2, ensure_ascii=False))
 
 
 FPS_LABEL = re.compile(r"fps|fotogramas", re.I)
@@ -7016,7 +7052,7 @@ def _eval_here(appid: int, backend: str | None, running: bool, light: bool, sess
         rows = [r for r in _diff_rows(appid, pr) if not r.get("manual")]
         todo = sum(1 for r in rows if r.get("changed"))
         # (one that isn't what would be written any more waits for nothing: today's is to be accepted)
-        queued = bool(running and last.get("gfx_pending") == goal and last.get("gfx_want") in (None, _proposal(profile, goal))
+        queued = bool(running and last.get("gfx_pending") == goal and (_own_unread(profile) or last.get("gfx_want") in (None, _proposal(profile, goal)))
                       and not _obsolete(appid, last.get("gfx_for")))
         cfg["graphics"] = {"matches": (todo == 0) if rows else None, "todo": todo, "known": len(rows),
                            "no_recommendation": not rows,
@@ -7642,7 +7678,7 @@ class Plugin:
                     ("bateria" if _situation() == "bateria" else "calidad"),
             "gfx_pending": (_get_last(appid) or {}).get("gfx_pending"),
             "gfx_stale": bool((q := _get_last(appid) or {}).get("gfx_want") and (
-                q["gfx_want"] != _proposal(profile, q.get("gfx_pending")) or _obsolete(appid, q.get("gfx_for")))),
+                not _own_unread(profile) and q["gfx_want"] != _proposal(profile, q.get("gfx_pending")) or _obsolete(appid, q.get("gfx_for")))),
             # what Optimize would write for each goal, by fingerprint: sent back with the order (block 02)
             "proposals": {g: x for g in PRESETS if (x := _proposal(profile, g))},
             "situation": _suggest(appid, profile),
@@ -8488,6 +8524,8 @@ class Plugin:
             now, like = _proposal(profile, preset), (((profile or {}).get("presets") or {}).get(preset) or {}).get("like")
             # reading the profile took a moment: the player's latest choice stands, never put back
             _ordered_for(appid)
+            if _own_unread(profile):
+                raise OSError("the player's own values can't be read")
             if turns[appid] != mine or _accepted_for(appid) != accepted or seen and now != seen:
                 return "changed"
             _hold_auto(appid, preset)
@@ -9004,7 +9042,10 @@ class Plugin:
             return {"ok": False, "error": tr("err.unknownPreset", preset=preset)}
         if (no := _not_its_turn(appid)):
             return no
+        blind = {"ok": False, "code": "context_unknown", "error": tr("err.write.unexpected")}  # (_own_unread)
         profile = _load_profile(appid)
+        if _own_unread(profile):
+            return blind
         if not _allowed(profile, ((profile or {}).get("presets") or {}).get(preset)):
             return {"ok": False, "error": tr("err.noVerifiedAdapter")}
         asked = {k: asked[k] for k in ("goal", "target") if k in asked} if asked else None  # (the values, by their fingerprint)
@@ -9027,7 +9068,9 @@ class Plugin:
                     if quick:
                         same = at == stood.get("at")
                     else:
-                        now = _load_profile(appid)
+                        now = _load_profile(appid)  # (the one that's written, if it's the same)
+                        if _own_unread(now):
+                            return blind
                         same = _proposal(now, preset) == want
                 if same:
                     if not quick:
@@ -9272,10 +9315,7 @@ class Plugin:
                 files.append({"file": spec["file"], "format": spec["format"], "key": key, "value": val})
         if not files:
             return {"ok": False, "error": tr("err.noSettingsInFile")}
-        caps = _captures_to_change(appid)
-        caps[preset] = {"captured_at": time.strftime("%Y-%m-%d %H:%M"), "files": files}
-        CAPTURES_DIR.mkdir(parents=True, exist_ok=True)
-        (CAPTURES_DIR / f"{appid}.json").write_text(json.dumps(caps, indent=2, ensure_ascii=False))
+        _change_own(CAPTURES_DIR / f"{appid}.json", lambda caps: caps.update({preset: {"captured_at": time.strftime("%Y-%m-%d %H:%M"), "files": files}}))
         decky.logger.info(f"Captured preset {preset} of {appid}: {len(files)} values")
         return {"ok": True, "count": len(files)}
 
@@ -9345,22 +9385,15 @@ class Plugin:
         return await asyncio.to_thread(_editor_rows, appid, preset)
 
     async def set_override(self, appid: int, preset: str, key: str, value) -> dict:
-        data = _load_overrides(appid)
-        data.setdefault(preset, {})[key] = value
-        _save_overrides(appid, data)
+        _change_own(OVERRIDES_DIR / f"{appid}.json", lambda data: data.setdefault(preset, {}).update({key: value}))
         return {"ok": True}
 
     async def clear_overrides(self, appid: int, preset: str) -> dict:
-        data = _load_overrides(appid)
-        data.pop(preset, None)
-        _save_overrides(appid, data)
+        _change_own(OVERRIDES_DIR / f"{appid}.json", lambda data: data.pop(preset, None))
         return {"ok": True}
 
     async def clear_capture(self, appid: int, preset: str) -> dict:
-        caps = _captures_to_change(appid)
-        if preset in caps:
-            del caps[preset]
-            (CAPTURES_DIR / f"{appid}.json").write_text(json.dumps(caps, indent=2, ensure_ascii=False))
+        _change_own(CAPTURES_DIR / f"{appid}.json", lambda caps: caps.pop(preset, None))
         return {"ok": True}
 
     async def get_tdp_pending(self) -> dict:
