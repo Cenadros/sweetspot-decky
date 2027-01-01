@@ -1714,12 +1714,25 @@ def _read_profile_file(appid: int):
     return None
 
 
-_OWN_FAILED = contextvars.ContextVar("sweetspot_own_failed", default=None)  # while a profile's put together (_load_profile): the files of the player's own values that couldn't be read for it
+_OWN_FAILED = contextvars.ContextVar("sweetspot_own_failed", default=None)  # while something's worked out with them (_own_looks): the files of the player's own values that couldn't be read for it
 
 
 def _own_failed(kind: str):
     if (failed := _OWN_FAILED.get()) is not None:
         failed.add(kind)
+
+
+@contextlib.contextmanager
+def _own_looks(failed: set | None = None):
+    """→ the files of the player's own values that couldn't be read by whatever's looked at in it, also on another thread, as it goes (added to those given)."""
+    failed, outer = set() if failed is None else failed, _OWN_FAILED.get()
+    token = _OWN_FAILED.set(failed)
+    try:
+        yield failed
+    finally:
+        _OWN_FAILED.reset(token)
+        if outer is not None:
+            outer |= failed  # (who looks at more than this has to know too)
 
 
 def _own_unread(profile: dict | None) -> bool:
@@ -2186,12 +2199,8 @@ def _proposed(data: dict, pr: dict) -> bool:
 
 def _load_profile(appid: int):
     """Game profile with the user's captured settings merged in. It says itself whether the player's own values could be read as it was put together (_own_unread)."""
-    failed: set = set()
-    token = _OWN_FAILED.set(failed)
-    try:
+    with _own_looks() as failed:
         data = _put_together(appid)
-    finally:
-        _OWN_FAILED.reset(token)
     if data is not None:
         data.pop("own_unread", None)  # (whatever a file says of it)
         if failed:
@@ -2560,7 +2569,12 @@ def _value_text(entry: dict, value) -> str:
 
 
 def _editor_rows(appid: int, preset: str) -> list:
-    profile = _load_profile(appid) or {}
+    """Raises OSError while the player's own values can't be told: the editor says it couldn't read them, and asks again (src/index.tsx), instead of showing others as if they had set none."""
+    with _own_looks() as failed:
+        ov = _load_overrides(appid).get(preset, {})
+        profile = _load_profile(appid) or {}
+    if failed:
+        raise OSError("the player's own values can't be read")
     presets = profile.get("presets") or {}
     pr = presets.get(preset) or {}
     spec = profile.get("capture")
@@ -2570,7 +2584,6 @@ def _editor_rows(appid: int, preset: str) -> list:
             base = _baseline(appid, spec)
         except Exception:
             base = {}
-    ov = _load_overrides(appid).get(preset, {})
     rows, seen = [], set()
     for f in pr.get("files") or []:
         key = f["key"]
@@ -5541,6 +5554,11 @@ def _offered(appid: int, goal: str) -> dict:
     return {"goal": goal, "fps": fps, "ctx": ctx, "gt": _tune_get(appid, goal, fps, ctx)}
 
 
+def _cant_tell(gt: dict, unread: set) -> bool:
+    """Whether what's on offer is in place can't be told: it's of the graphics, and the player's own values couldn't be read as it was looked at. It goes on being new till it's looked at again. Watts alone aren't theirs."""
+    return bool(unread) and any(k != "watts" for k in gt.get("new") or [])
+
+
 def _same_offer(gt: dict, seen: dict) -> bool:
     """What an entry recommends is what was seen, though somebody may have noted since that it's in place: by what it says (without the notes there may be in it), and nothing of its votes nor when it was written.
     One that's on offer now and wasn't when it was seen is another, even with the same values."""
@@ -5583,6 +5601,7 @@ def _as_opened(appid: int, goal: str, fps, where: list, opened) -> dict | None:
     return gt if not gt.get("inherited") and _offer_print(opened[0], game)[n] == opened[1][n] else None
 
 
+UNREAD_CLOSE = "the player's own values can't be read now: the session is kept, and nothing is learned from it"
 NOT_TOLD = "not told"  # (_confirm_new: what's on offer is in place, but it comes from elsewhere, and what there is of this place isn't understood)
 
 
@@ -7730,14 +7749,14 @@ class Plugin:
         if kp.get("backend") == "panel" and kp.get("current") is not None:
             # Panel de Control's limit (and Auto-TDP) as the panel sees it while the game runs
             self._note_ctx(appid, panel=[kp.get("current"), kp.get("auto")])
-        with _one_look():  # what's on offer first, and whether it's in place after, by the same look
+        with _one_look(), _own_looks() as unread:  # what's on offer first, and whether it's in place after, by the same look
             seen = _offered(appid, _game_goal(appid))
             ev = await looked()
         if owner != _standing(appid):  # it was another game's when that was looked at: it says nothing of this one
             return await looked()
         goal = (ev or {}).get("goal")
         gt = seen["gt"] if goal in PRESETS and optimal.GOAL_OF_PRESET.get(goal, goal) == seen["goal"] else {}
-        if ev and gt.get("new") and ev["config"].get("graphics", {}).get("matches") and \
+        if ev and gt.get("new") and not _cant_tell(gt, unread) and ev["config"].get("graphics", {}).get("matches") and \
                 (not gt.get("watts") or ev["config"].get("power", {}).get("matches")):
             # the improvement was applied: the file and the power limit hold the learned values
             await asyncio.to_thread(_confirm_new, appid, seen, owner)
@@ -8371,10 +8390,11 @@ class Plugin:
         turn = turns[int(appid)] = turns.get(int(appid), 0) + 1
         applied = False
         if keep["state"] == "optimized" and keep["goal"] in PRESETS:
-            with _one_look():  # (one for all of it, and another once it has waited)
+            with _one_look(), _own_looks() as unread:  # (one for all of it, and another once it has waited)
                 seen = _offered(appid, keep["goal"])
                 applied = seen["gt"].get("new") and _optimized_preset(appid, keep["goal"])[0] == keep["goal"] and \
-                    (not seen["gt"].get("watts") or _steam_or_saved(appid, self._power_backend()) == seen["gt"]["watts"])
+                    (not seen["gt"].get("watts") or _steam_or_saved(appid, self._power_backend()) == seen["gt"]["watts"]) and \
+                    not _cant_tell(seen["gt"], unread)
         if applied:
             # the improvement was applied: the file and the power limit hold the learned values
             same = await asyncio.to_thread(_confirm_new, appid, seen, owner)
@@ -10664,7 +10684,10 @@ class Plugin:
         if goal not in PRESETS:
             return {}
         target = _game_fps(appid, goal)
-        g = _gfx_now(appid, goal)
+        with _own_looks() as unread:
+            g = _gfx_now(appid, goal)
+        if unread:
+            return {}  # whether they're the goal's with the player's own can't be told
         if g["state"] != "confirmed" or not g.get("at_goal"):
             return {}  # graphics unknown, opaque or not the goal's: nothing to learn about them
         fl = _fps_limit_now(appid)
@@ -10686,12 +10709,16 @@ class Plugin:
         owner = _standing(appid) if owner is None else owner
 
         def mirrors(key):
-            rows = _optimal_table(appid, rec["goal"], False).get("rows") or []
             return next((r.get("also") or [] for r in rows if r["key"] == key), [])
         where = evidence.context(rec)
         seen = _as_opened(appid, rec["goal"], rec["target"], where, opened) if where else None
-        if seen and seen.get("new") and _tune_get(appid, rec["goal"], rec["target"], where).get("new") and \
-                _update_tune(appid, rec["goal"], lambda gt: _same_offer(gt, seen) and _withdraw_spend(gt, rec, mirrors), rec["target"], where, owner=owner, opened=opened):
+        if not (seen and seen.get("new") and _tune_get(appid, rec["goal"], rec["target"], where).get("new")):
+            return
+        with _own_looks() as unread:
+            rows = _optimal_table(appid, rec["goal"], False).get("rows") or []
+        if unread:
+            return decky.logger.info(f"Learning {appid} ({rec['goal']}): {UNREAD_CLOSE}")
+        if _update_tune(appid, rec["goal"], lambda gt: _same_offer(gt, seen) and _withdraw_spend(gt, rec, mirrors), rec["target"], where, owner=owner, opened=opened):
             decky.logger.info(f"Learning {appid} ({rec['goal']}): no longer holds, the proposal to spend its margin is off")
 
     async def _learn_from(self, appid: int, rec: dict, gone=None, said: dict | None = None, owner: str | None = None, opened=_AS_IT_IS):
@@ -10707,10 +10734,6 @@ class Plugin:
         gt = _as_opened(appid, goal, rec.get("target"), where, opened)
         if gt is None or not _same_offer(now, gt):
             return decky.logger.info(f"Learning {appid} ({goal}): it isn't known to be what was recommended as it was opened: the session says nothing of it")
-        if now.get("new"):
-            # played with the improvement in place, and the session is evidence: it's no longer new
-            if await asyncio.to_thread(_confirm_new, appid, {"goal": goal, "fps": rec.get("target"), "ctx": where, "gt": gt}, owner, True, opened) is not True:
-                return  # another one's on offer by now, and it wasn't played with that; or it couldn't be looked at, and nobody knows
         played = {k: v for k, v in gt.items() if k not in ("new", "unspent")} if gt.get("new") else gt  # what there has to be as it votes (step)
         dev = device.detect()
         lo, hi = dev["tdp_range"]
@@ -10720,20 +10743,27 @@ class Plugin:
         # without energy evidence the watts say nothing: the session can't be "power"-limited
         kind = learn.classify(rec if power_ok else {**rec, "w": None}, rec.get("target"),
                               rec.get("limit") if power_ok else None, hi)
-        table = await asyncio.to_thread(_optimal_table, appid, goal)
-        scales = table.get("scales") or {}
-        # Each step starts from what Optimize writes for the goal (a curated preset may differ from the column)
-        prof = (await asyncio.to_thread(_load_profile, appid)) or {}
-        pr = (prof.get("presets") or {}).get(goal) or {}
-        written = {f["key"]: f.get("value") for f in pr.get("files") or []}
-        mine = set(_load_overrides(appid).get(goal) or {})  # the player's own choices are never moved
-        files, by_the_game = pr.get("files") or [], set((_get_last(appid) or {}).get("game_sets") or [])
-        gfx_now, again = await asyncio.to_thread(_gfx_now, appid, goal), ((await asyncio.to_thread(_load_profile, appid) or {}).get("presets") or {}).get(goal) or {}
-        prints = [((rec.get(c) or {}).get("gfx") or {}).get("print") for c in ("ctx0", "ctx1")]
-        # the file is what Optimize writes, and the session was played with just that: else nobody can tell, this time, what it says of a step
-        told = gfx_now["state"] == "confirmed" and bool(gfx_now.get("at_goal")) and prints[0] == gfx_now["print"] and prints[1] in (None, gfx_now["print"]) \
-            and {f["key"]: f.get("value") for f in again.get("files") or []} == written
-        in_file = await asyncio.to_thread(_read_values, appid, prof["capture"]) if prof.get("capture") else {}
+        with _own_looks() as unread:  # (every look it's decided by: one that fails, and it's as if the player had set or captured nothing)
+            table = await asyncio.to_thread(_optimal_table, appid, goal)
+            scales = table.get("scales") or {}
+            # Each step starts from what Optimize writes for the goal (a curated preset may differ from the column)
+            prof = (await asyncio.to_thread(_load_profile, appid)) or {}
+            pr = (prof.get("presets") or {}).get(goal) or {}
+            written = {f["key"]: f.get("value") for f in pr.get("files") or []}
+            mine = set(_load_overrides(appid).get(goal) or {})  # the player's own choices are never moved
+            files, by_the_game = pr.get("files") or [], set((_get_last(appid) or {}).get("game_sets") or [])
+            gfx_now, again = await asyncio.to_thread(_gfx_now, appid, goal), ((await asyncio.to_thread(_load_profile, appid) or {}).get("presets") or {}).get(goal) or {}
+            prints = [((rec.get(c) or {}).get("gfx") or {}).get("print") for c in ("ctx0", "ctx1")]
+            # the file is what Optimize writes, and the session was played with just that: else nobody can tell, this time, what it says of a step
+            told = gfx_now["state"] == "confirmed" and bool(gfx_now.get("at_goal")) and prints[0] == gfx_now["print"] and prints[1] in (None, gfx_now["print"]) \
+                and {f["key"]: f.get("value") for f in again.get("files") or []} == written
+            in_file = await asyncio.to_thread(_read_values, appid, prof["capture"]) if prof.get("capture") else {}
+        if unread:
+            return decky.logger.info(f"Learning {appid} ({goal}): {UNREAD_CLOSE}")
+        if now.get("new"):
+            # played with the improvement in place, and the session is evidence: it's no longer new
+            if await asyncio.to_thread(_confirm_new, appid, {"goal": goal, "fps": rec.get("target"), "ctx": where, "gt": gt}, owner, True, opened) is not True:
+                return  # another one's on offer by now, and it wasn't played with that; or it couldn't be looked at, and nobody knows
         learned = gt.get("gfx") or {}
         rows, apart = [], False  # apart: some that go together were left out of a step, and could still go down
         spec = prof.get("capture") or {}
@@ -11723,12 +11753,14 @@ class Plugin:
         rec = None
         ses = getattr(self, "_sessions", {}).get(appid)
         played = time.monotonic() - ses["m0"] if ses and ses.get("m0") else 0
+        unread: set = set()  # (of the player's own values, by any look at what it was played with: it's kept, but nothing's learned from it)
         if ses is not None:
             try:
                 # judged at the close: Steam writes the game's profile a few seconds after it starts
-                ses["learn"] = {} if ses.get("mixed") or (ses.get("trial") or {}).get("id") or self._trial_dirty(ses) \
-                    or {"fps_limit", "goal", "target"} & set(ses.get("varied") or []) \
-                    else await asyncio.to_thread(self._learn_context, appid)
+                with _own_looks(unread):
+                    ses["learn"] = {} if ses.get("mixed") or (ses.get("trial") or {}).get("id") or self._trial_dirty(ses) \
+                        or {"fps_limit", "goal", "target"} & set(ses.get("varied") or []) \
+                        else await asyncio.to_thread(self._learn_context, appid)
             except Exception as e:
                 decky.logger.error(f"Learning context {appid}: {e}")
         if ses is not None and ses.get("whole0"):
@@ -11747,7 +11779,8 @@ class Plugin:
         try:
             if ses is not None:
                 ses["filed_for"] = owner
-            rec = self._close_session(appid)
+            with _own_looks(unread):
+                rec = self._close_session(appid)
             if self.__dict__.get("_unfiled") or "waits" in (ses or {}):  # (another close may have got to it already)
                 filed = await asyncio.to_thread(self._file_waiting, (ses or {}).get("waits"))
                 if ses is not None and "waits" in ses:  # (what's said of this one, and not of another's; one too short to be kept isn't among them)
@@ -11765,12 +11798,15 @@ class Plugin:
                 await asyncio.to_thread(self._tr().close, appid, out or {"ok": False, "why": "short"})
         except Exception as e:  # noqa: BLE001
             decky.logger.error(f"Trial at close {appid}: {e}")
-        if rec and rec.get("goal") in optimal.GOALS and rec.get("target"):
+        if rec and unread:
+            decky.logger.info(f"Learning {appid}: {UNREAD_CLOSE}")
+        if rec and not unread and rec.get("goal") in optimal.GOALS and rec.get("target"):
             try:
-                await asyncio.to_thread(self._reconsider, appid, rec, owner, ses.get("tune0"))
+                with _own_looks(unread):
+                    await asyncio.to_thread(self._reconsider, appid, rec, owner, ses.get("tune0"))
             except Exception as e:  # noqa: BLE001
                 decky.logger.error(f"Reconsidering what was learned {appid}: {e}")
-        if rec and rec.get("opt") and ((rec.get("ev") or {}).get("graphics") or {}).get("ok"):
+        if rec and not unread and rec.get("opt") and ((rec.get("ev") or {}).get("graphics") or {}).get("ok"):
             try:
                 await self._learn_from(appid, rec, gone, owner=owner, opened=ses.get("tune0"))
             except Exception as e:

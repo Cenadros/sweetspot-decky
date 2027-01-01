@@ -161,7 +161,10 @@ Optimize runs part by part (`src/optimize.ts`), each with its own result:
 - **Nor are the graphics values the player set or captured** (`overrides/` and `captures/<appid>.json`): while they can't be read, or if they're damaged, Optimize
   writes no graphics in their place, and what's queued waits. Setting or clearing one with the file unread fails and leaves it as it was;
   a damaged one is copied whole first (`….json.damaged-…`). It's saved in one go. It's the
-  very look a proposal is put together from that says whether they could be read (`_own_unread`), each time it's worked out: as it's pressed, as it's queued and right before it's written (`tests/test_own_values.py`).
+  very look a proposal is put together from that says whether they could be read (`_own_unread`), each time it's worked out: as it's pressed, as it's queued and right before it's written. The editor
+  shows no rows from one like that: it says that it couldn't read them, and can be asked again. A session closed without being able to read them, in any of the looks it's learned by, is kept with what it
+  measured, and it neither votes, nor confirms or takes back what's on offer. Nor does the panel note a graphics step as in place then: it's
+  looked at again the next time it asks. Watts alone don't wait for them (`tests/test_own_values.py`).
 - **Power Control's steps stop at the first refusal**: `false`, `{ok: false}`, no answer, or an answer whose own state says
   otherwise. Before each one, Panel must still have that game as its active one, and whoever asked still have their turn.
 - **Power writes go one at a time, and a turn that's over is over**: after 15 s it can't send anything, whatever it was
