@@ -515,17 +515,41 @@ def _slept(ses: dict) -> bool:
     return (time.clock_gettime(time.CLOCK_BOOTTIME) - ses["boot0"]) - _played(ses) > 60
 
 
+def _asleep(ses: dict) -> float:
+    """Seconds the device has been suspended since the session was opened."""
+    return max(0, time.clock_gettime(time.CLOCK_BOOTTIME) - ses["boot0"] - _played(ses)) if "boot0" in ses else 0
+
+
+def _live_for(ses: dict, target, cap):
+    """The FPS target and limit in force now, for the in-game warning alone, as whoever finds them out tells it: what was read with others says nothing of these, nor does what was
+    offered for another target, though it's back at it later. It isn't said again: "warned" stays."""
+    was, now = ses.get("live_for"), (target, cap or None)  # (0: no limit either)
+    ses["live_for"] = now
+    if was and was != now:
+        ses["live_fps"] = []
+        if was[0] != target:
+            ses["live_warn"] = None
+
+
 def _live_warnings(ses: dict, el: float, fps, temp, bat: dict) -> list:
     """Decide what to warn about from the session so far (el: seconds played). Marks already-sent warnings in the session."""
     warned = ses.setdefault("warned", [])
     out = []
+    asleep = _asleep(ses)
+    if asleep - ses.get("live_slept", 0) >= performance.SLEEP_JUMP_S:  # as in the session's verdict, the minute after waking up doesn't count. That leaves what was read before too far back to go with what comes
+        ses["live_from"] = el + performance.RESUME_S
+    ses["live_slept"] = asleep
+    _live_for(ses, ses.get("target"), ses.get("cap"))
     if el < 180:  # initial loading and menus don't count
         return out
     T = ses.get("target")
     if T and ses.get("cap") and ses["cap"] < T:
         T = None  # the FPS limit is below the target (not optimized): running at the limit is no fault
-    if fps and el >= WARMUP_S:  # the same warm-up as every other verdict: loading isn't the game running badly
+    if fps and el >= max(WARMUP_S, ses.get("live_from", 0)):  # the same warm-up as every other verdict: loading isn't the game running badly
         ring = ses.setdefault("live_fps", [])
+        if el - ses.get("live_at", el) >= performance.LIVE_GAP_S:
+            ring.clear()  # the player was away from the game, or it couldn't be read: another stretch
+        ses["live_at"] = el
         ring.append(float(fps))
         del ring[:-performance.LIVE_READINGS]
         if "fps" not in warned:
@@ -8832,6 +8856,12 @@ class Plugin:
         the priority's. Changes nothing by itself: the "Optimal" column follows it, Optimize applies it."""
         v = max(FPS_MIN, min(int(fps), device.detect()["max_hz"])) if fps else None
         _set_last(appid, fps_target=v, targets={})
+        ses = getattr(self, "_sessions", {}).get(int(appid))
+        if ses is not None and ses.get("live_for"):  # the in-game warning knows at once: it may be back before the next reading
+            try:
+                _live_for(ses, self._live_target(appid, ses), ses["live_for"][1])
+            except Exception as e:  # noqa: BLE001  (it's saved: the next reading sees it)
+                decky.logger.error(f"Live target {appid}: {e}")
         return True
 
     async def keep_for_situation(self, appid: int) -> bool:
@@ -9800,9 +9830,8 @@ class Plugin:
         ses = getattr(self, "_sessions", {}).get(int(appid))
         if ses is None or n < 4 or avg <= 0:
             return False
-        asleep = max(0, time.clock_gettime(time.CLOCK_BOOTTIME) - ses["boot0"] - _played(ses)) if "boot0" in ses else 0
         ses["fps"].append([round(avg, 1), round(low, 1), int(n), round(_played(ses)),
-                           source if source in ("gamescope", "panel") else None, round(asleep)])
+                           source if source in ("gamescope", "panel") else None, round(_asleep(ses))])
         return True
 
     # ----- Own TDP
@@ -10467,6 +10496,7 @@ class Plugin:
                     for k in ("fps_limit", "watts"):
                         if k not in ses.setdefault("varied", []):
                             ses["varied"].append(k)
+                    ses["live_fps"] = []  # (nor do the in-game warning's readings from before go with what comes)
                 if d.get("watts") is not None:  # Steam's power limit moved by the player, SweetSpot's or not
                     self._note_ctx(appid, steam_watts=d["watts"])
             mine, was = self._som_mine(appid), _get_last(appid) or {}
@@ -10590,7 +10620,7 @@ class Plugin:
             return []
         ses["cap"] = _fps_now(appid)
         if ses.get("target") and ses.get("preset"):  # the target as it is now: the player may have changed it mid-game
-            ses["target"] = _game_fps(appid, optimal.GOAL_OF_PRESET.get(ses["preset"], ses["preset"]))
+            ses["target"] = self._live_target(appid, ses)
         out = _live_warnings(ses, _played(ses), fps, _apu_temp(), _battery())
         for w in out:
             decky.logger.info(f"Live warning {appid}: {w['kind']} {ses.get('live_warn') if w['kind'] == 'fps' else ''}")
@@ -10604,6 +10634,10 @@ class Plugin:
         ses["live_warn"] = None
         return True
 
+    def _live_target(self, appid: int, ses: dict) -> int:
+        """The FPS target as it is now, at the priority the session was opened with."""
+        return _game_fps(appid, optimal.GOAL_OF_PRESET.get(ses.get("preset"), ses.get("preset")))
+
     def _live_info_safe(self, appid: int) -> dict | None:
         try:
             return self._live_info(appid)
@@ -10616,7 +10650,10 @@ class Plugin:
         nolimit: the power limit is already the device's maximum, so there are no watts to offer."""
         ses = getattr(self, "_sessions", {}).get(int(appid))
         lw = (ses or {}).get("live_warn")
-        if not lw or lw["target"] != _game_fps(appid, optimal.GOAL_OF_PRESET.get(ses.get("preset"), ses.get("preset"))):
+        if not lw:
+            return None
+        if lw["target"] != (now := self._live_target(appid, ses)):
+            _live_for(ses, now, ses.get("cap"))
             return None
         hi = device.detect()["tdp_range"][1] if device.detect()["known"] else (self._power_range() or (0, 999))[1]
         limit = _steam_or_saved(appid, self._power_backend())
@@ -10642,6 +10679,8 @@ class Plugin:
                 seen[k] = v
                 if k not in ses.setdefault("varied", []):
                     ses["varied"].append(k)
+                if k == "fps_limit" and ses.get("live_for"):  # the in-game warning too: it may be back before the next reading
+                    _live_for(ses, ses["live_for"][0], v)
 
     def _ctx_now(self, appid: int) -> dict:
         """The limits in force that _note_ctx follows, as they are now. The priority and FPS target are a choice that
