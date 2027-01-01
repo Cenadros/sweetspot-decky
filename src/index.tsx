@@ -2360,10 +2360,7 @@ function GameList() {
     })
     .sort((a, b) => (ORDER[a.st] ?? 9) - (ORDER[b.st] ?? 9) || appName(a.appid).localeCompare(appName(b.appid)));
   const count = (...s: string[]) => rows.filter((r) => s.includes(r.st)).length;
-  const open = (id: number) => {
-    Navigation.Navigate(`/library/app/${id}`);
-    setTimeout(openAllyTab, 400);
-  };
+  const open = (id: number) => openOn(id);
   return (
     <div className="aa-root">
       <style>{CSS + RS_CSS}</style>
@@ -3334,7 +3331,7 @@ async function sampleSession(appid: number) {
 }
 
 let opening: ReturnType<typeof setTimeout> | undefined;
-/** A game's notice, pressed: to its page, and the panel there (on that tab) if it's that game the panel would be about: the one on screen or, with
+/** A game's notice, or its row on the list, pressed: to its page, and the panel there (on that tab) if it's that game the panel would be about: the one on screen or, with
  * none, as after a crash, the page's. Another one, or one Steam can't tell, and neither the panel nor its tab are touched. Only the last one pressed
  * opens it: the page of the one before may still be there while the last one's comes. */
 function openOn(appid: number, tab?: TabKey) {
