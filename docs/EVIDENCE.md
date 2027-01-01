@@ -134,6 +134,11 @@ the session or of the reading, and is never called one. Power Control's comes at
   is never the session's verdict, and starts after the same warm-up. The six are in a row: a suspension, or 60 s played without
   a reading (the game wasn't on screen, or couldn't be read), starts them again, and the minute after waking up isn't
   counted either. Another FPS target or limit starts them again too, as soon as it's seen (by the next reading, the panel, the slider itself or Steam's word of the limit), and another target takes its card away for good. A player who's out and back between two looks (30 s apart) isn't seen.
+- An FPS limit that the player moves in Steam while playing marks the session (`varied`) unless it's known that there was that one already: by Steam's word (`confirmed`) or, for a
+  non-Steam shortcut, by the one `saved`. Without one, with one saved by an older version (`unverified`) or with a request that waits (`pending`), what there was isn't known: the
+  first word of it is a change whatever its value. From then on it's the limit there is, for that session and its in-game warning, until Steam confirms another; a request that
+  waits, is refused or is answered late to another one doesn't take its place. The warning also goes by the last limit confirmed while another waits. In a profile SweetSpot doesn't
+  keep nothing is saved of it: a limit that was there all along, or from an earlier session, isn't seen.
 
 What can't be seen: a graphics setting changed in the game's menu and back; a cutscene or a menu with its own frame rate
 (readings of it count); a game whose settings file changes by itself all the time and can't be interpreted never gets a

@@ -226,6 +226,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - The warning that a game is running under its FPS target only goes by readings in a row. After the console had slept, or you had been out of the game, a single low one could
   set it off together with those from before. Nor does it mix those from before you change the target or the FPS limit with the ones after. And what it offered
   for a target doesn't come back if you change it and then return to it.
+- If you move the FPS limit in Steam while playing, in a profile that SweetSpot doesn't keep, that session no longer counts as played at a single limit: it's listed, and nothing is
+  concluded from it. Nor does it warn that a game runs under its target when it's at the limit you've just set.
 
 ### Novedades
 
@@ -450,6 +452,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - El aviso de que un juego va por debajo de su objetivo de FPS solo se guía por lecturas seguidas. Tras suspender la consola, o salir un rato del juego, una sola lectura baja
   podía hacerlo saltar junto con las de antes. Tampoco mezcla las de antes de cambiar el objetivo o el límite de FPS con las de después. Y lo que proponía
   para un objetivo no reaparece si lo cambias y luego vuelves a él.
+- Si mueves el límite de FPS en Steam mientras juegas, en un perfil que SweetSpot no gestiona, esa partida ya no cuenta como jugada con un solo límite: aparece en la lista, y no se
+  saca ninguna conclusión de ella. Tampoco avisa de que el juego va por debajo de su objetivo cuando va al límite que acabas de poner.
 
 ## [0.1.6] - 2026-12-20
 
