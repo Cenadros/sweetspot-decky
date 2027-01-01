@@ -25,6 +25,20 @@ m.Plugin._power_backend = lambda self: "steamos-manager"
 m._som_get = lambda prop="TdpLimit": {"TdpLimit": 15, "TdpLimitMin": 7, "TdpLimitMax": 30}.get(prop)
 
 
+NOBODY_KNOWS = {"a request waits": {"source": "steam", "limit": None, "pending": True}, "Power Control, not looked at": {"source": "panel", "limit": None, "auto": None, "pending": False}}
+
+
+@contextlib.contextmanager
+def power_unknown(power: dict):
+    """It isn't known what power limit it's played at, from start to end: its graphics teach, and nobody can say it was played as another session."""
+    real = m._power_now
+    m._power_now = lambda appid, backend: dict(power)
+    try:
+        yield
+    finally:
+        m._power_now = real
+
+
 def tree() -> dict:
     """All that's kept, the plugin's data and working files and the games': which file each one is, and when the disk says it last changed, that nobody can set back."""
     out = {}

@@ -13,7 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_session_ids as B  # noqa: E402
-from watch_bench import GOAL, R, S, TEXT, Watch, gather, game, m, observed, plain, play, watching  # noqa: E402
+from watch_bench import GOAL, NOBODY_KNOWS, R, S, TEXT, Watch, gather, game, m, observed, plain, play, power_unknown, watching  # noqa: E402
 
 from advisor import experiment as X, gains as G, identity as I  # noqa: E402
 
@@ -462,6 +462,17 @@ def an_update_and_what_was_seen_late():
                 play(a, 1.0, 80)
             retune(a, lambda g: g.clear())
         eq([contrast(w), [(x["real"] or {}).get("kind") for x in w.said].count("settled")], [["same"] * 6, 2])
+    # settled, and then one that nobody knows how it was played: it stays so, for both of them
+    for power in NOBODY_KNOWS.values():
+        a = game()
+        with Watch() as w:
+            for _ in range(3):
+                play(a, 1.0, 80)
+            with power_unknown(power):
+                play(a, 1.0, 80)
+            play(a, 1.0, 55)
+            play(a, 1.0, 55)
+            eq([set(contrast(w)), [x["real"] for x in w.said][3:], m._tune_get(a, GOAL).get("settled")], [{"same"}, [None] * 3, True])
     # with nothing it could lower, that all's at its lowest isn't said
     a = game(limit=30)
     with Watch() as w:

@@ -120,7 +120,7 @@ def _today(s: dict, rec: dict, game: dict) -> tuple:
     kinds = [v["kind"] for v in votes]
     pair = kinds[-2:] if len(kinds) >= 2 else None
     if e["settled"] is not None:
-        if e["settled"] == sig and not learn.broke(kinds):
+        if not sig or e["settled"] == sig and not learn.broke(kinds):  # (not knowing how it was played, it says nothing of it)
             return kind, pair, None, known
         e["settled"] = None
     fixed = game.get("fixed") or ()

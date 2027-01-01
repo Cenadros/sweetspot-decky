@@ -229,7 +229,8 @@ compared yet. **Observation only**: nothing is learned, proposed or applied from
   game is updated. A proposal to spend that hasn't been applied is withdrawn by one session, played the same way, that
   doesn't hold, also after an update of the game, and also if an earlier version made it. A setting raised that didn't
   hold isn't raised again until an update. An update keeps the way back: what was spent is still in place.
-- "Settled" is looked at again: two sessions in a row that don't hold, or another way of playing, reopen it.
+- "Settled" is looked at again: two sessions in a row that don't hold, or another way of playing, reopen it. One session that
+  nobody knows how it was played (`same_config` is None: its power limit still waits for Steam, or Power Control's wasn't looked at) is neither: it's settled as it was.
 - The first graphics step down is kept if it gains 6 % or brings both sessions to the target. (Today a step is only tried
   under 90 % of the target, so reaching it is always over 6 %: the rule matters if 09 tries steps from closer.) Whether
   they were smooth is said apart; heavier graphics wouldn't make them smoother.

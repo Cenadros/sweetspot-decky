@@ -210,6 +210,46 @@ def it_settles():
 
 
 @test
+def one_played_nobody_knows_how_doesnt_unsettle():
+    """Nor does one played at two FPS limits. Neither is another way of playing, nor one of the two in a row that don't hold; and what comes after is as if it weren't there."""
+    bad = (0.95, 80, 10.0)
+    for name, power in W.NOBODY_KNOWS.items():
+        for odd in (STEADY, bad):
+            a = game()
+            with Asked() as q:
+                go(a, STEADY, STEADY, STEADY)
+                was = entry(a)
+                for _ in range(2):
+                    with W.power_unknown(power):
+                        go(a, odd)
+                    eq([few(q.said[-1], "kind", "decided", "voted", "votes", "unsettled"), q.now[-1]["votes"][-1]["as"]],
+                       [{"kind": None, "decided": [], "voted": True, "votes": [], "unsettled": False}, None], name)
+                eq([entry(a).get(k) for k in ("settled", "settled_as")], [True, was["settled_as"]], name)
+                go(a, SPARE, SPARE)
+                eq([entry(a).get(k) for k in ("settled", "new", "gfx", "watts")], [True, None, None, None], f"{name}: settled, room to spare changes nothing")
+                go(a, bad)
+                with W.power_unknown(power):
+                    go(a, odd)
+                eq(entry(a).get("settled"), True, f"{name}: one that doesn't hold")
+                go(a, bad)
+                eq([entry(a).get("settled"), q.said[-1]["unsettled"]], [None, True], f"{name}: and two, played alike")
+    # at two FPS limits: it isn't even asked
+    for first, kind in ((SPARE, "power"), (bad, None)):
+        a = game()
+        with Asked() as q:
+            go(a, STEADY, STEADY, STEADY)
+            n, was = len(q.said), entry(a)
+            go(a, bad, bad, during=lambda ses: ses.update(varied=["fps_limit"]))
+            eq([len(q.said), entry(a)], [n, was])
+        b = game()
+        with Asked() as q:
+            go(b, first)
+            go(b, bad, during=lambda ses: ses.update(varied=["fps_limit"]))
+            go(b, first)
+            eq([q.said[-1]["kind"], ago(q.said[-1]), len(q.said)], [kind, [0, 1] if kind else [], 2])
+
+
+@test
 def eight_votes_and_one_that_isnt():
     """A full list that looks the same with one more, and a session that doesn't vote: they're told apart."""
     a = game()

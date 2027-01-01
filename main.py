@@ -10964,6 +10964,8 @@ class Plugin:
                 back = [i for i, v in enumerate(reversed(gt["votes"])) if v.get("as") == sig] if sig else [0]
                 return [{"ago": i, "vote": gt["votes"][-1 - i]} for i in back[:n]]
             if gt.get("settled"):
+                if not sig:
+                    return None  # it isn't known how it was played: neither another way of playing nor one of two that don't hold
                 if gt.get("settled_as") == sig and not learn.broke([v["kind"] for v in votes]):
                     return None
                 _tell(said, unsettled=True)
