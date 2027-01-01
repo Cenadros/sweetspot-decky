@@ -11727,16 +11727,13 @@ class Plugin:
         ses = getattr(self, "_sessions", {}).get(appid)
         played = time.monotonic() - ses["m0"] if ses and ses.get("m0") else 0
         unread: set = set()  # (of the player's own values, by any look at what it was played with: it's kept, but nothing's learned from it)
-
-        async def looking(f, *x):
-            with _own_looks(unread):
-                return await asyncio.to_thread(f, *x)
         if ses is not None:
             try:
                 # judged at the close: Steam writes the game's profile a few seconds after it starts
-                ses["learn"] = {} if ses.get("mixed") or (ses.get("trial") or {}).get("id") or self._trial_dirty(ses) \
-                    or {"fps_limit", "goal", "target"} & set(ses.get("varied") or []) \
-                    else await looking(self._learn_context, appid)
+                with _own_looks(unread):
+                    ses["learn"] = {} if ses.get("mixed") or (ses.get("trial") or {}).get("id") or self._trial_dirty(ses) \
+                        or {"fps_limit", "goal", "target"} & set(ses.get("varied") or []) \
+                        else await asyncio.to_thread(self._learn_context, appid)
             except Exception as e:
                 decky.logger.error(f"Learning context {appid}: {e}")
         if ses is not None and ses.get("whole0"):
@@ -11778,7 +11775,8 @@ class Plugin:
             decky.logger.info(f"Learning {appid}: {UNREAD_CLOSE}")
         if rec and not unread and rec.get("goal") in optimal.GOALS and rec.get("target"):
             try:
-                await looking(self._reconsider, appid, rec, owner, ses.get("tune0"))
+                with _own_looks(unread):
+                    await asyncio.to_thread(self._reconsider, appid, rec, owner, ses.get("tune0"))
             except Exception as e:  # noqa: BLE001
                 decky.logger.error(f"Reconsidering what was learned {appid}: {e}")
         if rec and not unread and rec.get("opt") and ((rec.get("ev") or {}).get("graphics") or {}).get("ok"):
