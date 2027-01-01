@@ -34,6 +34,7 @@ HOT_C = 94  # the average of a session this hot: more power wouldn't become more
 
 LIVE_READINGS = 6  # the in-game warning looks at this many (about 3 minutes)...
 LIVE_POOR = 4  # ...and wants this many of them, and their average, under MISS_PCT
+LIVE_GAP_S = 60  # seconds played. The panel waits 30 s between two looks, so two readings this far apart have one missing in between: the game wasn't on screen, or couldn't be read
 
 SOURCES = {"gamescope"}  # readers whose half-second windows are made of single frames, all at the same grain
 

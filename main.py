@@ -515,17 +515,29 @@ def _slept(ses: dict) -> bool:
     return (time.clock_gettime(time.CLOCK_BOOTTIME) - ses["boot0"]) - _played(ses) > 60
 
 
+def _asleep(ses: dict) -> float:
+    """Seconds the device has been suspended since the session was opened."""
+    return max(0, time.clock_gettime(time.CLOCK_BOOTTIME) - ses["boot0"] - _played(ses)) if "boot0" in ses else 0
+
+
 def _live_warnings(ses: dict, el: float, fps, temp, bat: dict) -> list:
     """Decide what to warn about from the session so far (el: seconds played). Marks already-sent warnings in the session."""
     warned = ses.setdefault("warned", [])
     out = []
+    asleep = _asleep(ses)
+    if asleep - ses.get("live_slept", 0) >= performance.SLEEP_JUMP_S:  # as in the session's verdict, the minute after waking up doesn't count. That leaves what was read before too far back to go with what comes
+        ses["live_from"] = el + performance.RESUME_S
+    ses["live_slept"] = asleep
     if el < 180:  # initial loading and menus don't count
         return out
     T = ses.get("target")
     if T and ses.get("cap") and ses["cap"] < T:
         T = None  # the FPS limit is below the target (not optimized): running at the limit is no fault
-    if fps and el >= WARMUP_S:  # the same warm-up as every other verdict: loading isn't the game running badly
+    if fps and el >= max(WARMUP_S, ses.get("live_from", 0)):  # the same warm-up as every other verdict: loading isn't the game running badly
         ring = ses.setdefault("live_fps", [])
+        if el - ses.get("live_at", el) >= performance.LIVE_GAP_S:
+            ring.clear()  # the player was away from the game, or it couldn't be read: another stretch
+        ses["live_at"] = el
         ring.append(float(fps))
         del ring[:-performance.LIVE_READINGS]
         if "fps" not in warned:
@@ -9800,9 +9812,8 @@ class Plugin:
         ses = getattr(self, "_sessions", {}).get(int(appid))
         if ses is None or n < 4 or avg <= 0:
             return False
-        asleep = max(0, time.clock_gettime(time.CLOCK_BOOTTIME) - ses["boot0"] - _played(ses)) if "boot0" in ses else 0
         ses["fps"].append([round(avg, 1), round(low, 1), int(n), round(_played(ses)),
-                           source if source in ("gamescope", "panel") else None, round(asleep)])
+                           source if source in ("gamescope", "panel") else None, round(_asleep(ses))])
         return True
 
     # ----- Own TDP

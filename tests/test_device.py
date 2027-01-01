@@ -654,6 +654,56 @@ def live_fps_warning_kept_for_the_panel():
 
 
 @test
+def the_live_fps_warning_takes_six_readings_in_a_row():
+    """What was read before the console slept, or before the player left the game, isn't how it's running now."""
+    main = import_main()
+    clock = {"played": 0.0, "asleep": 0.0}
+    fake = types.SimpleNamespace(**{k: getattr(main.time, k) for k in dir(main.time) if not k.startswith("_")})
+    fake.monotonic, fake.clock_gettime = lambda: clock["played"], lambda _: clock["played"] + clock["asleep"]
+    old = main.time, main._fps_now, main._apu_temp, main._battery
+    main.time, main._fps_now, main._apu_temp, main._battery = fake, lambda a: None, lambda: 70, lambda: {"status": "Charging"}
+
+    def play(*steps, start=600):
+        """steps: a reading (None: it couldn't be taken, or the player left meanwhile), {"away": looks at which the game wasn't on
+        screen}, or {"sleep": seconds}. As the panel does: 30 s, a reading of 4, and nothing is asked while it isn't on screen.
+        → (at which of its readings it warned, the session)"""
+        clock.update(played=float(start), asleep=0.0)
+        p, warned, n = main.Plugin(), [], 0
+        ses = {"target": 60, "m0": 0.0, "boot0": 0.0, "fps": []}
+        p._sessions = {9: ses}
+        for x in steps:
+            if isinstance(x, dict):
+                clock["played"] += 30 * x.get("away", 0)
+                clock["asleep"] += x.get("sleep", 0)
+                continue
+            clock["played"] += 34
+            n += 1
+            if x:
+                asyncio.run(p.add_fps(9, x, x, 8, "gamescope"))
+            warned += [n for w in asyncio.run(p.live_check(9, x)) if w["kind"] == "fps"]
+        return warned, ses
+
+    try:
+        bad, hour = [50] * 5, {"sleep": 3600}
+        eq(play(*bad, 50)[0], [6], "six in a row")
+        for what, gone in (("asleep", [hour]), ("out of the game at one look", [{"away": 1}]), ("out for long", [{"away": 40}]),
+                           ("left while it was being read", [None]), ("out, and asleep", [{"away": 2}, hour])):
+            n = len([x for x in gone if x is None])
+            eq(play(*bad, *gone, 50, 60, 60, 60, 60, 60, 60, 60)[0], [], f"{what}: one bad reading back isn't six")
+            eq(play(*bad, *gone, *[60] * 9)[0], [], f"{what}: and it runs well")
+            # and it does warn of what's so from then on: with six of its own, after the minute since it woke up if it slept
+            eq(play(*bad, *gone, *[50] * 9)[0], [5 + n + (2 if hour in gone else 0) + 6], f"{what}: six bad ones back")
+        eq(play(*[50] * 3, hour, *[50] * 3, hour, *[50] * 3)[0], [], "never six between one sleep and the next")
+        eq(play(*bad, {"sleep": 3}, 50)[0], [6], "clocks a little apart aren't a sleep")
+        eq(play(hour, *[50] * 12, start=100)[0], [10], "slept while it was loading: the fifth is the first past the warm-up")
+        # the session keeps every reading, before and after, for its own verdict
+        ses = play(*bad, hour, *bad)[1]
+        eq([(x[0], x[5]) for x in ses["fps"]], [(50, 0)] * 5 + [(50, 3600)] * 5)
+    finally:
+        main.time, main._fps_now, main._apu_temp, main._battery = old
+
+
+@test
 def measure_tab_groups_by_priority_and_fps():
     main = import_main()
     auto = main._goal_fps("equilibrado")

@@ -223,6 +223,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   can be pressed again if that fails.
 - Measure shows your sessions, their comparisons and the comparison of two power limits also when they're slow to load: it no longer asks for them again before they come. If they take
   too long, it says so and lets you try again; the last sessions and comparisons stay meanwhile.
+- The warning that a game is running under its FPS target only goes by readings in a row. After the console had slept, or you had been out of the game, a single low one could
+  set it off together with those from before.
 
 ### Novedades
 
@@ -444,6 +446,8 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   mientras lo intenta, y se puede volver a pulsar si falla.
 - Medir muestra tus partidas, sus comparaciones y la comparación de dos límites de potencia también cuando tardan en cargar: ya no las vuelve a pedir antes de que lleguen. Si tardan
   demasiado, lo dice y te deja reintentarlo; las últimas partidas y comparaciones siguen ahí mientras tanto.
+- El aviso de que un juego va por debajo de su objetivo de FPS solo se guía por lecturas seguidas. Tras suspender la consola, o salir un rato del juego, una sola lectura baja
+  podía hacerlo saltar junto con las de antes.
 
 ## [0.1.6] - 2026-12-20
 
