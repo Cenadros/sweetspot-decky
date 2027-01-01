@@ -23,6 +23,7 @@ measured after it is put next to what they gave.
   there, only what's well said and is otherwise (other FPS, target, limit, charger, screen, graphics, version…) tells that it isn't that vote. If nothing does, it may be, and it isn't credited. What `main.py` itself writes when
   something isn't known (no resolution, no version, whether it was plugged in, no context at the close), a trial's, or what an older version didn't say isn't damage. A session
   that says it was played optimized and nothing of how is refused too, though `main.py` may leave one so if the game was never open by itself. A value that could be there and is wrong can't be told from a good one. With it out of the history too, nobody would know.
+- **Which FPS**: a vote or a check that says `by: "verdict"` is put next to the FPS its session was judged by; one from before, that doesn't say it, next to the session's own.
 - **A list that isn't how it'd be after that session is nobody's**, and a vote that was changed isn't the one that was sealed.
 - **An update of the game** takes the votes and the check, and their notes with them. Another target, screen or charger is another entry. Another game, console or installation can't open the seals; back at its own, they stand as they were.
 - A session that wasn't seen whole, that isn't known to be of here, or that says another thing than what's put down as its own, votes as ever and leaves its place empty.

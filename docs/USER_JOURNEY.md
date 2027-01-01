@@ -269,7 +269,8 @@ no processor reading shows it either. Hence:
 - **The first graphics step down is checked.** It is the most expensive one (the top row not yet at its lowest), so
   its gain is the easiest to see (shadows one step down: +10 % in Forza Horizon 6). The two optimized sessions after
   it is applied must raise the average FPS by at least 6 % over the two sessions that asked for it, at the same goal,
-  FPS target and power limit. A step is only taken below 90 % of the target, so the FPS limit leaves room to show the
+  FPS target and power limit. Each session's FPS are the ones its verdict went by ([EVIDENCE](EVIDENCE.md)): with two readers, the median of all of them
+  could move with who measured longer. A step is only taken below 90 % of the target, so the FPS limit leaves room to show the
   gain. 6 % is above the spread of two runs of the same scene (3 % in Forza's benchmark); real sessions will be
   measured to confirm it.
 - **It's judged only if nothing else that Optimize writes changed** since the sessions that asked for it. If one of its settings is the player's by now, or
@@ -320,10 +321,11 @@ How it is built (step 5 of the plan):
 - After a change, sessions count again only once it has been applied (the game is optimized again).
 - **Checking a graphics step**: when the first graphics step down for a goal is recommended, `tune.json` keeps a
   pending check for it: the setting and its value before, the steps, the mean of the two asking sessions' average
-  FPS (gameplay only, as sessions already are), the goal, FPS target and power limit. Once applied, the next two
+  FPS (gameplay only, and the readings each was judged by: `by`), the goal, FPS target and power limit. Once applied, the next two
   optimized sessions with the same goal, target and limit are averaged the same way and compared; under 6 % better
   undoes it and records `cpu_limited` for that goal. Later steps down and steps up (room to spare) aren't checked:
-  later ones gain too little to tell from noise, and steps up can only cost FPS, which the frame budget watches.
+  later ones gain too little to tell from noise, and steps up can only cost FPS, which the frame budget watches. A check kept by an earlier version
+  doesn't say which FPS it has: it goes on, and a session whose two figures differ isn't counted in it.
 
 ## FPS target and priority
 

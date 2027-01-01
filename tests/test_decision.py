@@ -150,6 +150,74 @@ def a_step_that_didnt_help():
         eq(few(q.said[-1], "kind", "decided", "moved"), {"kind": "cause_pending", "decided": [], "moved": []})
 
 
+def readers(main, other, n=7, o=8):
+    """A session gamescope measured for a while and Power Control for longer: it's judged by the first, and the median of all its readings is the other's."""
+    def during(ses):
+        ses["fps"] = [[f, f - 3, 8, 240 + i * 34, who, 0] for i, (f, who) in enumerate([(main, "gamescope")] * n + [(other, "panel")] * o)]
+    return during
+
+
+def checked(before, after, between=lambda a: None) -> tuple:
+    """A step and its check → (what it came to, the FPS its looks gave, what they were measured against). Each session: its FPS, or (gamescope's, Power Control's)."""
+    a = game()
+
+    def one(x):
+        go(a, SHORT, during=readers(*(x if isinstance(x, tuple) else (x, x, 15, 0))))
+        r, (main, other) = m._sessions_all()[str(a)][-1], x if isinstance(x, tuple) else (x, x)
+        eq([r["fps"], r["perf"]["fps"], r["perf"]["state"]], [other, main, "below"], "the history keeps both, as always")
+    with Asked() as q:
+        for x in before:
+            one(x)
+        go(a, "optimize")
+        between(a)
+        for x in after:
+            one(x)
+    said = q.said[-1]["check"] or {}
+    return said.get("event"), said.get("after"), said.get("base"), entry(a)
+
+
+@test
+def a_check_goes_by_what_each_session_was_judged_by():
+    """Who measured longer isn't the game going better or worse: the same figure before and after, the verdict's."""
+    for before, after, event, seen, base in (
+            ((48, 48), ((48, 52), (48, 52)), "failed", [48, 48], 48.0),  # no better by the reader both have
+            ((48, 48), ((52, 48), (52, 48)), "passed", [52, 52], 48.0),  # better, and all of the readings hide it
+            (((48, 52), (48, 52)), (51, 51), "passed", [51, 51], 48.0),  # the votes too: 51 is 6 % over 48
+            (((52, 48), (52, 48)), (52, 52), "failed", [52, 52], 52.0),
+            (((48, 52), (48, 52)), ((48, 52), (48, 52)), "failed", [48, 48], 48.0),
+            ((48, (48, 52)), (51, (51, 48)), "passed", [51, 51], 48.0),
+            ((48, 48), (51, 51), "passed", [51, 51], 48.0), ((48, 48), (50, 50), "failed", [50, 50], 48.0)):  # with one reader, as it was
+        got = checked(before, after)
+        eq(got[:3], (event, seen, base), (before, after))
+        eq([got[3]["gfx"][S], bool(got[3].get("checked")), (got[3].get("cpu_limited") or {}).get("after")], ["2", True, None] if event == "passed" else ["3", False, float(seen[-1])], (before, after))
+
+
+@test
+def a_check_from_before_isnt_mixed_with_the_verdicts():
+    """One kept by an earlier version doesn't say which FPS it has. A session with a single figure is looked at as then; one with two isn't counted, and neither is the check let go."""
+    def old(after):
+        def was(a):
+            def fn(tune):
+                tune[HERE]["check"].pop("by")
+                tune[HERE]["check"]["after"] = list(after)
+            retune(a, fn)
+        return was
+    eq(checked((48, 48), (51,), old([51]))[:3], ("passed", [51, 51], 48.0), "what it had already seen counts")
+    for two in ((48, 52), (52, 48)):
+        got = checked((48, 48), (two,), old([48]))
+        eq([got[0], got[3]["check"]["after"], got[3]["gfx"][S]], [None, [48], "2"], two)
+    eq(checked((48, 48), ((48, 52), 48), old([48]))[0], "failed", "and the next one ends it")
+    # a vote from before is one all the same, and the step that comes of it is checked as those are
+    a = game()
+    go(a, SHORT)
+    retune(a, lambda tune: tune[HERE]["votes"][0].pop("by"))
+    go(a, SHORT)
+    eq(["by" in entry(a)["check"], entry(a)["check"]["base"]], [False, 48.0])
+    b = game()
+    go(b, SHORT, SHORT)
+    eq(entry(b)["check"]["by"], "verdict")
+
+
 @test
 def the_watts():
     a = game()

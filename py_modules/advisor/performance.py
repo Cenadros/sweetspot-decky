@@ -224,6 +224,13 @@ def verdict(rec: dict, target=None) -> dict:
     return {"state": "reached" if r else "below", "reasons": ([] if r else ["median"]) + ["lows_unknown"], "stable": None}
 
 
+def judged_fps(rec: dict):
+    """The FPS a session was judged by: its verdict's, or its record's if it has none of its own. They only differ when two
+    readers measured it, and what compares sessions goes by this one: the other may move with who measured, and not with the game."""
+    fps = verdict(rec).get("fps")
+    return fps if _num(fps) else rec.get("fps")
+
+
 def summary(verdicts: list) -> dict:
     """What the sessions played in one same context say together, oldest first. "verified" wants the last two to be "met";
     one session is only that one. Sessions that say nothing are skipped, not counted for or against.

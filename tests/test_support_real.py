@@ -180,6 +180,23 @@ def a_companion_that_didnt_move():
 
 
 @test
+def a_look_by_two_readers():
+    """Votes and looks that two readers measured: the module goes by the figure main.py did, the verdict's, and credits what came of them."""
+    from test_decision import readers
+    from advisor import gains
+    for before, after, kind in (((48, 52), (48, 52), "undo"), ((48, 52), (51, 48), "checked"), ((52, 48), (52, 52), "undo")):
+        a = game()
+        with Beside() as b:
+            for x in (before, before):
+                go(a, SHORT, during=readers(*x))
+            optimize(a)
+            for x in (after, after):
+                go(a, SHORT, during=readers(*x))
+            eq([b.true["kind"], b.last["credited"], b.odd], [kind, True, []], (before, after))
+            eq([gains._figure(r, "fps") for r in m._sessions_all()[str(a)]], [before[0]] * 2 + [after[0]] * 2, "and what block 06 compares was that one already")
+
+
+@test
 def a_check_played_with_something_else():
     """The player changes another setting of the game's with a step being checked: it isn't the step that they tell of. main.py doesn't say that it helped, and with nothing changed both do."""
     for when in (1, 2, None):
