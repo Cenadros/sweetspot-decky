@@ -3314,7 +3314,8 @@ async function sampleSession(appid: number) {
             onClick: () => {
               if (!on()) return; // an old one, or Steam doesn't say: the panel could open on another game
               // From the Notifications list Decky closes the side menu right after this: open it once that's done
-              setTimeout(() => {
+              clearTimeout(opening); // (the last one pressed is the one that counts, whether it goes to the game's page or not)
+              opening = setTimeout(() => {
                 if (!on()) return;
                 lastTab = "perfil";
                 openAllyTab();

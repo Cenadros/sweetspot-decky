@@ -63,7 +63,7 @@ function session(read: { ms: number; fps?: number } = { ms: 4000 }) {
       if (fails) throw new Error("made up");
       return warns.map((kind) => ({ kind, title: kind, body: "" }));
     },
-    toaster: { toast: (x: any) => void toasts.push(x) }, appName: (a: number) => `Game ${a}`, h: () => null, AllyIcon: "icon", openAllyTab: () => void went.push(steam.MainRunningApp?.appid ?? 0), lastTab: "juego",
+    toaster: { toast: (x: any) => void toasts.push(x) }, appName: (a: number) => `Game ${a}`, h: () => null, AllyIcon: "icon", openAllyTab: () => void went.push(steam.MainRunningApp?.appid ?? 0), lastTab: "juego", opening: undefined,
   };
   const made = new Function(...Object.keys(env), `${js}\nreturn { run: sampleSession, tab: () => lastTab };`)(...Object.values(env));
   const run = made.run, done = run(GAME) as Promise<void>;
