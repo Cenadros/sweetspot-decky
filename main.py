@@ -10497,6 +10497,9 @@ class Plugin:
                         if k not in ses.setdefault("varied", []):
                             ses["varied"].append(k)
                     ses["live_fps"] = []  # (nor do the in-game warning's readings from before go with what comes)
+                    ses.pop("steam_fps", None)
+                elif d.get("fps") is not None:
+                    self._player_fps(appid, ses, int(d["fps"]))
                 if d.get("watts") is not None:  # Steam's power limit moved by the player, SweetSpot's or not
                     self._note_ctx(appid, steam_watts=d["watts"])
             mine, was = self._som_mine(appid), _get_last(appid) or {}
@@ -10619,6 +10622,10 @@ class Plugin:
         if ses is None:
             return []
         ses["cap"] = _fps_now(appid)
+        if _steam_meant(appid, "fps") is not None:
+            ses.pop("steam_fps", None)  # SweetSpot keeps it from here on
+        elif ses["cap"] is None:
+            ses["cap"] = ses.get("steam_fps") or None  # (_player_fps)
         if ses.get("target") and ses.get("preset"):  # the target as it is now: the player may have changed it mid-game
             ses["target"] = self._live_target(appid, ses)
         out = _live_warnings(ses, _played(ses), fps, _apu_temp(), _battery())
@@ -10681,6 +10688,18 @@ class Plugin:
                     ses["varied"].append(k)
                 if k == "fps_limit" and ses.get("live_for"):  # the in-game warning too: it may be back before the next reading
                     _live_for(ses, ses["live_for"][0], v)
+
+    def _player_fps(self, appid: int, ses: dict, fps: int):
+        """An FPS limit (0: none) that the player has just set in Steam with the game on screen. In a profile SweetSpot doesn't keep, the game's own or everybody's, it didn't know what
+        there was before: it's Steam saying that it's another one that tells. Only this session knows it, nothing is saved."""
+        last = _get_last(appid) or {}
+        if _steam_meant(appid, "fps") is None and not last.get("fps_cap"):
+            if "steam_fps" not in ses:
+                if "fps_limit" not in ses.setdefault("varied", []):
+                    ses["varied"].append("fps_limit")
+                ses["live_fps"] = []
+            ses["steam_fps"] = fps
+        self._note_ctx(appid, fps_limit=fps)
 
     def _ctx_now(self, appid: int) -> dict:
         """The limits in force that _note_ctx follows, as they are now. The priority and FPS target are a choice that
