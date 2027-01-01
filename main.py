@@ -10586,6 +10586,8 @@ class Plugin:
                     if d.get(k) is not None:
                         who[k] = bool(d.get("player"))  # the player's value counts as theirs, never as SweetSpot's
             _set_last(appid, steam=st, steam_pending=pend, steam_player=who)
+        if "fps" in st or d.get("off"):  # what the player had set (_player_fps) isn't what there is any more, or it's noted there
+            getattr(self, "_sessions", {}).get(appid, {}).pop("steam_fps", None)
         try:
             if d.get("player"):  # what the player set, even while a write of SweetSpot's is still pending
                 self._note_ctx(appid, fps_limit=d.get("fps"))
@@ -10622,9 +10624,7 @@ class Plugin:
         if ses is None:
             return []
         ses["cap"] = _fps_now(appid)
-        if _steam_meant(appid, "fps") is not None:
-            ses.pop("steam_fps", None)  # SweetSpot keeps it from here on
-        elif ses["cap"] is None:
+        if ses["cap"] is None:
             ses["cap"] = ses.get("steam_fps") or None  # (_player_fps)
         if ses.get("target") and ses.get("preset"):  # the target as it is now: the player may have changed it mid-game
             ses["target"] = self._live_target(appid, ses)

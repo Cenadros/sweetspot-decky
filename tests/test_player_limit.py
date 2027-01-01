@@ -25,8 +25,8 @@ def session(events, fps, steam=None, **last):
     return run(_session(B.game(), events, fps, {"steam": steam or {}, **last}))
 
 
-async def _session(a, events, fps, last):
-    p, warned = plugin(), []
+async def _session(a, events, fps, last, p=None):
+    p, warned = p or plugin(), []
     await p.set_fps_target(a, T)
     m._set_last(a, **last)
     p._starts = {a: B.LAUNCH[a]}
@@ -105,38 +105,74 @@ def one_that_sweetspot_keeps():
     eq(says(session({1500: limit(0)}, lambda at: 60, steam={"watts": 15})[0])[0], ["fps_limit"], "it keeps its watts only: of its FPS nothing was known")
 
 
+async def opened(p, *games):
+    """Those games open, each with its session."""
+    for a in games:
+        p._starts = {**getattr(p, "_starts", {}), a: B.LAUNCH[a]}
+        await p._on_start(a)
+    return [p._sessions[a] for a in games]
+
+
 @test
-def sweetspot_takes_it_over_and_lets_it_go():
-    """What the player had set before isn't what there is once SweetSpot has written its own, nor when that one's gone."""
+def steam_s_word_of_sweetspot_s_own_comes_after():
+    """The player's 40 is what there is until Steam says that it has SweetSpot's: not while that's waiting, nor by an answer that isn't to what was asked last."""
+    def after(*answers, wants=None):
+        a, p = B.game(), plugin()
+
+        async def go():
+            ses, = await opened(p, a)
+            await p.steam_written(a, json.dumps({"player": True, "own": True, "fps": 40}))
+            caps = []
+            for d in answers:
+                if d == "asked":
+                    m._set_last(a, steam_pending={"req": 5, **wants}, steam_req=5)
+                elif d == "dropped":
+                    m._set_last(a, steam_pending={})
+                else:
+                    await p.steam_written(a, json.dumps(d))
+                await p.live_check(a, 60)
+                caps.append(ses["cap"])
+            return caps, ses["varied"]
+        return run(go())
+    sixty, none = {"fps": 60}, {"fps": 0}
+    eq(after("asked", {"fps": 60, "req": 5}, wants=sixty), ([60, 60], ["fps_limit"]), "60, and it's there")
+    eq(after("asked", {"fps": 0, "req": 5}, wants=none), ([40, None], ["fps_limit"]), "no limit: once it's there")
+    eq(after("asked", {"fps": 60, "req": 4}, "dropped", wants=sixty)[0][-1], 40, "an older request's answer, and this one's taken back")
+    eq(after("asked", {"fps": 60, "req": 5, "failed": True}, "dropped", wants=sixty)[0][-1], 40, "Steam refused it")
+    eq(after("asked", {"watts": 15, "req": 5}, wants={"watts": 15})[0], [40, 40], "only its watts: of the FPS nothing's said")
+    eq(after("asked", {"fps": 60, "req": 5}, {"off": True}, wants=sixty)[0][-1], None, "and nor does the player's come back once that's gone")
+    eq(after("asked", {"fps": 60, "req": 5}, {"player": True, "own": True, "fps": 45}, wants=sixty)[0], [60, 60, 45], "the player's again, after it")
+
+
+@test
+def it_ends_with_its_session():
+    """Opened again, the game has nothing of the last time's: neither when it's told while it's closed."""
     a, p = B.game(), plugin()
 
-    async def go():
-        p._starts = {a: B.LAUNCH[a]}
-        await p._on_start(a)
-        ses, caps = p._sessions[a], []
-        for d, kept in (({"player": True, "own": True, "fps": 40}, None), (None, {"fps": 60}), (None, {})):
-            if d:
-                await p.steam_written(a, json.dumps(d))
-            if kept is not None:
-                m._set_last(a, steam=kept)
-            await p.live_check(a, 60)
-            caps.append(ses["cap"])
-        return caps
-    eq(run(go()), [40, 60, None])
+    async def go(events, fps):
+        await _session(a, events, fps, {"steam": {}}, p)
+        return rows(a)[-1]
+    eq(says(run(go({1500: limit(40)}, lambda at: 60 if at < 1500 else 40))), NEITHER)
+    eq(a in p._sessions, False)
+    eq(run(p.steam_written(a, json.dumps({"player": True, "own": True, "fps": 40}))), True)
+    eq(says(run(go({}, lambda at: 60))), ALONE, "the next one")
+    ses, = run(opened(p, a))
+    eq(("steam_fps" in ses, ses.get("varied"), run(p.live_check(a, 60)), ses["cap"]), (False, None, [], None))
 
 
 @test
 def another_game_s():
-    """Told of a game that isn't open: the one that is stays as it was."""
-    a, other, p = B.game(), B.game(), plugin()
+    """Told of another game, open or not: the one that is stays as it was."""
+    for both in (True, False):
+        a, other, p = B.game(), B.game(), plugin()
 
-    async def go():
-        p._starts = {a: B.LAUNCH[a]}
-        await p._on_start(a)
-        eq(await p.steam_written(other, json.dumps({"player": True, "own": True, "fps": 40})), True)
-        ses = p._sessions.pop(a)
-        return ses.get("varied"), "steam_fps" in ses, other in p._sessions
-    eq(run(go()), (None, False, False))
+        async def go():
+            ses = (await opened(p, *((a, other) if both else (a,))))  # noqa: B023
+            for d in ({"fps": 40, "own": True}, {"fps": 45, "own": False}, {"off": True, "own": False, "profile": True}, {"fps": 30, "own": False}):
+                eq(await p.steam_written(other, json.dumps({"player": True, **d})), True)  # noqa: B023
+            await p.live_check(a, 60)  # noqa: B023
+            return [[x.get("varied") and "fps_limit" in x["varied"], x.get("steam_fps"), x.get("cap")] for x in ses]
+        eq(run(go()), [[None, None, None]] + [[True, 30, None]] * both, f"both open: {both}")
 
 
 if __name__ == "__main__":
