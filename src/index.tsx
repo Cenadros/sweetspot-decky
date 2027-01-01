@@ -3309,6 +3309,17 @@ async function sampleSession(appid: number) {
   }
 }
 
+/** A game's notice, pressed: to its page, and the panel there (on that tab) if it's that game the panel would be about: the one on screen or, with
+ * none, as after a crash, the page's. Another one, or one Steam can't tell, and neither the panel nor its tab are touched. */
+function openOn(appid: number, tab?: TabKey) {
+  Navigation.Navigate(`/library/app/${appid}`);
+  setTimeout(() => {
+    if (orIf(steamAppId, null)() !== appid) return;
+    if (tab) lastTab = tab;
+    openAllyTab();
+  }, 400);
+}
+
 function onAllyEvent(kind: string, appid: number, detail: string) {
   if (kind === "steam_perf") {
     // The backend's power and FPS limits for a game, written into Steam's own settings (src/steamperf.ts)
@@ -3338,11 +3349,7 @@ function onAllyEvent(kind: string, appid: number, detail: string) {
     try {
       d = JSON.parse(detail);
     } catch {}
-    const open = () => {
-      lastTab = "perfil";
-      Navigation.Navigate(`/library/app/${appid}`);
-      setTimeout(openAllyTab, 400);
-    };
+    const open = () => openOn(appid, "perfil");
     const show = (title: string, body: string, duration = 5000) =>
       toaster.toast({ title, body, icon: <AllyIcon size={28} />, duration, onClick: open } as any);
     if (d.kind === "learning") show("SweetSpot", t("notice.learning", { game: name }), 7000);
@@ -3427,11 +3434,7 @@ function onAllyEvent(kind: string, appid: number, detail: string) {
         : d.error,
       icon: <AllyIcon size={28} />,
       duration: 8000,
-      onClick: () => {
-        lastTab = "perfil";
-        Navigation.Navigate(`/library/app/${appid}`);
-        setTimeout(openAllyTab, 400);
-      },
+      onClick: () => openOn(appid, "perfil"),
     } as any);
     return;
   }
@@ -3448,11 +3451,7 @@ function onAllyEvent(kind: string, appid: number, detail: string) {
           : t("event.crash.bodyMin", { n: Math.round((d.dur ?? 0) / 60), reasons: (d.reasons ?? []).join("; ") }),
       icon: <AllyIcon size={28} />,
       duration: 10000,
-      onClick: () => {
-        lastTab = "juego";
-        Navigation.Navigate(`/library/app/${appid}`);
-        setTimeout(openAllyTab, 400);
-      },
+      onClick: () => openOn(appid, "juego"),
     } as any);
     return;
   }
@@ -3468,10 +3467,6 @@ function onAllyEvent(kind: string, appid: number, detail: string) {
     } catch {}
     const label = PRESET_LABEL[d.preset as PresetKey] ?? t("event.status.yourProfile");
     const ok = d.by === "ok" || d.by === "game";
-    const open = () => {
-      Navigation.Navigate(`/library/app/${appid}`);
-      setTimeout(openAllyTab, 400);
-    };
     const v = {
       label,
       kept: d.kept,
@@ -3496,7 +3491,7 @@ function onAllyEvent(kind: string, appid: number, detail: string) {
       body,
       icon: <AllyIcon size={28} />,
       duration: ok ? 4000 : 8000,
-      onClick: open,
+      onClick: () => openOn(appid),
     } as any);
   } else if (kind === "changed") {
     toaster.toast({
