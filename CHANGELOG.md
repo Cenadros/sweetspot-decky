@@ -228,6 +228,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   for a target doesn't come back if you change it and then return to it.
 - If you move the FPS limit in Steam while playing, in a profile that SweetSpot doesn't keep, that session no longer counts as played at a single limit: it's listed, and nothing is
   concluded from it. Nor does it warn that a game runs under its target when it's at the limit you've just set.
+- A recommendation that had stopped changing isn't looked at again for a single session whose power limit isn't known. It could change after that with nothing wrong.
 
 ### Novedades
 
@@ -454,6 +455,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   para un objetivo no reaparece si lo cambias y luego vuelves a él.
 - Si mueves el límite de FPS en Steam mientras juegas, en un perfil que SweetSpot no gestiona, esa partida ya no cuenta como jugada con un solo límite: aparece en la lista, y no se
   saca ninguna conclusión de ella. Tampoco avisa de que el juego va por debajo de su objetivo cuando va al límite que acabas de poner.
+- Una recomendación que ya había dejado de cambiar no se revisa por una sola partida de la que no se sabe el límite de potencia. Después de eso podía cambiar sin que nada fuera mal.
 
 ## [0.1.6] - 2026-12-20
 

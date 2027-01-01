@@ -254,7 +254,8 @@ busy time and the watts used against the limit.
 **Smoothness first (block 01).** Whether a session held its target, and how smoothly, has one answer for the whole
 plugin: [the performance verdict](EVIDENCE.md#the-performance-verdict-block-01). Two sessions agree only if they were
 played the same way (target, limits, graphics, build, plugged in or not). A settled recommendation is looked at again
-when two sessions no longer hold, or when it's played another way. "Limited by the processor", below, reads "cause not
+when two sessions no longer hold, or when it's played another way: one that
+nobody knows how it was played isn't that. "Limited by the processor", below, reads "cause not
 known yet" since block 01.
 
 **A busy GPU doesn't prove the graphics are what's short.** On the Ally X the GPU reads busy 99 % of the time in
