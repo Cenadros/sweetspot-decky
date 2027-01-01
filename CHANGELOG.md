@@ -29,6 +29,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Settings that go together are only lowered or raised as one if all of them have the same value, so that going back leaves each as it was. And
   the first step down is only said to help, or not to, if nothing else that Optimize writes changed meanwhile.
 - To check the first graphics change, SweetSpot uses the FPS it judged each session by. Before, with two readers, it could accept or undo the change depending on which one gave more samples.
+- An in-game warning that arrives once you've closed that game or are in another one isn't shown, and pressing an old one no longer opens the panel on another game.
 - When better graphics turn out to be too much, what SweetSpot raised goes back also if you have set another of those settings yourself
   meanwhile. Yours stays as you put it. And a setting that the game writes by itself is no longer offered to be raised.
 - The package is checked before it is published: nothing private or from development, the settings-file index with
@@ -255,6 +256,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   solo se dice que la primera bajada ayudó, o que no, si mientras tanto no cambió nada más de lo que escribe Optimizar.
 - Para comprobar el primer ajuste gráfico, SweetSpot usa los FPS con los que evaluó cada partida. Si había dos lectores, antes podía aceptar o deshacer el ajuste según cuál aportara más
   muestras.
+- Un aviso durante la partida que llega cuando ya has cerrado ese juego o estás en otro no se muestra, y pulsar uno antiguo ya no abre el panel en otro juego.
 - Cuando unos gráficos mejores resultan ser demasiado, lo que subió SweetSpot vuelve atrás también si mientras tanto has fijado tú otro de esos
   ajustes. El tuyo se queda como lo pusiste. Y ya no se ofrece subir un ajuste que el juego escribe por su cuenta.
 - El paquete se revisa antes de publicarlo: nada privado ni de desarrollo, el índice de archivos de ajustes con su

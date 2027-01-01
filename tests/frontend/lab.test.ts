@@ -45,7 +45,8 @@ function session(read: { ms: number; fps?: number } = { ms: 4000 }) {
   let now = 0, id = 0;
   const timers = new Map<number, { at: number; f: () => void; every?: number }>();
   const steam: any = { RunningApps: [{ appid: GAME }], MainRunningApp: { appid: GAME } };
-  const sent: number[][] = [], checked: unknown[] = [];
+  const sent: number[][] = [], checked: unknown[] = [], unsaid: unknown[] = [], toasts: any[] = [], went: number[] = [];
+  const live = { ms: 0, warns: [] as string[], fails: false, adds: 0 }; // what the backend's look gives, and how long it and taking a reading in take
   let reads = 0;
   const env: Record<string, unknown> = {
     Router: steam,
@@ -54,13 +55,20 @@ function session(read: { ms: number; fps?: number } = { ms: 4000 }) {
     clearTimeout: (k: number) => void timers.delete(k), clearInterval: (k: number) => void timers.delete(k),
     orIf, whileOn: (on: () => boolean, f: () => Promise<any>) => whileOn(on, f, { set: env.setInterval as any, clear: env.clearInterval as any }),
     readFps: () => (reads++, new Promise((ok) => timers.set(++id, { at: now + read.ms, f: () => ok({ avg: read.fps ?? 60, low: 1, n: 8, source: "gamescope" }) }))),
-    addFps: async (...a: number[]) => (sent.push(a), true), liveCheck: async (_: number, avg: unknown) => (checked.push(avg), []),
-    toaster: { toast: () => {} }, appName: String, h: () => null, AllyIcon: "icon", openAllyTab: () => {}, lastTab: "",
+    addFps: async (...a: number[]) => (sent.push(a), live.adds && (await new Promise<void>((ok) => timers.set(++id, { at: now + live.adds, f: ok }))), true),
+    liveCheck: async (_: number, avg: unknown, back: unknown) => {
+      checked.push(avg), unsaid.push(back);
+      const { ms, warns, fails } = live;
+      if (ms) await new Promise<void>((ok) => timers.set(++id, { at: now + ms, f: ok }));
+      if (fails) throw new Error("made up");
+      return warns.map((kind) => ({ kind, title: kind, body: "" }));
+    },
+    toaster: { toast: (x: any) => void toasts.push(x) }, appName: (a: number) => `Game ${a}`, h: () => null, AllyIcon: "icon", openAllyTab: () => void went.push(steam.MainRunningApp?.appid ?? 0), lastTab: "juego",
   };
-  const run = new Function(...Object.keys(env), `${js}\nreturn sampleSession;`)(...Object.values(env));
-  const done = run(GAME) as Promise<void>;
+  const made = new Function(...Object.keys(env), `${js}\nreturn { run: sampleSession, tab: () => lastTab };`)(...Object.values(env));
+  const run = made.run, done = run(GAME) as Promise<void>;
   return {
-    steam, sent, checked, timers, done, reads: () => reads, again: () => void run(GAME),
+    steam, sent, checked, unsaid, toasts, went, live, tab: made.tab as () => string, timers, done, reads: () => reads, again: () => void run(GAME),
     pass: async (ms: number) => {
       const end = now + ms;
       await settle();
@@ -213,6 +221,123 @@ await test("away as it begins or as it ends: nothing's read, or it doesn't count
   s.steam.RunningApps = [];
   await s.pass(60000), await s.done;
   eq(s.timers.size, 0);
+});
+
+const shut = (s: any, to: number | null = null) => { s.steam.RunningApps = to ? [{ appid: to }] : []; away(s, to); };
+const over = (s: any) => { s.steam.RunningApps = [{ appid: OTHER }, { appid: GAME }]; away(s, OTHER); };
+const KINDS = ["fps", "temp", "bat"];
+/** Left that way while the backend's look was on its way */
+const LEFT: [string, (s: any) => void][] = [["another game over it", over], ["closed, another one open", (s) => shut(s, OTHER)], ["closed", (s) => shut(s)], ["closed, though Steam goes on giving it", (s) => (s.steam.RunningApps = [])]];
+
+await test("a warning that arrives with its game on screen is shown, and opens the panel where it was going", async () => {
+  for (const kind of KINDS) {
+    const s = session();
+    Object.assign(s.live, { ms: 1500, warns: [kind] });
+    await s.pass(65499), eq(s.toasts.length, 0);
+    await s.pass(1), eq(s.toasts.map((x) => x.title.endsWith(`Game 1: ${kind}`)), [true], kind);
+    s.toasts[0].onClick(), await s.pass(299), eq(s.went, []);
+    await s.pass(1), eq([s.went, s.tab()], [[GAME], "perfil"], kind);
+  }
+});
+
+await test("a warning that arrives once its game is closed, or with another one on screen, isn't shown", async () => {
+  for (const kind of KINDS) for (const [how, leave] of LEFT) {
+    const s = session();
+    Object.assign(s.live, { ms: 1500, warns: [kind] });
+    await s.pass(65000), leave(s), await s.pass(1000);
+    eq([s.checked.length, s.toasts.length, s.tab()], [1, 0, "juego"], `${kind}, ${how}`);
+  }
+});
+
+await test("the notice of a game that was pressed later, once it's closed or with another one on screen, opens nothing and the tab stays", async () => {
+  for (const kind of KINDS) for (const [how, leave] of LEFT) for (const late of [false, true]) {
+    const s = session();
+    s.live.warns = [kind];
+    await s.pass(64000), eq(s.toasts.length, 1);
+    if (!late) leave(s);
+    s.toasts[0].onClick(), await s.pass(100);
+    if (late) leave(s); // (between the press and the panel)
+    await s.pass(300), eq([s.went, s.tab()], [[], "juego"], `${kind}, ${how}, ${late}`);
+  }
+  const b = session(); // back in it: the same notice is good again
+  b.live.warns = ["fps"], await b.pass(64000), over(b), away(b, GAME);
+  b.toasts[0].onClick(), await b.pass(300), eq([b.went, b.tab()], [[GAME], "perfil"]);
+});
+
+await test("Steam can't say what's on screen: that's no other game and the warning is shown, but pressing it opens the panel only once it does say", async () => {
+  for (const what of ["MainRunningApp", "RunningApps"]) for (const gone of [undefined, null, "throws"]) {
+    const s = session();
+    Object.assign(s.live, { ms: 1500, warns: ["temp"] });
+    const say = Object.getOwnPropertyDescriptor(s.steam, what)!, dumb = () => Object.defineProperty(s.steam, what, { configurable: true, get: () => { if (gone === "throws") throw new Error("made up"); return gone; } });
+    const says = () => Object.defineProperty(s.steam, what, say), press = () => s.toasts[0].onClick();
+    await s.pass(65000), dumb();
+    s.live.warns = [], await s.pass(1000), eq(s.toasts.length, 1, `${what} ${gone}`);
+    press(), await s.pass(300), eq([s.went, s.tab()], [[], "juego"], `${what} ${gone}, all along`);
+    press(), await s.pass(100), says(), await s.pass(300), eq([s.went, s.tab()], [[], "juego"], `${what} ${gone}, as it's pressed`);
+    press(), await s.pass(100), dumb(), await s.pass(300), eq([s.went, s.tab()], [[], "juego"], `${what} ${gone}, before the panel`);
+    says(), press(), await s.pass(300), eq([s.went, s.tab()], [[GAME], "perfil"], `${what} ${gone}, once it says`);
+  }
+});
+
+await test("heat and battery that weren't shown are for the backend to look at again once it's back; the FPS, that the panel keeps, aren't", async () => {
+  const s = session();
+  Object.assign(s.live, { ms: 1500, warns: KINDS });
+  await s.pass(65000), over(s), await s.pass(60000), eq([s.toasts.length, s.unsaid], [0, [[]]], "nothing's asked while it's away");
+  Object.assign(s.live, { ms: 0, warns: [], fails: true }), away(s, GAME), await s.pass(34000);
+  eq(s.unsaid, [[], ["temp", "bat"]]);
+  Object.assign(s.live, { warns: ["temp"], fails: false }), await s.pass(34000);
+  eq([s.unsaid[2], s.toasts.map((x) => x.title)], [["temp", "bat"], ["🌡 Game 1: temp"]], "that look failed: still to be told");
+  s.live.warns = [], await s.pass(34000), eq(s.unsaid[3], [], "and told once");
+});
+
+await test("closed and opened again meanwhile: the answer about the session before isn't shown, nor asked about again in the new one", async () => {
+  const back = (s: any) => { s.steam.RunningApps = [{ appid: GAME }], away(s, GAME); };
+  const s = session(); // opened again before it answers
+  Object.assign(s.live, { ms: 1500, warns: KINDS });
+  await s.pass(65000), shut(s), back(s), s.again(), await s.pass(1000);
+  eq(s.toasts.length, 0);
+  s.live.warns = ["temp"], await s.pass(36000), eq([s.unsaid, s.toasts.length], [[[], []], 1], "the new one's own is");
+  const z = session(); // and after
+  Object.assign(z.live, { ms: 1500, warns: KINDS });
+  await z.pass(65000), shut(z), await z.pass(1000), back(z), z.again(), (z.live.warns = []), await z.pass(36000);
+  eq([z.unsaid, z.toasts.length], [[[], []], 0]);
+  const two = session(); // opened again with the one before still to be told, as a second look was on its way
+  Object.assign(two.live, { ms: 1500, warns: ["temp"] });
+  await two.pass(65000), over(two), await two.pass(2000), away(two, GAME), await two.pass(33000);
+  eq(two.unsaid, [[], ["temp"]]), shut(two), back(two), two.again(), (two.live.warns = []), await two.pass(36000);
+  eq([two.unsaid, two.toasts.length], [[[], ["temp"], []], 0]);
+});
+
+await test("opened again as it's read, with Steam giving it as on screen all along: that reading isn't the new session's, and the next one is", async () => {
+  for (const at of [60000, 62000, 63999]) {
+    const s = session();
+    await s.pass(at), s.again(), await s.pass(64001 - at);
+    eq([s.sent, s.checked, s.reads()], [[], [null], 1], `${at}`);
+    await s.pass(29998), eq(s.reads(), 1, "no second one beside it, nor before its time");
+    await s.pass(4002), eq([s.sent, s.checked, s.reads()], [[[GAME, 60, 1, 8, "gamescope"]], [null, 60], 2], `${at}: its own`);
+  }
+  const slow = session({ ms: 16000 }); // (twice, with a slow reader)
+  await slow.pass(61000), slow.again(), await slow.pass(5000), slow.again(), await slow.pass(10001);
+  eq([slow.sent, slow.checked, slow.reads(), slow.timers.size], [[], [null], 1, 1]);
+  await slow.pass(46000), eq([slow.sent.length, slow.checked, slow.reads()], [1, [null, 60], 2]);
+});
+
+await test("opened again between two readings: the next one is the new session's, whole", async () => {
+  const s = session();
+  await s.pass(70000), s.again(), await s.pass(28001);
+  eq([s.sent.length, s.checked, s.reads()], [2, [60, 60], 2]);
+});
+
+await test("opened again as a reading is taken in: the new session's warnings don't go by it, nor by what the one before had to tell", async () => {
+  const s = session();
+  Object.assign(s.live, { ms: 1500, warns: ["temp"] });
+  await s.pass(65000), over(s), await s.pass(2000), away(s, GAME);
+  Object.assign(s.live, { ms: 0, warns: ["bat"], adds: 2000 }), await s.pass(33000);
+  eq([s.sent.length, s.checked.length], [2, 1], "being taken in");
+  s.again(), await s.pass(2000);
+  eq([s.checked, s.unsaid, s.reads(), s.toasts.length], [[60, null], [[], []], 2, 1], "without it; and what's said is the new one's");
+  Object.assign(s.live, { adds: 0, warns: [] }), await s.pass(34000);
+  eq([s.sent.length, s.checked, s.reads(), s.timers.size], [3, [60, null, 60], 3, 1], "the next one is its own");
 });
 
 console.log(`\n${passed}/${passed + failed} passed`);

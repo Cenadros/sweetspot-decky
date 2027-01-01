@@ -141,6 +141,13 @@ the session or of the reading, and is never called one. Power Control's comes at
   waits, is refused or is answered late to another one doesn't take its place. The warning also goes by the last limit confirmed while another waits. In a profile SweetSpot doesn't
   keep nothing is saved of it: a limit that was there all along, or from an earlier session, isn't seen.
 
+- **Who an in-game warning is for.** One that arrives once its game is closed, or with another on screen, isn't shown. If Steam doesn't say what's on screen, it is. Pressing
+  one opens the panel only if Steam says that its game is the one on screen, as it's pressed and again right before opening. Heat and battery that weren't shown are looked at again
+  once the game's back, and warned of if it's still so. The FPS one isn't: its card stays in the panel while that session lasts.
+  A game closed and opened again is told by the backend's word that it opened (`started`). An FPS reading, or an answer, that was
+  on its way as it arrives is left out, and the next reading is the new session's. Until that word arrives neither can be told from the new one's: with the game on screen all along for
+  Steam, one reading could be taken in by the new session and one warning be shown. Nor can a reading already sent be called back. Pressing that warning opens that same game.
+
 What can't be seen: a graphics setting changed in the game's menu and back; a cutscene or a menu with its own frame rate
 (readings of it count); a game whose settings file changes by itself all the time and can't be interpreted never gets a
 verdict (its graphics aren't known to have stayed the same).

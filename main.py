@@ -10621,11 +10621,13 @@ class Plugin:
         seconds = max(0.5, min(float(seconds), 20.0))
         return await asyncio.to_thread(_probe_fps, appid, seconds)
 
-    async def live_check(self, appid: int, fps) -> list:
-        """In-game warnings (suggestions only; each one once per session)."""
+    async def live_check(self, appid: int, fps, unsaid=None) -> list:
+        """In-game warnings (suggestions only; each one once per session). unsaid: the heat or battery ones of before that
+        the panel couldn't show, with another game on screen: they're warned of if it's still so now."""
         ses = getattr(self, "_sessions", {}).get(int(appid))
         if ses is None:
             return []
+        ses["warned"] = [k for k in ses.get("warned", []) if k not in ("temp", "bat") or k not in (unsaid or [])]
         ses["cap"] = self._fps_on(appid, ses)
         if ses.get("target") and ses.get("preset"):  # the target as it is now: the player may have changed it mid-game
             ses["target"] = self._live_target(appid, ses)
