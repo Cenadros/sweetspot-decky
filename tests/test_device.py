@@ -616,6 +616,38 @@ def fps_target_per_game_and_stops():
 
 
 @test
+def the_battery_warning_goes_by_figures_that_are_one():
+    """0 % is a charge like any other; one there isn't, or that can't be, says nothing, nor do hours out of watts or energy that aren't any."""
+    main = import_main()
+    low = {"status": "Discharging", "now_wh": 0.2, "power_w": 10, "pct": 5}
+    none = (None, float("nan"), float("inf"), float("-inf"), "5", True)
+
+    def warns(ses=None, el=300, **k):
+        return [(w["kind"], w["title"]) for w in main._live_warnings({} if ses is None else ses, el, None, None, {**low, **k})]
+    for pct in (0, 0.4, 1, 19, 20, 20.0):
+        eq(warns(pct=pct), [("bat", main.tr("warn.bat.title", pct=round(pct)))], f"{pct} %")
+    for pct in (20.1, 21, 100, -1, -0.1, 100.1, 255, *none):
+        eq(warns(pct=pct), [], f"{pct} %")
+    for k in ("power_w", "now_wh"):
+        for v in (0, 0.0, -0.1, -10, 10 ** 400, *none):
+            eq(warns(**{k: v}), [], f"{k}: {v}")
+        bare = {x: v for x, v in low.items() if x != k}
+        eq(main._live_warnings({}, 300, None, None, bare), [], f"no {k}")
+    eq(warns(now_wh=-0.2, power_w=-10), [], "neither is one, though they'd give minutes")
+    eq(warns(power_w=5e-324), [], "nor hours without an end")
+    eq(main._live_warnings({}, 300, None, None, {}), [], "no battery")
+    eq(main._live_warnings({}, 300, None, None, {x: v for x, v in low.items() if x != "pct"}), [], "no charge")
+    for status in ("Charging", "Full", "Not charging", "Unknown", None):
+        eq(warns(status=status, pct=0), [], str(status))
+    eq((warns(el=179, pct=0), len(warns(el=180, pct=0))), ([], 1), "from the third minute, as ever")
+    ses = {}
+    eq([warns(ses, **k) for k in ({"pct": -1}, {"pct": None}, {"power_w": -10}, {"now_wh": float("nan")})], [[]] * 4)
+    eq(ses["warned"], [], "what says nothing doesn't use up the session's one")
+    eq([len(warns(ses, pct=p)) for p in (0, 0, 5)], [1, 0, 0], "once a session")
+    eq(main._live_warnings({}, 300, None, None, {**low, "pct": 0})[0]["body"], main.tr("warn.bat.body", left="1 min"), "0.2 Wh at 10 W")
+
+
+@test
 def live_fps_warning_kept_for_the_panel():
     main = import_main()
     bat = {"status": "Charging"}
