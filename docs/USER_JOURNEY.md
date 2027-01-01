@@ -324,8 +324,12 @@ How it is built (step 5 of the plan):
   FPS (gameplay only, and the readings each was judged by: `by`), the goal, FPS target and power limit. Once applied, the next two
   optimized sessions with the same goal, target and limit are averaged the same way and compared; under 6 % better
   undoes it and records `cpu_limited` for that goal. Later steps down and steps up (room to spare) aren't checked:
-  later ones gain too little to tell from noise, and steps up can only cost FPS, which the frame budget watches. A check kept by an earlier version
-  doesn't say which FPS it has: it goes on, and a session whose two figures differ isn't counted in it.
+  later ones gain too little to tell from noise, and steps up can only cost FPS, which the frame budget watches.
+- **What an earlier version kept**: its votes and checks have the median of all of a session's readings, and don't say so (the ones from now on have
+  `by: "verdict"`). With one reader it's the same figure, and nothing changes. An old vote still counts, and a step that comes from one, or a check that was already
+  going on, is checked as before: sessions with a single figure count, and one whose two figures differ isn't put next to it. What an old vote measured with two readers can't be told
+  from it, so that one check may start from the wrong figure.
+- **Sessions with one reader each** are compared as they always were, also if it was gamescope in one and Power Control in another: the averages of both are taken as comparable.
 
 ## FPS target and priority
 
