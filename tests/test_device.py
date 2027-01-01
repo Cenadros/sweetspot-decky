@@ -749,6 +749,67 @@ def the_live_card_goes_with_the_target_it_was_about():
 
 
 @test
+def a_target_changed_between_two_looks_is_seen():
+    """The panel, or the slider, knows of another target before the next reading: back at the first, nothing from before is left."""
+    main = import_main()
+    a, auto = 9, 60
+    names = ("_fps_now", "_auto_fps", "_apu_temp", "_battery", "_steam_or_saved")
+    old = {k: getattr(main, k) for k in names}
+    main._fps_now, main._auto_fps, main._apu_temp = lambda _: None, lambda _, g: (auto, "priority"), lambda: 70
+    main._battery, main._steam_or_saved = lambda: {"status": "Charging"}, lambda a, b: 15
+    p = main.Plugin()
+    put = lambda t: main._set_last(a, fps_target=t)  # noqa: E731  (by another way than the slider: only who looks knows)
+    turn = lambda t: asyncio.run(p.set_fps_target(a, t))  # noqa: E731
+    card = lambda: (p._live_info(a) or {}).get("fps")  # noqa: E731
+
+    def play(fps, n=6):
+        return [w["kind"] for _ in range(n) for w in asyncio.run(p.live_check(a, fps))]
+
+    def begin(target=60):
+        put(target)
+        p._sessions = {a: {"target": 60, "preset": "equilibrado", "m0": main.time.monotonic() - 600, "fps": []}}
+        return p._sessions[a]
+    try:
+        for there, back in ((40, 60), (40, None)):  # (None: Automatic, that is 60 here)
+            for how, change, look in (("the panel looked", put, True), ("the slider", turn, False), ("both", turn, True)):
+                ses, what = begin(), f"{how}, {there} and {back}"
+                eq((play(40), card()), (["fps"], 40), what)
+                change(there)
+                if look:
+                    eq(card(), None, what)
+                eq(ses["target"], 60, f"{what}: what the session's own verdict goes by isn't touched")
+                change(back)
+                eq(card(), None, f"{what}: nothing old is offered")
+                eq((play(60), card(), ses["warned"]), ([], None, ["fps"]), f"{what}: nor once it's read again")
+                eq((play(40), card()), ([], None), f"{what}: and it was said already")
+                # with five and no card yet, those from before don't count
+                if change is turn:
+                    ses = begin()
+                    eq(play(40, 5), [])
+                    change(there)
+                    change(back)
+                    eq((play(40, 5), play(40, 1), card()), ([], ["fps"], 40), f"{what}: six of its own")
+        # the same number, however it's said, is no change
+        for first, same in ((60, 60), (60, None), (None, 60), (None, None)):
+            ses = begin(first)
+            eq(play(40, 5), [])
+            turn(same)
+            eq((play(40, 1), card()), (["fps"], 40), f"{first} → {same}: the five count")
+            turn(same)
+            eq(card(), 40, f"{first} → {same}: and its card stays")
+        p._sessions = {}
+        eq((turn(40), main._fps_user(a)), (True, 40), "with no game open it's saved all the same")
+        begin()
+        play(60, 1)
+        main._auto_fps = None  # can't be worked out
+        eq((turn(None), main._fps_user(a)), (True, None), "nor does a warning keep a target from being saved")
+    finally:
+        put(None)
+        for k, v in old.items():
+            setattr(main, k, v)
+
+
+@test
 def measure_tab_groups_by_priority_and_fps():
     main = import_main()
     auto = main._goal_fps("equilibrado")
