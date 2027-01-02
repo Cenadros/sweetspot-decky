@@ -205,5 +205,46 @@ await test("what's sent to the backend isn't touched by how it's shown", async (
   eq(await sent({ ev: null }), ["applied: optimized 0", "missed: improve 1", "mixed: improve 1", "only measured: optimized 0", "something left: optimized 0", "verified: optimized 0", "waiting: optimized 0"]);
 });
 
+/** The cards of a target that isn't reached, as the panel draws them: all they say */
+const CARDS = ts.transpileModule(`return (${piece(index, "          {!live && optimizedNow && note && pendingCause && (", `          <div className="aa-card aa-pane" id="aa-gfx-card">`).replace(/^/, "<>")}</>);`,
+  { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None, jsx: ts.JsxEmit.React, jsxFactory: "h", jsxFragmentFactory: "Fragment" } }).outputText;
+function card(l: "es" | "en", note: any): string {
+  const t = (k: string, vars: any = {}) => dict[l][k].replace(/\{(\w+)\}/g, (_, v) => String(vars[v])), out: string[] = [];
+  const h = (_: any, _p: any, ...kids: any[]) => { for (const k of kids) if (typeof k === "string") out.push(k); return null; };
+  const uses = { h, Fragment: "all", DialogButton: "button", t, note, live: null, optimizedNow: true, pendingCause: note.kind === "cause_pending", dec: String, dev: { name: "made up" }, working: false };
+  new Function(...Object.keys(uses), CARDS)(...Object.values(uses));
+  return out.join(" ").replace(/\s+/g, " ");
+}
+
+// The next target down is only the next stop of the slider: nobody has played at it. Below, as tests/test_game_writes.py gets them: 24 FPS of 60 in both, and 45 on offer
+await test("a lower FPS target on offer is never told to be held, reached nor steady, nor to use less power: it hasn't been played", async () => {
+  const notes = [{ kind: "cant_reach", avg: 24, target: 60, fps: 45 }, { kind: "cause_pending", via: "check", label: "Shadows", base: 24, after: 24, avg: 24, target: 60, fps: 45 }];
+  for (const l of LANGS) for (const note of notes) {
+    const said = card(l, note);
+    eq(said.includes(dict[l]["v9.lower"].replace("{fps}", "45")), true, "it's still on offer");
+    eq(/irá estable|sí alcanza|run steady|does reach|gasta|consum|bater|less power|battery/i.test(said), false, `${l}, ${note.kind}: ${said}`);
+    eq(said.includes({ es: "No está comprobado que mantenga 45 FPS", en: "It isn't proven to hold 45 FPS" }[l]), true, `${l}, ${note.kind}: ${said}`);
+  }
+});
+
+// Two sessions at 24 and 36 FPS, either way round: what's kept is the later one's, also once another's been played (tests/test_game_writes.py)
+await test("the FPS a target wasn't reached with are told as the later of the two sessions', not as both's", async () => {
+  for (const avg of [36, 24]) {
+    const other = avg === 36 ? 24 : 36, one = { avg, target: 60 };
+    const said: Record<string, [any, string, string]> = {
+      "with a lower one": [{ ...one, kind: "cant_reach", fps: 45 }, `no llegó al objetivo en dos partidas medidas. En la última de ellas se quedó en ${avg} FPS.`, `it missed the target in two measured sessions. In the latest of those it stayed at ${avg} FPS.`],
+      "with none lower": [{ ...one, kind: "cant_reach" }, `no llegó al objetivo en dos partidas medidas. En la última de ellas se quedó en ${avg} FPS.`, `it missed the target in two measured sessions. In the latest of those it stayed at ${avg} FPS.`],
+      "its cause not known": [{ ...one, kind: "cause_pending" }, `En dos partidas medidas no llegó a 60 FPS (en la última de ellas, ${avg} FPS)`, `In two measured sessions it didn't reach 60 FPS (${avg} FPS in the latest of those)`],
+    };
+    for (const [what, [note, ...texts]] of Object.entries(said)) for (const [i, l] of LANGS.entries()) {
+      const x = card(l, note);
+      eq([x.includes(texts[i]), /de media|on average/.test(x), new RegExp(`\\b(${other}|30)\\b`).test(x)], [true, false, false], `${what}, ${l}: ${x}`);
+    }
+  }
+  // a step that was looked at: those are averages of two sessions, and are told as such
+  const step = { kind: "cause_pending", via: "check", label: "Shadows", base: 30, after: 31, avg: 36, target: 60 };
+  eq(LANGS.map((l) => [card(l, step).includes({ es: "(30 → 31 de media)", en: "(30 → 31 on average)" }[l]), /última de ellas|latest of those|36/.test(card(l, step))]), [[true, false], [true, false]]);
+});
+
 console.log(`\n${passed}/${passed + failed} passed`);
 process.exit(failed ? 1 : 0);

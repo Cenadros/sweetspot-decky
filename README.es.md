@@ -71,7 +71,7 @@ lee el archivo de ajustes del propio juego y aprende sus opciones en tu consola.
   para que el movimiento pueda ser fluido. No está garantizado: la pantalla puede quedar en otra frecuencia.
 - **Aprende de tus partidas**: tras dos partidas parecidas te propone un cambio pequeño, como bajar un ajuste o
   subir los vatios. También avisa cuando lo que frena un juego es el procesador y no los gráficos, y ofrece un objetivo
-  de FPS más bajo que sí alcanza.
+  de FPS más bajo para probar.
 - **Avisos durante la partida**: FPS por debajo del objetivo durante unos minutos (el panel muestra entonces qué
   cambiar), temperatura alta o batería baja.
 - **Medir**: FPS, consumo y temperatura de cada partida, frente a tu objetivo. (Lo que duraría la batería llena, estimado, está en Optimizar.) También puede

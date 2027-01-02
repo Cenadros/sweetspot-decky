@@ -71,7 +71,7 @@ for the rest it reads the game's own settings file and learns its options on you
   be smooth. It isn't guaranteed: the screen may end up at another rate.
 - **Learns from your sessions**: after two similar sessions it suggests one small change, such as lowering a
   setting or adding watts. It also says when the processor, not the graphics, is what holds a game back, and offers a lower FPS
-  target it does reach.
+  target to try.
 - **In-game warnings**: FPS below the target for a few minutes (the panel then shows what to change), high
   temperature or low battery.
 - **Measure**: FPS against your target, power draw and temperature of every session. (How long a full battery would last, estimated, is in Optimize.) It can
