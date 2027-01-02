@@ -64,6 +64,6 @@ export async function whileOn<T>(on: () => boolean, read: () => Promise<T | null
 }
 export async function readFps(appid: number, seconds: number): Promise<Reading | null> {
   const r = await probeFps(appid, seconds);
-  if (r && !r.error && Array.isArray(r.windows)) return toReading(r.windows, "gamescope"); // none, or too few: an answer too. Without them it isn't one
+  if (r && r.error == null && Array.isArray(r.windows)) return toReading(r.windows, "gamescope"); // none, or too few: an answer too. Without them it isn't one
   return toReading(await panelFps(seconds), "panel");
 }

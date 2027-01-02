@@ -37,7 +37,7 @@ assert.deepEqual(await reading({ windows: [60, 60, 60, 60, null] }), ["gamescope
 // It failed, or what came isn't an answer: the other one's
 const realWait = globalThis.setTimeout;
 (globalThis as any).setTimeout = (f: () => void) => (queueMicrotask(f), 0);
-const NO_ANSWER: unknown[] = [null, undefined, {}, [], "60", 60, { fps: 60 }, { error: "" }, { error: "made up", windows: w }, ...[null, "60,60,60,60", "", 60, {}, { length: 8 }, true].map((windows) => ({ windows }))];
+const NO_ANSWER: unknown[] = [null, undefined, {}, [], "60", 60, { fps: 60 }, { error: "" }, { error: "made up", windows: w }, { error: "", windows: w }, { error: "made up", windows: [] }, ...[null, "60,60,60,60", "", 60, {}, { length: 8 }, true].map((windows) => ({ windows }))];
 try {
   for (const r of NO_ANSWER) assert.deepEqual(await reading(r), ["panel", 30, 4], JSON.stringify(r));
 } finally { globalThis.setTimeout = realWait; }
