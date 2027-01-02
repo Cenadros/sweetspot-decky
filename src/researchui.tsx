@@ -598,11 +598,12 @@ export function PreviewModal({ appid, whose, game, device, p, closeModal, onStar
   );
 }
 
-async function openPreview(appid: number, whose: string | undefined, game: string, device: string, reload: () => void, here: () => boolean) {
+async function openPreview(appid: number, whose: string | undefined, game: string, device: string, reload: () => void, here: () => () => boolean) {
+  const still = here();
   const p = await readsOf(look, whose)<RS.Preview>("research_preview")(appid, game)
     .catch((e) => (e instanceof Another ? null : ({ ok: false, error: String(e) }) as RS.Preview));
   if (!p) return reload(); // what it would send is another game's by now
-  if (!here()) return; // it took a while: it would open over another game
+  if (!still()) return; // it took a while: it would open over another game, or with the menu closed
   showModal(<PreviewModal appid={appid} whose={whose} game={game} device={device} p={p} onStarted={reload} />);
 }
 
@@ -610,8 +611,8 @@ async function openPreview(appid: number, whose: string | undefined, game: strin
 export function ResearchCard({ appid, whose, game, device, research, applied, busyName, reload, here }: {
   appid: number; whose?: string; game: string; device: string; research: RS.GameResearch | null | undefined; applied: boolean;
   busyName: string; reload: () => void;
-  /** The panel is still on that game, and hasn't left it since this was drawn */
-  here: () => boolean;
+  /** As something's asked for: gives whether the panel is still on that game, and hasn't left it nor been closed since */
+  here: () => () => boolean;
 }) {
   // Redraws on research changes; the game's data is reloaded once per event by the panel (index.tsx), not here
   useResearchChanges(() => {}, [appid]);

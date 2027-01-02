@@ -81,6 +81,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Picking a game in "Your games" no longer opens the panel on another game.
 - If you press two notices before the panel opens, only the last valid notice can open it.
 - What an AI research would send is no longer shown over another game if you leave while it's being prepared.
+- SweetSpot discards the AI research preview if it detects that you closed the menu while the preview was loading.
 - A shortcut that opens another game for a moment while SweetSpot reads it is noticed also when the two changes leave Steam's file with the same date.
 - Each game now shows what SweetSpot can do with it (graphics, power limit, FPS limit, measuring), why something
   isn't available and what unlocks it. A game is no longer called "Optimized" just because nothing was left to do:
@@ -317,6 +318,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Al elegir un juego en «Tus juegos», SweetSpot ya no abre el panel de otro juego.
 - Si pulsas dos avisos seguidos antes de que se abra el panel, solo el último aviso válido puede abrirlo.
 - Lo que enviaría una investigación con IA ya no se muestra sobre otro juego si te vas mientras se prepara.
+- SweetSpot descarta la vista previa de la investigación con IA si detecta que has cerrado el menú mientras se prepara.
 - Si un acceso directo abre otro juego por un momento mientras SweetSpot lo lee, se nota también cuando los dos cambios dejan el archivo de Steam con la misma fecha.
 - Cada juego muestra ahora lo que SweetSpot puede hacer con él (gráficos, límite de potencia, límite de FPS, medir),
   por qué algo no está disponible y qué lo desbloquea. Un juego ya no sale «Optimizado» solo porque no quede nada

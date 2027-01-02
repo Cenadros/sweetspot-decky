@@ -1650,17 +1650,19 @@ const cut = (text: string, from: string, to: string) => {
 };
 const CARD = ts.transpileModule([
   cut(UI, "async function openPreview(", "// ----- Advanced settings").replace("export function", "function"), "function Panel(info, appid) {", cut(INDEX, "  const currentAppId = ", "\n"),
-  cut(INDEX, "  useEffect(dropFpsDraft, [appid]);", "  // Only the newest read shows"), "forget = forgetGame;",
+  cut(INDEX, "  useEffect(dropFpsDraft, [appid]);", "  // Only the newest read shows"), cut(INDEX, "  const qamVisible = ", "  // the controlled trial (block U2.3)"), "forget = forgetGame;",
   "return (", cut(INDEX, "        <ResearchCard key=", "      )}\n\n      {tab === \"perfil\" && info.can_capture"), ");}",
 ].join("\n"), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None, jsx: ts.JsxEmit.React, jsxFactory: "h" } }).outputText;
 
-function research() {
-  const at = { steam: 1 as number | null, whose: "A" }, drawn = { current: 1 as number | null }, shownWhose = { current: "A" as string | undefined };
+/** open: whether the menu's told as open as it's first drawn */
+function research(open = true) {
+  const at = { steam: 1 as number | null, whose: "A", open }, drawn = { current: 1 as number | null }, shownWhose = { current: "A" as string | undefined };
   const opened: unknown[] = [], loaded: number[] = [], asked: { ok: (r: unknown) => void; no: () => void }[] = [], cells: any[] = [];
-  let n = 0;
+  let n = 0, ran: (() => void)[] = [];
   const env: Record<string, unknown> = {
-    forget: null, steamAppId: () => at.steam, appidRef: drawn, shownWhose, tries: { game: () => {} }, pdcSeq: { current: 0 }, reload: (id: number) => loaded.push(id),
-    useRef: (v: unknown) => (cells[n++] ??= { current: v }), useState: (v: unknown) => [v, () => {}], useEffect: () => {}, dropFpsDraft: null, useResearchChanges: () => {}, useNow: () => 0, RS: { gameCard: () => ({}), ticks: () => false }, outcomes: new Map(),
+    forget: null, useQuickAccessVisible: () => at.open, steamAppId: () => at.steam, appidRef: drawn, shownWhose, tries: { game: () => {} }, pdcSeq: { current: 0 }, reload: (id: number) => loaded.push(id),
+    useRef: (v: unknown) => (cells[n++] ??= { current: v }), useState: (v: unknown) => [v, () => {}], dropFpsDraft: () => {},
+    useEffect: (f: () => any, on: unknown[]) => { const k = n++, was = cells[k]; if (!was || on.some((x, i) => x !== was.on[i])) { const me: any = (cells[k] = { on }); ran.push(() => { was?.off?.(), (me.off = f()); }); } }, useResearchChanges: () => {}, useNow: () => 0, RS: { gameCard: () => ({}), ticks: () => false }, outcomes: new Map(),
     Another, readsOf, look: (id: number, whose: string, name: string) => new Promise((ok, no) => asked.push({ ok: (r) => ok(r ?? { done: true, out: { ok: true, of: [id, whose, name] } }), no: () => no(new Error("made up")) })),
     CardView: "card", PreviewModal: "preview", showModal: (x: any) => opened.push(x.props.appid), appName: (a: number) => `Game ${a}`, deviceName: () => "made up",
     h: (type: any, props: any): any => (typeof type === "function" ? type(props) : { type, props }),
@@ -1668,11 +1670,16 @@ function research() {
   for (const m of CARD.matchAll(/\bset[A-Z]\w*/g)) env[m[0]] ??= () => {};
   const made = new Function(...Object.keys(env), `${CARD}\nreturn { draw: (i, a) => Panel(i, a), forget: () => forget() };`)(...Object.values(env));
   let card: any;
-  const draw = () => { n = 0; card = made.draw({ whose: shownWhose.current }, drawn.current); };
+  const draw = () => { n = 0; card = made.draw({ whose: shownWhose.current }, drawn.current), ran.splice(0).forEach((f) => f()); };
   draw();
   return {
     at, drawn, opened, loaded, asked,
     press: () => { void card.props.on("preview"); },
+    /** The menu's told as open or closed, and the panel's drawn: it stays there, closed too */
+    menu: (x: boolean) => { at.open = x, draw(); },
+    redraw: () => draw(),
+    /** The panel goes for good */
+    gone: () => cells.forEach((x) => x?.off?.()),
     /** The panel goes to that game, as it does: its data come, and it's drawn */
     to: (id: number, whose: string) => { at.steam = drawn.current = id, made.forget(), (shownWhose.current = whose), draw(); },
   };
@@ -1702,6 +1709,40 @@ await test("what a research would send that comes late isn't shown over another 
 await test("what a research would send turns out to be another game's: nothing's shown, and it's loaded again", async () => {
   const r = research();
   r.press(), r.asked[0].ok({ done: false }), await settle(), eq([r.opened, r.loaded], [[], [1]]);
+});
+
+await test("what a research would send that comes once the menu's been closed, or the panel's gone, isn't shown, though it's been opened again by then", async () => {
+  for (const [how, end] of ENDS) for (const [what, then] of [
+    ["closed", (r) => r.menu(false)], ["closed and opened again", (r) => (r.menu(false), r.menu(true))], ["closed and opened again twice", (r) => (r.menu(false), r.menu(true), r.menu(false), r.menu(true))],
+    ["gone", (r) => r.gone()], ["closed, and gone", (r) => (r.menu(false), r.gone())],
+  ] as [string, (r: Research) => void][]) {
+    const r = research();
+    r.press(), await settle(), then(r), end(r), await settle(), eq(r.opened, [], `${how}, ${what}`);
+  }
+  const told = research(false); // gone, with the menu never told as open
+  told.press(), told.gone(), told.asked[0].ok(undefined), await settle(), eq(told.opened, []);
+});
+
+await test("what a research would send, asked for again once the menu's open again: that one's shown, once, whichever comes first", async () => {
+  for (const [how, end] of ENDS) for (const last of [0, 1]) {
+    const r = research(), old = () => end(r), now = () => r.asked[1].ok(undefined);
+    r.press(), r.menu(false), r.menu(true), r.press();
+    for (const f of last ? [old, now] : [now, old]) f(), await settle();
+    eq(r.opened, [1], `${how}, ${last ? "the old one first" : "the new one first"}`);
+  }
+});
+
+await test("what a research would send, with the menu open and not told so, or told late, or the panel only drawn again: it's shown", async () => {
+  for (const [how, end] of ENDS) {
+    const never = research(false); // it's being pressed: it's open, whatever's told
+    never.press(), never.redraw(), end(never), await settle(), eq(never.opened, [1], `${how}, never told as open`);
+    const late = research(false);
+    late.press(), late.menu(true), end(late), await settle(), eq(late.opened, [1], `${how}, told as it's waited for`);
+    const back = research(); // told as closed, and not as open again
+    back.menu(false), back.press(), end(back), await settle(), eq(back.opened, [1], `${how}, told as closed and no more`);
+    const drawn = research();
+    drawn.press(), drawn.redraw(), end(drawn), await settle(), eq(drawn.opened, [1], `${how}, drawn again`);
+  }
 });
 
 console.log(`\n${passed}/${passed + failed} passed`);
