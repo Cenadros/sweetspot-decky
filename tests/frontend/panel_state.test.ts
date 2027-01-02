@@ -205,5 +205,22 @@ await test("what's sent to the backend isn't touched by how it's shown", async (
   eq(await sent({ ev: null }), ["applied: optimized 0", "missed: improve 1", "mixed: improve 1", "only measured: optimized 0", "something left: optimized 0", "verified: optimized 0", "waiting: optimized 0"]);
 });
 
+// The next target down is only the next stop of the slider: nobody has played at it. Below, as tests/test_game_writes.py gets them: 24 FPS of 60 in both, and 45 on offer
+await test("a lower FPS target on offer is never told to be held, reached nor steady: it hasn't been played", async () => {
+  const cards = ts.transpileModule(`return (${piece(index, "          {!live && optimizedNow && note && pendingCause && (", `          <div className="aa-card aa-pane" id="aa-gfx-card">`).replace(/^/, "<>")}</>);`,
+    { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None, jsx: ts.JsxEmit.React, jsxFactory: "h", jsxFragmentFactory: "Fragment" } }).outputText;
+  const notes = [{ kind: "cant_reach", avg: 24, target: 60, fps: 45 }, { kind: "cause_pending", via: "check", label: "Shadows", base: 24, after: 24, avg: 24, target: 60, fps: 45 }];
+  for (const l of LANGS) for (const note of notes) {
+    const t = (k: string, vars: any = {}) => dict[l][k].replace(/\{(\w+)\}/g, (_, v) => String(vars[v])), out: string[] = [];
+    const h = (_: any, _p: any, ...kids: any[]) => { for (const k of kids) if (typeof k === "string") out.push(k); return null; };
+    const uses = { h, Fragment: "all", DialogButton: "button", t, note, live: null, optimizedNow: true, pendingCause: note.kind === "cause_pending", dec: String, dev: { name: "made up" }, working: false };
+    new Function(...Object.keys(uses), cards)(...Object.values(uses));
+    const said = out.join(" ");
+    eq(said.includes(t("v9.lower", { fps: 45 })), true, "it's still on offer");
+    eq(/irá estable|sí alcanza|run steady|does reach/.test(said), false, `${l}, ${note.kind}: ${said}`);
+    eq(said.includes({ es: "No está comprobado que mantenga 45 FPS", en: "It isn't proven to hold 45 FPS" }[l]), true, `${l}, ${note.kind}: ${said}`);
+  }
+});
+
 console.log(`\n${passed}/${passed + failed} passed`);
 process.exit(failed ? 1 : 0);
