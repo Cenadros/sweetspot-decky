@@ -686,6 +686,34 @@ def live_fps_warning_kept_for_the_panel():
 
 
 @test
+def what_the_live_warning_offers_goes_by_an_average():
+    """Six readings at 40, or four at 30 and two at 60: the same offer. With "near" none of them may have been near that stop. And it's the average of when it was noticed: it stays,
+    however the game goes on (how it's told: tests/frontend/panel_state.test.ts)"""
+    main = import_main()
+    for readings, avg, near, offer in (((30, 30, 30, 30, 60, 60), 40.0, None, 40), ((40,) * 6, 40.0, None, 40), ((37, 37, 37, 37, 60, 60), 44.7, 45, 40),
+                                       ((44.951,) * 6, 45.0, 45, 40), ((44.97,) * 6, 45.0, 45, 40), ((45,) * 6, 45.0, None, 45)):  # (kept as 45 and near it: just under)
+        ses = {"target": 60}
+        for i, f in enumerate(readings):
+            main._live_warnings(ses, 600 + 30 * i, f, 70, {})
+        was = {"kind": "fps", "avg": avg, "target": 60, "fps": offer, "near": near}
+        eq(ses["live_warn"], was, str(readings))
+        for i in range(6):
+            main._live_warnings(ses, 780 + 30 * i, 60, 70, {})
+        eq(ses["live_warn"], was, f"{readings}, and then at 60")
+
+
+@test
+def with_no_stop_under_it_the_live_warning_offers_nothing():
+    """20 of 30, by six readings at 20, or four at 12 and two at 36: there's no lower target"""
+    main = import_main()
+    for readings in ((12, 12, 12, 12, 36, 36), (20,) * 6):
+        ses = {"target": 30}
+        for i, f in enumerate(readings):
+            main._live_warnings(ses, 600 + 30 * i, f, 70, {})
+        eq(ses["live_warn"], {"kind": "fps", "avg": 20.0, "target": 30, "fps": None, "near": None}, str(readings))
+
+
+@test
 def the_live_fps_warning_takes_six_readings_in_a_row():
     """What was read before the console slept, or before the player left the game, isn't how it's running now.
     Nor is what was read with another FPS target or limit."""

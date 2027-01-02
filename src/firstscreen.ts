@@ -65,6 +65,9 @@ function proof(ev: Eval, target: number | null, dec: Facts["dec"]): { said: Said
   return { said: [{ key: p.sessions ? "fs.why.others" : target ? "fs.why.none" : "fs.why.noneAny", vars: { t: target ?? "" } }], again: play };
 }
 
+/** The average a game fell short with is kept as the very stop it was under (44.97, as 45): how far under isn't known, so it's told without a figure */
+export const justUnder = (x: { avg: number; near?: number | null }): boolean => !!x.near && x.avg >= x.near;
+
 /** What's on the first screen. `why` never says that something works beyond the backend's own verdict. */
 export function firstScreen(x: Facts): First {
   const ev = x.saving ? null : ofThis(x.ev, x.whose, x.goal, x.fps);
@@ -84,7 +87,9 @@ export function firstScreen(x: Facts): First {
     return out(press ?? (x.copies ? { key: x.running ? "fs.next.closeRestore" : "fs.next.restore" } : { key: "fs.next.cant" }), { key: "fs.why.incomplete" });
   if (x.live)
     return out(x.working ? { key: "fs.next.wait" } : x.live.fps ? { key: "fs.next.live", vars: { fps: x.live.fps } } : { key: "fs.next.leave" },
-      { key: x.live.near ? "fs.why.liveNear" : "fs.why.live", vars: { a: Math.round(x.live.avg), t: x.live.target } });
+      !x.live.near ? { key: "fs.why.live", vars: { a: Math.round(x.live.avg), t: x.live.target } }
+        : justUnder(x.live) ? { key: "fs.why.liveUnder", vars: { n: x.live.near, t: x.live.target } }
+        : { key: "fs.why.liveNear", vars: { a: x.dec(x.live.avg), n: x.live.near, t: x.live.target } });
   if (code === "no_functions") return out(has("recheck") ? { key: "fs.next.recheck" } : { key: "fs.next.cant" }, { key: "fs.why.noFunctions" });
   if (code === "analysing") return out({ key: "fs.next.wait" }, { key: "fs.why.checking" });
   if (code === "apply_pending") {

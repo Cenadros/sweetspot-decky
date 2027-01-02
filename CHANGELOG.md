@@ -112,6 +112,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   reaches it.
 - Battery use counts as measured only for a session played unplugged from start to end.
 - The low battery warning also shows at 0 % if the time left can be estimated. Invalid readings no longer give warnings.
+- If a game falls short while you play, the panel says what the latest readings averaged when it was noticed, and offers the lower target as one to try, without promising that it will run steady or use less power.
 - The high temperature warning only shows after several high readings in a row. A failed reading, a missing one or the console going to sleep starts the count again.
 - Measure counts every session at the priority and FPS target it was played at, also for games without a profile,
   with nothing editable, or shortcuts; a session whose priority changed mid-game counts at neither.
@@ -350,6 +351,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   alcanza.
 - El consumo de batería solo cuenta como medido en partidas jugadas sin enchufar de principio a fin.
 - El aviso de batería baja también aparece al 0 % si se puede estimar el tiempo restante. Las lecturas inválidas ya no generan avisos.
+- Si un juego se queda corto mientras juegas, el panel dice la media de las últimas lecturas al detectarlo y ofrece el objetivo más bajo como prueba, sin prometer que irá estable ni que gastará menos.
 - El aviso de temperatura alta solo sale tras varias lecturas altas seguidas. Si una lectura falla, falta alguna o la consola se suspende, la cuenta empieza de nuevo.
 - Medir cuenta cada partida en la prioridad y el objetivo de FPS con que se jugó, también en juegos sin perfil, sin
   ajustes editables o accesos directos; una partida cuya prioridad cambió a mitad no cuenta en ninguna.

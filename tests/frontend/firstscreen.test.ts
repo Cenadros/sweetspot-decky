@@ -80,7 +80,7 @@ test("what comes next is a button that's there", () => {
   for (const [when, has] of [["open", "Abre el juego"], ["close", "Cierra el juego"], ["confirm", "espero a que Steam"]])
     if (!said(facts(but("nothing", { code: "apply_pending", actions: [], lines: [{ code: "waiting", when, parts: ["power"] }] })))[0].includes(has)) throw new Error(when);
   const live = { avg: 48.6, target: 60, fps: 50 };
-  eq(said(facts(REAL.meets, { live })), ["Elige más abajo: bajar a 50 FPS o dejarlo así.", "Esta partida va a unos 49 FPS de 60."], "what's happening now comes before what was proven");
+  eq(said(facts(REAL.meets, { live })), ["Elige más abajo: bajar a 50 FPS o dejarlo así.", "Al detectar que no llegaba, la media reciente era de unos 49 FPS. El objetivo es 60."], "what's happening now comes before what was proven");
   eq(said(facts(REAL.meets, { live, working: true }))[0], "Nada: espera un momento.", "its buttons wait too");
 });
 
@@ -99,6 +99,29 @@ test("every text is in both languages, and the buttons it names are called that"
     const name = new RegExp(`"${b.replace(".", "\\.")}": "([^"]+)"`).exec(read(`../../src/i18n/${l}.ts`))![1];
     if (!DICT[l][k].includes(name)) throw new Error(`${l} ${k}: ${name}`);
   }
+});
+
+// What the backend notes of six readings (tests/test_device.py): an average of 44.7 that's near 45, one of 40 that's near none, and one of 44.97, that it keeps as 45
+test("a game that falls short while it's played: the average is told apart from the target, and from the stop it's near", () => {
+  const live = { avg: 44.7, target: 60, fps: 40, near: 45 }, far = { ...live, avg: 40, near: null };
+  const dec = { es: (n: number) => n.toLocaleString("es", { maximumFractionDigits: 1 }), en: (n: number) => n.toLocaleString("en", { maximumFractionDigits: 1 }) };
+  const why = (l: "es" | "en", x: any) => said(facts(REAL.meets, { live: x, dec: dec[l] }), l);
+  eq(why("es", live), ["Elige más abajo: bajar a 40 FPS o dejarlo así.", "Al detectar que no llegaba, la media reciente era de unos 44,7 FPS, algo por debajo de 45. El objetivo es 60."]);
+  eq(why("en", live), ["Choose below: lower to 40 FPS or leave it.", "When it was noticed falling short, the recent average was about 44.7 FPS, a little under 45. The target is 60."]);
+  eq(why("es", far)[1], "Al detectar que no llegaba, la media reciente era de unos 40 FPS. El objetivo es 60.");
+  eq(why("en", far)[1], "When it was noticed falling short, the recent average was about 40 FPS. The target is 60.");
+  // 44.951 and 44.97 are both kept as 45, near 45: no figure's made up for them. 45 on the dot is near none
+  for (const [n, target] of [[45, 60], [60, 90]]) {
+    const x = { avg: n, target, fps: 40, near: n };
+    eq([why("es", x)[1], why("en", x)[1]], [`Al detectar que no llegaba, la media reciente era ligeramente inferior a ${n} FPS. El objetivo es ${target}.`,
+      `When it was noticed falling short, the recent average was just under ${n} FPS. The target is ${target}.`]);
+  }
+  const none = { avg: 20, target: 30, fps: null, near: null };
+  eq(why("es", none), ["Puedes dejarlo así, más abajo.", "Al detectar que no llegaba, la media reciente era de unos 20 FPS. El objetivo es 30."]);
+  eq(why("en", none)[1], "When it was noticed falling short, the recent average was about 20 FPS. The target is 30.");
+  const exact = { avg: 45, target: 60, fps: 45, near: null };
+  eq(why("es", exact), ["Elige más abajo: bajar a 45 FPS o dejarlo así.", "Al detectar que no llegaba, la media reciente era de unos 45 FPS. El objetivo es 60."]);
+  eq(why("en", exact), ["Choose below: lower to 45 FPS or leave it.", "When it was noticed falling short, the recent average was about 45 FPS. The target is 60."]);
 });
 
 console.log(`\n${passed}/${passed + failed} passed`);
