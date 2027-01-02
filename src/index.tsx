@@ -495,8 +495,8 @@ function Content() {
     setFpsDraft(undefined);
   };
   useEffect(dropFpsDraft, [appid]);
-  const visit = useRef({}); // another one each time the panel comes to a game, also on coming back to it
-  /** For what's asked from this drawing and opens something by itself once it's answered: whether the panel is still on its game, and hasn't left it since */
+  const visit = useRef({}); // another one each time the panel comes to a game, also on coming back to it, and each time it's seen to be closed
+  /** For what opens something by itself once it's answered, called as it's asked for: gives whether the panel is still on this drawing's game, and hasn't left it nor been closed since */
   const onVisit = (mine = visit.current) => () => visit.current === mine && currentAppId() === appid;
   // Another game, by its id or because the shortcut opens another one: what was chosen and shown belonged to the previous one
   const forgetGame = () => {
@@ -609,6 +609,9 @@ function Content() {
   const qamVisible = useQuickAccessVisible();
   const visibleNow = useRef(qamVisible);
   visibleNow.current = qamVisible;
+  // Closed, the panel is still there: what it opened by itself would be over the game. Only being told so counts, as it may not be told that it's open
+  useEffect(() => { if (!qamVisible) visit.current = {}; }, [qamVisible]);
+  useEffect(() => () => { visit.current = {}; }, []);
   // the controlled trial (block U2.3): its header chip, the Measure card and a refused restore's notice
   const tr = useTrial(appid ?? 0, qamVisible && !!appid && info?.appid === appid, !!info?.running, info?.whose, strayed.met, cameBack);
   // Fallback: the menu visibility notification sometimes does not arrive (e.g. after Steam restarts) and the panel
@@ -1970,7 +1973,7 @@ function Content() {
       )}
 
       {tab === "perfil" && (
-        <ResearchCard key={info.whose} here={onVisit()} appid={appid} whose={info.whose} game={appName(appid)} device={deviceName()} research={info.research}
+        <ResearchCard key={info.whose} here={onVisit} appid={appid} whose={info.whose} game={appName(appid)} device={deviceName()} research={info.research}
           applied={!!info.last_applied} busyName={info.research?.busy_other ? appName(info.research.busy_other) : ""}
           reload={() => reload(appid)} />
       )}
