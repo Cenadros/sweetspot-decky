@@ -538,6 +538,7 @@ def _live_warnings(ses: dict, el: float, fps, temp, bat: dict) -> list:
     asleep = _asleep(ses)
     if asleep - ses.get("live_slept", 0) >= performance.SLEEP_JUMP_S:  # as in the session's verdict, the minute after waking up doesn't count. That leaves what was read before too far back to go with what comes
         ses["live_from"] = el + performance.RESUME_S
+        ses["hot_n"] = 0  # and the heat of before isn't in a row with what comes
     ses["live_slept"] = asleep
     _live_for(ses, ses.get("target"), ses.get("cap"))
     if el < 180:  # initial loading and menus don't count
@@ -563,7 +564,10 @@ def _live_warnings(ses: dict, el: float, fps, temp, bat: dict) -> list:
                 ses["live_warn"] = {"kind": "fps", "avg": round(avg, 1), "target": T, "fps": lower, "near": near}
                 out.append({"kind": "fps", "title": tr("warn.fps.title", fps=round(avg), target=T),
                             "body": tr("warn.fps.body")})
+    if temp is None or el - ses.get("hot_at", el) >= performance.LIVE_GAP_S:
+        ses["hot_n"] = 0  # it couldn't be read, or there's a check missing in between: they aren't in a row
     if temp is not None:
+        ses["hot_at"] = el
         ses["hot_n"] = ses.get("hot_n", 0) + 1 if temp >= LIVE_TEMP_C else 0
         if ses["hot_n"] >= LIVE_TEMP_N and "temp" not in warned:
             warned.append("temp")

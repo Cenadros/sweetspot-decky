@@ -816,6 +816,71 @@ def heat_that_couldnt_be_shown_is_looked_at_again():
 
 
 @test
+def heat_warns_of_checks_in_a_row_only():
+    """Four of them: one that couldn't be read, one that's missing in between or the console asleep, and it's counted again, from that very reading on."""
+    main = import_main()
+    hot, n, gap = main.LIVE_TEMP_C, main.LIVE_TEMP_N, main.performance.LIVE_GAP_S
+    slept, old = {"s": 0.0}, (main._asleep, main._fps_now, main._game_fps, main._apu_temp, main._battery, main._played)
+    main._asleep = lambda ses: slept["s"]
+
+    def play(*steps, start=300, step=30, ses=None, fps=None, bat=None):
+        """steps: a temperature, None (it can't be read), {"away": seconds more until the next check} or {"sleep": seconds}. → at which checks it warned of each"""
+        slept["s"], el, k, out = 0.0, start - step, 0, {}
+        ses = {"target": 60} if ses is None else ses
+        for x in steps:
+            if isinstance(x, dict):
+                el, slept["s"] = el + x.get("away", 0), slept["s"] + x.get("sleep", 0)
+                continue
+            el, k = el + step, k + 1
+            for w in main._live_warnings(ses, el, fps, x, bat or {}):
+                out.setdefault(w["kind"], []).append(k)
+        return out
+
+    try:
+        # in a row
+        eq(play(*[hot] * 12), {"temp": [n]}, "the fourth, and once a session")
+        eq(play(*[hot] * n, step=gap - 1), {"temp": [n]}, "far apart, but none missing")
+        eq(play(*[hot] * (n - 1)), {}, "three aren't four")
+        eq(play(*[hot] * (n - 1), hot - 1, *[hot] * n), {"temp": [n + n]}, "a cool one in between, as ever")
+        eq(play(*[hot] * n, {"sleep": main.performance.SLEEP_JUMP_S - 1}), {"temp": [n]})
+        eq(play(hot, hot, {"sleep": main.performance.SLEEP_JUMP_S - 1}, hot, hot), {"temp": [n]}, "clocks a little apart aren't a sleep")
+        eq(play(*[hot] * 12, start=0), {"temp": [6 + n]}, "loading doesn't count, as ever")
+        # broken, wherever it's broken: what was before doesn't count, and the first one after does
+        for what, broken, lost in (("couldn't be read", [None], 1), ("couldn't be read for long", [None] * 5, 5), ("one missing", [{"away": gap - 30}], 0), ("away for long", [{"away": 570}], 0),
+                                   ("asleep", [{"sleep": 300}], 0), ("asleep a moment", [{"sleep": main.performance.SLEEP_JUMP_S}], 0), ("asleep and not read", [{"sleep": 300}, None], 1),
+                                   ("away and asleep", [{"away": 570, "sleep": 300}], 0)):
+            for before in range(1, n):
+                eq(play(*[hot] * before, *broken, *[hot] * (n - 1)), {}, f"{what}, after {before}: three since")
+                eq(play(*[hot] * before, *broken, *[hot] * 9), {"temp": [before + lost + n]}, f"{what}, after {before}: the fourth since")
+                eq(play(*[hot] * before, *broken, hot, *broken, *[hot] * n), {"temp": [before + lost + 1 + lost + n]}, f"{what}, after {before}: twice")
+            eq(play(*[hot] * n, *broken, *[hot] * 9), {"temp": [n]}, f"{what}, once said: not again")
+        eq(play(*[hot] * (n - 1), None, *[hot] * n, step=gap // 3), {"temp": [n + n]}, "one that couldn't be read breaks it on its own, with the ones around it close together")
+        # the others go as they went
+        low = {"status": "Discharging", "power_w": 20, "now_wh": 10, "pct": main.LIVE_BAT_PCT}
+        eq(play(*[None] * 12, start=600, fps=40, bat=low), {"bat": [1], "fps": [main.performance.LIVE_READINGS]}, "no temperature: the FPS and battery ones don't mind")
+        eq(play(None, hot, None, hot, None, *[hot] * 5, start=600, fps=40, bat=low), {"bat": [1], "fps": [main.performance.LIVE_READINGS], "temp": [5 + n]})
+
+        # one that couldn't be shown: at once if it's still so at the next check, and by its own four if there's been a break since. Never lost
+        at, now = {"el": 600}, {"temp": hot}
+        main._fps_now, main._game_fps, main._apu_temp, main._battery, main._played = lambda a: None, lambda a, g: 60, lambda: now["temp"], lambda: {}, lambda ses: at["el"]
+
+        def look(after, *unsaid):
+            at["el"] += after
+            return [w["kind"] for w in asyncio.run(p.live_check(9, None, *unsaid))]
+        for after, temps, then in ((30, [hot] * 5, [1]), (gap, [hot] * 6, [n]), (900, [hot] * 6, [n]), (30, [None] + [hot] * 6, [1 + n]), (900, [hot - 1] * 6, [])):
+            p, at["el"], now["temp"], slept["s"] = main.Plugin(), 600, hot, 0.0
+            p._sessions = {9: {"target": 60, "preset": "equilibrado", "m0": 0.0, "fps": []}}
+            eq([look(30) for _ in range(n)], [[]] * (n - 1) + [["temp"]])
+            said = []
+            for k, x in enumerate(temps):
+                now["temp"] = x
+                said += [k + 1] * len(look(after if k == 0 else 30, *([["temp"]] if k == 0 else [])))
+            eq(said, then, f"unsaid, {after} s later, {temps}")
+    finally:
+        main._asleep, main._fps_now, main._game_fps, main._apu_temp, main._battery, main._played = old
+
+
+@test
 def a_target_changed_between_two_looks_is_seen():
     """The panel, or the slider, knows of another target before the next reading: back at the first, nothing from before is left."""
     main = import_main()
