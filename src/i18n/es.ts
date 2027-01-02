@@ -926,7 +926,7 @@ export const es = {
   "m3.pl.measured.why": "Mantuvo el objetivo en dos partidas o más. No digo que sea el menor posible: por debajo faltan pruebas.",
   "m3.pl.measured.floor": "Mantuvo el objetivo en dos partidas o más, y es el mínimo de la consola.",
   "m3.pl.unconfirmed": "Sin confirmar: aún no hay pruebas suficientes para asegurar que un límite mantiene el objetivo.",
-  "m3.pl.short": "Ninguno de los límites probados ha mantenido el objetivo.",
+  "m3.pl.short": "Según los resultados actuales, todos los límites probados se quedan cortos.",
   "m3.pl.contradiction": "Tus partidas se contradicen: con menos vatios bastó y con más no. Todavía no concluyo nada.",
   "m3.pl.unverified": "No puedo comprobar la resolución o los gráficos de estas partidas: lo de abajo es lo que pasó, y no prueba ningún límite.",
   "m3.pl.nothing": "Ninguna partida me sirve aún tal como está el juego ahora.",

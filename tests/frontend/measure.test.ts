@@ -254,7 +254,7 @@ test("a lower limit that held too: the one over it isn't told as the lowest meas
     eq(M.limitsView({ ...LIM.held_under, tried: [other, ...LIM.stable.tried] })!.head, { key: "m3.pl.measured", vars: { w: 17 } }, other.state);
 });
 
-test("none has held it is only told when every one tried fell short: with one in doubt, it's not confirmed", () => {
+test("all of them fall short is only told when each one does, as it stands: with one in doubt, it's not confirmed", () => {
   for (const k of ["doubt_under", "doubt_over"]) for (const state of ["short", "out_of_reach"]) {
     const v = M.limitsView({ ...LIM[k], state })!;
     eq([v.tone, v.why, say("es", v.head), say("en", v.head)], ["no", null, "Sin confirmar: aún no hay pruebas suficientes para asegurar que un límite mantiene el objetivo.",
@@ -272,6 +272,11 @@ test("none has held it is only told when every one tried fell short: with one in
   for (const state of ["short", "out_of_reach"]) {
     const v = M.limitsView({ ...LIM.short, state, tried: [once, ...LIM.short.tried] })!;
     eq([v.tone, v.head.key], ["warn", "m3.pl.short"], state);
+    // five that held and then two that didn't: it falls short by now, and its row says how many, which what's above doesn't deny
+    const five = M.limitsView({ ...LIM.short, state, tried: [{ limit: 15, state: "fails", met: 5, missed: 2 }] })!;
+    eq([five.tone, five.why, say("es", five.head), say("en", five.head)], ["warn", null, "Según los resultados actuales, todos los límites probados se quedan cortos.",
+      "Based on current results, all tested power limits fall short."], state);
+    eq([five.rows.length, say("es", five.rows[0].line), say("en", five.rows[0].line)], [1, "se quedó corto (2 de 7)", "fell short (2 of 7)"]);
   }
 });
 

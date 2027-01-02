@@ -928,7 +928,7 @@ export const en: Record<keyof typeof es, string> = {
   "m3.pl.measured.why": "It held the target in two sessions or more. I'm not saying it's the lowest possible: there isn't enough evidence below it.",
   "m3.pl.measured.floor": "It held the target in two sessions or more, and it's the console's minimum.",
   "m3.pl.unconfirmed": "Not confirmed: there is not enough evidence yet to say that a power limit holds the target.",
-  "m3.pl.short": "None of the limits tried has held the target.",
+  "m3.pl.short": "Based on current results, all tested power limits fall short.",
   "m3.pl.contradiction": "Your sessions contradict each other: fewer watts were enough and more weren't. I'm not concluding anything yet.",
   "m3.pl.unverified": "I can't check the resolution or the graphics of these sessions: below is what happened, and it doesn't prove any limit.",
   "m3.pl.nothing": "No session counts yet for the game as it's set up now.",

@@ -84,7 +84,7 @@ export function limitsView(l: Limits | null | undefined): LimitsView | null {
   const under = l.state === "measured" && l.tried.some((x) => x.state === "holds" && l.lowest_measured != null && x.limit < l.lowest_measured);
   if (!under && (l.state === "measured" || l.state === "stable") && l.lowest_measured != null)
     return { tone: "no", head: { key: "m3.pl.measured", vars: { w: l.lowest_measured } }, why: { key: l.floor ? "m3.pl.measured.floor" : "m3.pl.measured.why" }, ...rest };
-  const none = l.tried.every((x) => x.state === "fails" || x.state === "failed_once"); // (with one in doubt, it can't be said that none held)
+  const none = l.tried.every((x) => x.state === "fails" || x.state === "failed_once"); // (with one in doubt, it can't be said that all of them do)
   const s = under ? "contradiction" : l.state === "short" || l.state === "out_of_reach" ? (none ? "short" : "unconfirmed") : LIMIT_STATES.has(l.state) ? l.state : "nothing";
   return { tone: s === "short" || s === "contradiction" ? "warn" : "no", head: { key: `m3.pl.${s}` }, why: null, ...rest };
 }

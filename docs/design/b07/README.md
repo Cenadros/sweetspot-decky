@@ -66,7 +66,7 @@ provisional design decisions, taken under delegated supervision, till they're va
   no step to go by and **nothing is told to be proven stable**, only measured. Learning's own step (`_tdp_step`) is another matter, and stays as it was.
 - **Held under one that fell short, and over it too** (13 and 17 W held, 15 W didn't): the search goes on as `measured` at 17, but 17 isn't the
   lowest that held. Measure says that the sessions contradict each other, and each limit's row says what happened.
-- **None held the target** is only said when every limit tried fell short. With one in doubt (`mixed`, `unclear`, `smoothness_unknown`) it's
+- **All of them fall short** is only said when every limit tried does, as it stands now: some may have held before, and each row says how many. With one in doubt (`mixed`, `unclear`, `smoothness_unknown`) it's
   told as not confirmed. Both are only how it's told: what the search gives is the same.
 - A limit the player set in Steam is said to be theirs. Where SweetSpot had one before, and the player's is held from start to end, its sessions
   count like any other. Where it never had one, that limit isn't known as the game's own, and they don't. Nor do a power comparison's.
