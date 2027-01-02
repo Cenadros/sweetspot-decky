@@ -80,9 +80,12 @@ export function limitsView(l: Limits | null | undefined): LimitsView | null {
   const rest = { rows, control: hands && LIMIT_HANDS.has(hands) ? { key: `m3.pl.c.${hands}` } : null };
   if (l.state === "stable" && l.lowest_stable != null && l.highest_failed != null)
     return { tone: "ok", head: { key: "m3.pl.stable", vars: { w: l.lowest_stable } }, why: { key: "m3.pl.stable.why", vars: { b: l.highest_failed } }, ...rest };
-  if ((l.state === "measured" || l.state === "stable") && l.lowest_measured != null)
+  // one under it held too, with another in between that fell short: it isn't the lowest one that did
+  const under = l.state === "measured" && l.tried.some((x) => x.state === "holds" && l.lowest_measured != null && x.limit < l.lowest_measured);
+  if (!under && (l.state === "measured" || l.state === "stable") && l.lowest_measured != null)
     return { tone: "no", head: { key: "m3.pl.measured", vars: { w: l.lowest_measured } }, why: { key: l.floor ? "m3.pl.measured.floor" : "m3.pl.measured.why" }, ...rest };
-  const s = l.state === "out_of_reach" ? "short" : LIMIT_STATES.has(l.state) ? l.state : "nothing";
+  const none = l.tried.every((x) => x.state === "fails" || x.state === "failed_once"); // (with one in doubt, it can't be said that none held)
+  const s = under ? "contradiction" : l.state === "short" || l.state === "out_of_reach" ? (none ? "short" : "unconfirmed") : LIMIT_STATES.has(l.state) ? l.state : "nothing";
   return { tone: s === "short" || s === "contradiction" ? "warn" : "no", head: { key: `m3.pl.${s}` }, why: null, ...rest };
 }
 

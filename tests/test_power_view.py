@@ -342,6 +342,23 @@ def there_is_no_evidence():
 
 
 @test
+def the_sessions_dont_agree():
+    """What's known is the search's (unchanged): how it's told is tests/frontend/measure.test.ts's"""
+    a = game()
+    plays(a, (15, True), (17, False))
+    eq(short(shown(a, "contradiction")), ["contradiction", None, None, None, None])
+    a = game()
+    plays(a, (13, True), (13, True), (15, False), (15, False), (17, True), (17, True))
+    eq(short(shown(a, "held_under")), ["measured", 17, None, 15, None], "13 held too: 17 isn't proven the least")
+    for name, now, sessions in (("doubt_under", "short", ((15, True), (15, True), (15, False), (17, False), (17, False))),
+                                ("doubt_over", "short", ((15, False), (15, False), (17, True), (17, False), (17, True), (17, False), (17, True)))):
+        a = game()
+        plays(a, *sessions)
+        x = shown(a, name)
+        eq([x["state"], x["lowest_measured"], x["lowest_stable"]], [now, None, None], name)
+
+
+@test
 def the_context_changes_and_comes_back():
     a = game()
     plays(a, (15, False), (15, False), (17, True), (17, True))

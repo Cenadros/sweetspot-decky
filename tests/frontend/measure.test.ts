@@ -240,6 +240,36 @@ test("without evidence, or in another context, no limit is named", () => {
   eq(M.limitsView({ ...LIM.nothing, state: "newer" })!.head.key, "m3.pl.nothing", "a state it doesn't know");
 });
 
+test("a lower limit that held too: the one over it isn't told as the lowest measured, but that they contradict each other", () => {
+  eq([LIM.held_under.state, LIM.held_under.lowest_measured], ["measured", 17]); // (the backend's: 13 held, 15 fell short, 17 held)
+  for (const l of [LIM.held_under, { ...LIM.held_under, floor: true }, LIM.contradiction]) {
+    const v = M.limitsView(l)!;
+    eq([v.tone, v.why, say("es", v.head), say("en", v.head)], ["warn", null, "Tus partidas se contradicen: con menos vatios bastó y con más no. Todavía no concluyo nada.",
+      "Your sessions contradict each other: fewer watts were enough and more weren't. I'm not concluding anything yet."]);
+  }
+  eq(M.limitsView(LIM.held_under)!.rows.map((r) => [r.w, say("es", r.line), say("en", r.line)]), [[13, "mantuvo el objetivo (2 de 2)", "held the target (2 of 2)"],
+    [15, "se quedó corto (2 de 2)", "fell short (2 of 2)"], [17, "mantuvo el objetivo (2 de 2)", "held the target (2 of 2)"]], "what was played is told as it was");
+  // once isn't held, nor is one over it a lower one
+  for (const other of [{ limit: 13, state: "held_once", met: 1, missed: 0 }, { limit: 19, state: "holds", met: 2, missed: 0 }])
+    eq(M.limitsView({ ...LIM.held_under, tried: [other, ...LIM.stable.tried] })!.head, { key: "m3.pl.measured", vars: { w: 17 } }, other.state);
+});
+
+test("none has held it is only told when every one tried fell short: with one in doubt, it's not confirmed", () => {
+  for (const k of ["doubt_under", "doubt_over"]) for (const state of ["short", "out_of_reach"]) {
+    const v = M.limitsView({ ...LIM[k], state })!;
+    eq([v.tone, v.why, say("es", v.head), say("en", v.head)], ["no", null, "Sin confirmar: ningún límite ha mantenido el objetivo en dos partidas que coincidan.",
+      "Not confirmed: no limit has held the target in two sessions that agree."], `${k}, ${state}`);
+  }
+  eq(say("es", M.limitsView(LIM.doubt_under)!.rows[0].line), "las partidas no coinciden: lo mantuvo en 2 de 3");
+  const blind = { limit: 17, state: "smoothness_unknown", met: 0, missed: 0 };
+  eq(M.limitsView({ ...LIM.short, tried: [...LIM.short.tried, blind] })!.head.key, "m3.pl.unconfirmed", "nobody could see whether it held");
+  const once = { limit: 13, state: "failed_once", met: 0, missed: 1 };
+  for (const state of ["short", "out_of_reach"]) {
+    const v = M.limitsView({ ...LIM.short, state, tried: [once, ...LIM.short.tried] })!;
+    eq([v.tone, v.head.key], ["warn", "m3.pl.short"], state);
+  }
+});
+
 test("in other hands it says whose, and what's known stays", () => {
   eq(["manual", "external", "external_known", "auto_tdp"].map((k) => M.limitsView(LIM[k])!.control!.key), ["m3.pl.c.manual", "m3.pl.c.external", "m3.pl.c.external", "m3.pl.c.auto_tdp"]);
   eq(M.limitsView(LIM.manual)!.head, M.limitsView(LIM.stable)!.head);

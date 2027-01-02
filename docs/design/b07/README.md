@@ -64,6 +64,10 @@ provisional design decisions, taken under delegated supervision, till they're va
   a step of SweetSpot's or less (2 W, or 1 W on consoles that top out at 15): with 15 W short and 17 W holding, 16 may do, and nobody has tried it.
   The most a console takes is the known model's, or what the system says on one that isn't known, and it's read once for both the range and its step. If nobody says it, there's
   no step to go by and **nothing is told to be proven stable**, only measured. Learning's own step (`_tdp_step`) is another matter, and stays as it was.
+- **Held under one that fell short, and over it too** (13 and 17 W held, 15 W didn't): the search goes on as `measured` at 17, but 17 isn't the
+  lowest that held. Measure says that the sessions contradict each other, and each limit's row says what happened.
+- **None held the target** is only said when every limit tried fell short. With one in doubt (`mixed`, `unclear`, `smoothness_unknown`) it's
+  told as not confirmed. Both are only how it's told: what the search gives is the same.
 - A limit the player set in Steam is said to be theirs. Where SweetSpot had one before, and the player's is held from start to end, its sessions
   count like any other. Where it never had one, that limit isn't known as the game's own, and they don't. Nor do a power comparison's.
 - With frame generation on, or an FPS limit still waiting, it says that and names no limit.
