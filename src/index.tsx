@@ -495,8 +495,12 @@ function Content() {
     setFpsDraft(undefined);
   };
   useEffect(dropFpsDraft, [appid]);
+  const visit = useRef({}); // another one each time the panel comes to a game, also on coming back to it
+  /** For what's asked from this drawing and opens something by itself once it's answered: whether the panel is still on its game, and hasn't left it since */
+  const onVisit = (mine = visit.current) => () => visit.current === mine && currentAppId() === appid;
   // Another game, by its id or because the shortcut opens another one: what was chosen and shown belonged to the previous one
   const forgetGame = () => {
+    visit.current = {};
     pdcSeq.current++; // and what's still being read of it is dropped, though you come back to it
     setNUnknown(0);
     setTdpDraft(null);
@@ -1966,7 +1970,7 @@ function Content() {
       )}
 
       {tab === "perfil" && (
-        <ResearchCard key={info.whose} appid={appid} whose={info.whose} game={appName(appid)} device={deviceName()} research={info.research}
+        <ResearchCard key={info.whose} here={onVisit()} appid={appid} whose={info.whose} game={appName(appid)} device={deviceName()} research={info.research}
           applied={!!info.last_applied} busyName={info.research?.busy_other ? appName(info.research.busy_other) : ""}
           reload={() => reload(appid)} />
       )}
