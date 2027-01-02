@@ -257,10 +257,15 @@ test("a lower limit that held too: the one over it isn't told as the lowest meas
 test("none has held it is only told when every one tried fell short: with one in doubt, it's not confirmed", () => {
   for (const k of ["doubt_under", "doubt_over"]) for (const state of ["short", "out_of_reach"]) {
     const v = M.limitsView({ ...LIM[k], state })!;
-    eq([v.tone, v.why, say("es", v.head), say("en", v.head)], ["no", null, "Sin confirmar: ningún límite ha mantenido el objetivo en dos partidas que coincidan.",
-      "Not confirmed: no limit has held the target in two sessions that agree."], `${k}, ${state}`);
+    eq([v.tone, v.why, say("es", v.head), say("en", v.head)], ["no", null, "Sin confirmar: aún no hay pruebas suficientes para asegurar que un límite mantiene el objetivo.",
+      "Not confirmed: there is not enough evidence yet to say that a power limit holds the target."], `${k}, ${state}`);
   }
-  eq(say("es", M.limitsView(LIM.doubt_under)!.rows[0].line), "las partidas no coinciden: lo mantuvo en 2 de 3");
+  // two in a row did agree, and its row says how many held: what's above doesn't deny it
+  eq([LIM.doubt_under.tried[0], LIM.doubt_over.tried[1]].map((x) => [x.limit, x.met, x.missed]), [[15, 2, 1], [17, 3, 2]]);
+  eq([M.limitsView(LIM.doubt_under)!.rows[0], M.limitsView(LIM.doubt_over)!.rows[1]].map((r) => [say("es", r.line), say("en", r.line)]),
+    [["las partidas no coinciden: lo mantuvo en 2 de 3", "sessions don't agree: 2 of 3 held it"], ["las partidas no coinciden: lo mantuvo en 3 de 5", "sessions don't agree: 3 of 5 held it"]]);
+  // the same text where the search itself says so: held once
+  eq([M.limitsView(LIM.unconfirmed)!.head, M.limitsView(LIM.unconfirmed)!.tone], [M.limitsView(LIM.doubt_under)!.head, "no"]);
   const blind = { limit: 17, state: "smoothness_unknown", met: 0, missed: 0 };
   eq(M.limitsView({ ...LIM.short, tried: [...LIM.short.tried, blind] })!.head.key, "m3.pl.unconfirmed", "nobody could see whether it held");
   const once = { limit: 13, state: "failed_once", met: 0, missed: 1 };
