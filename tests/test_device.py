@@ -690,7 +690,7 @@ def what_the_live_warning_offers_goes_by_an_average():
     """Six readings at 40, or four at 30 and two at 60: the same offer. With "near" none of them may have been near that stop. And it's the average of when it was noticed: it stays,
     however the game goes on (how it's told: tests/frontend/panel_state.test.ts)"""
     main = import_main()
-    for readings, avg, near in (((30, 30, 30, 30, 60, 60), 40.0, None), ((40,) * 6, 40.0, None), ((37, 37, 37, 37, 60, 60), 44.7, 45)):
+    for readings, avg, near in (((30, 30, 30, 30, 60, 60), 40.0, None), ((40,) * 6, 40.0, None), ((37, 37, 37, 37, 60, 60), 44.7, 45), ((44.97,) * 6, 45.0, 45)):
         ses = {"target": 60}
         for i, f in enumerate(readings):
             main._live_warnings(ses, 600 + 30 * i, f, 70, {})
