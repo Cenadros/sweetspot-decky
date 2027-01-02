@@ -1,9 +1,11 @@
 // What the player asks for on a game's view (src/orders.ts), as src/index.tsx uses it: with the shortcut opening another game by the
 // time it's pressed, or between any two steps of one press, nothing more is done and nothing's said to be.
 // Run: node --experimental-strip-types tests/frontend/orders.test.ts (CI: frontend job).
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, realpathSync } from "node:fs";
+import { createRequire } from "node:module";
 import { applyFpsCap } from "../../src/fpscap.ts";
 import * as O from "../../src/optimize.ts";
+import { loadGame, perGame } from "../../src/loads.ts";
 import { lowerTo } from "../../src/lower.ts";
 import { en } from "../../src/i18n/en.ts";
 import { es } from "../../src/i18n/es.ts";
@@ -253,6 +255,75 @@ await test("the panel gives no order any other way, and each says the view it's 
   eq(/doFpsCap\(null, o\)[^]{0,120}?if \(o\.refused\(\) !== null\) return sayRefused\(o\);[^]{0,80}?toaster\.toast/.test(index), true, "a restore stopped before its FPS limit says it was");
   eq(/setBattery\(null\)/.test(index.slice(index.indexOf("const forgetGame = "), index.indexOf("const reloadPdc = "))), true, "nor the other one's battery");
   eq(/const data = d\?\.appid === appid && d\.whose === whose \? d\.d : null;/.test(trial) && /const key = `\$\{appid\}\|\$\{whose \?\? ""\}`;/.test(trial) && /loads\(key, [^\n]*"trial_get"\)\(appid\), \(\) => cur\.current\.key,/.test(trial), true, "nor its trial, on screen or come late");
+});
+
+// Looking for a game's settings again and ending its learning: the panel's own buttons and press (src/index.tsx), with every answer let go by hand
+const ts = createRequire(realpathSync(new URL("../../node_modules/@decky/rollup/package.json", import.meta.url)))("typescript");
+const INDEX = readFileSync(new URL("../../src/index.tsx", import.meta.url), "utf8");
+const cut = (from: string, to: string) => {
+  const i = INDEX.indexOf(from), j = INDEX.indexOf(to, i);
+  if (i < 0 || j < 0 || INDEX.indexOf(from, i + 1) >= 0) throw new Error(`not found, or twice: ${from}`);
+  return INDEX.slice(i, j);
+};
+const BUTTONS = ts.transpileModule(cut("  const press = async <T,>(", "  /** The game's launch options, one press") +
+  cut("  const doRescan = async", "  const doLearnStart = async") + cut("  const doLearnFinish = async", "  const doLearnCancel = async"),
+  { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
+type Let = { ok: (r?: unknown) => void; no: () => void };
+function buttons() {
+  const s = { busy: false, lost: 0 }, toasts: string[] = [], orders: (Let & { name: string; whose: unknown })[] = [], loads: (Let & { of: number })[] = [];
+  const reload = (of: number) => new Promise((ok, no) => loads.push({ of, ok, no: () => no(new Error("offline")) }));
+  const env: Record<string, unknown> = {
+    Refused, ordersOn, order: (_: number, whose: unknown, name: string) => new Promise((ok, no) => orders.push({ name, whose, ok, no: () => no(new Error("offline")) })), info: { whose: "A" }, appid: 7,
+    setBusy: (x: boolean) => { s.busy = x; }, reload, loadAlone: (a: number) => void reload(a).catch(() => {}), sayRefused: (o: any) => toasts.push(`refused: ${o.refused().why}`),
+    toaster: { toast: (x: any) => toasts.push(x.body) }, appName: (a: number) => `Game ${a}`, t: (k: string, v?: any) => (v ? `${k} ${v.n}` : k), console: { error: () => {} },
+  };
+  const made = new Function(...Object.keys(env), `${BUTTONS}\nreturn { rescan: doRescan, finish: doLearnFinish };`)(...Object.values(env)) as Record<"rescan" | "finish", () => Promise<void>>;
+  return { s, toasts, orders, loads, press: (b: "rescan" | "finish") => void made[b]().catch(() => { s.lost++; }) };
+}
+const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
+const NAME = { rescan: "forget_detection", finish: "learn_finish" } as const, BOTH = ["rescan", "finish"] as const;
+
+await test("looking for the settings again, or ending the learning, that fails: it's said as its game's, never as done; the order isn't given again, what there is is read, and the buttons are back", async () => {
+  for (const b of BOTH) for (const load of ["ok", "no"] as const) {
+    const p = buttons();
+    p.press(b), await settle(), eq([p.s.busy, p.toasts, p.orders.map((o) => [o.name, o.whose])], [true, [], [[NAME[b], "A"]]], `${b}: on its way`);
+    p.orders[0].no(), await settle(), eq([p.toasts, p.loads.map((l) => l.of)], [["Game 7: common.error"], [7]], b);
+    p.loads[0][load](true), await settle();
+    eq([p.s.busy, p.toasts.length, p.orders.length, p.loads.length, p.s.lost], [false, 1, 1, 1, 0], `${b}, then ${load}`);
+    p.press(b), await settle(), p.orders[1].ok({ done: true, out: { ok: true, count: 3 } }), await settle();
+    eq([p.orders.length, p.loads.length, p.toasts.slice(1)], [2, 2, b === "finish" ? ["toast.learn.found 3"] : []], `${b}: pressed again, it's as ever`);
+    p.loads[1].ok(true), await settle(), eq(p.s.busy, false);
+  }
+});
+
+await test("looking for the settings again, or ending the learning, that fails once the panel's on another game: it's said as the first one's, and nothing of it is shown on the other", async () => {
+  for (const b of BOTH) {
+    const p = buttons(), applied: unknown[] = [];
+    p.press(b), await settle(), p.orders[0].no(), await settle();
+    const over = loadGame(perGame(), { game: async () => "first", details: async () => null, tools: async () => [], saved: async () => false }, () => 8, p.loads[0].of, false, (x) => void applied.push(x));
+    eq([await over, applied, p.toasts], [false, [], ["Game 7: common.error"]], b), p.loads[0].ok(false), await settle(), eq(p.s.busy, false, b);
+  }
+});
+
+await test("looking for the settings again, or ending the learning, that goes well: nothing's said to have failed, and it's read once", async () => {
+  const r = buttons();
+  r.press("rescan"), await settle(), r.orders[0].ok({ done: true, out: { ok: true } }), await settle(), eq([r.s.busy, r.loads.length], [true, 1], "till it's read");
+  r.loads[0].ok(true), await settle(), eq([r.s.busy, r.toasts, r.loads.length, r.s.lost], [false, [], 1, 0]);
+  const q = buttons(); // (and with its data not coming, the order was done)
+  q.press("rescan"), await settle(), q.orders[0].ok({ done: true, out: { ok: true } }), await settle(), q.loads[0].no(), await settle(), eq([q.s.busy, q.toasts, q.loads.length, q.s.lost], [false, [], 1, 0]);
+  for (const [out, said] of [[{ ok: true, count: 3 }, "toast.learn.found 3"], [{ ok: false, error: "made up" }, "made up"], [{ ok: false }, "common.error"]] as const) {
+    const f = buttons();
+    f.press("finish"), await settle(), f.orders[0].ok({ done: true, out }), await settle(), eq([f.s.busy, f.toasts, f.loads.length], [false, [said], 1]);
+  }
+});
+
+await test("looking for the settings again, or ending the learning, that's refused: said once as such, also if its data don't come, and the buttons are back", async () => {
+  for (const b of BOTH) for (const why of ["changed", "unknown"] as const) for (const load of ["ok", "no"] as const) {
+    const p = buttons();
+    p.press(b), await settle(), p.orders[0].ok({ done: false, why });
+    for (let k = 0; k < 3; k++) await settle(), p.loads[k]?.[load](true);
+    await settle(), eq([p.s.busy, p.toasts, p.orders.length, p.loads.length, p.s.lost], [false, [`refused: ${why}`], 1, b === "rescan" ? 2 : 1, 0], `${b}, ${why}, ${load}`);
+  }
 });
 
 console.log(`${passed}/${passed + failed} passed`);

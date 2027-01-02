@@ -1014,6 +1014,12 @@ function Content() {
       return null;
     }
   };
+  /** An order that failed, not that it was refused (that's said by press): said as its game's, as the panel may be on another by now, and never as done. It isn't given again */
+  const sayFailed = (o: Orders) => (e: unknown): null => {
+    console.error("SweetSpot: an order failed", e);
+    if (o.refused() === null) toaster.toast({ title: "SweetSpot", body: `${appName(appid)}: ${t("common.error")}` });
+    return null;
+  };
   /** The game's launch options, one press at a time and with the buttons off; said if it wasn't for the game there is now. Loaded again once it's over. */
   const onLaunch = async (f: (o: Orders, steam: launchMerge.Live) => Promise<string | null>) => {
     if (launchAsked.ended() || oneAtATime.busy(appid)) return; // (a button of a plugin that has gone does nothing)
@@ -1106,10 +1112,16 @@ function Content() {
   };
 
   const doRescan = async () => {
+    const o = ordersOn(order, info.whose);
     setBusy(true);
-    await press(ordersOn(order, info.whose), "forget_detection");
-    await reload(appid);
-    setBusy(false);
+    try {
+      await press(o, "forget_detection").catch(sayFailed(o));
+      await reload(appid); // (failed too: it may have been done, and only its answer lost)
+    } catch (e) {
+      console.error("SweetSpot: it couldn't be loaded", e);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const doLearnStart = async () => {
@@ -1119,10 +1131,10 @@ function Content() {
     await reload(appid);
   };
   const doLearnFinish = async () => {
+    const o = ordersOn(order, info.whose);
     setBusy(true);
-    const r = await press<{ ok: boolean; error?: string; count?: number }>(ordersOn(order, info.whose), "learn_finish");
-    setBusy(false);
-    if (!r) return;
+    const r = await press<{ ok: boolean; error?: string; count?: number }>(o, "learn_finish").catch(sayFailed(o)).finally(() => setBusy(false));
+    if (!r) return void (o.refused() === null && loadAlone(appid)); // (failed: it may have been done, and only its answer lost)
     toaster.toast({
       title: "SweetSpot",
       body: r.ok ? t("toast.learn.found", { n: r.count }) : r.error ?? t("common.error"),

@@ -30,6 +30,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
   the first step down is only said to help, or not to, if nothing else that Optimize writes changed meanwhile.
 - To check the first graphics change, SweetSpot uses the FPS it judged each session by. Before, with two readers, it could accept or undo the change depending on which one gave more samples.
 - If SweetSpot's FPS reader fails, SweetSpot uses Power Control's reader when available. A malformed response no longer stops measurements for the rest of the session.
+- If looking for a game's settings again, or ending the learning of its settings, fails, SweetSpot says so and its buttons can be used again.
 - An in-game warning that arrives once you've closed that game or are in another one isn't shown, and pressing an old one no longer opens the panel on another game.
 - When better graphics turn out to be too much, what SweetSpot raised goes back also if you have set another of those settings yourself
   meanwhile. Yours stays as you put it. And a setting that the game writes by itself is no longer offered to be raised.
@@ -262,6 +263,7 @@ notes, and the plugin shows the ones in your language. See [docs/RELEASING.md](d
 - Para comprobar el primer ajuste gráfico, SweetSpot usa los FPS con los que evaluó cada partida. Si había dos lectores, antes podía aceptar o deshacer el ajuste según cuál aportara más
   muestras.
 - Si el lector de FPS de SweetSpot falla, se usa el de Panel de Control cuando está disponible, y una respuesta incorrecta ya no detiene las mediciones de la sesión.
+- Si falla volver a detectar los ajustes de un juego o terminar de aprenderlos, SweetSpot lo dice y sus botones vuelven a poder usarse.
 - Un aviso durante la partida que llega cuando ya has cerrado ese juego o estás en otro no se muestra, y pulsar uno antiguo ya no abre el panel en otro juego.
 - Cuando unos gráficos mejores resultan ser demasiado, lo que subió SweetSpot vuelve atrás también si mientras tanto has fijado tú otro de esos
   ajustes. El tuyo se queda como lo pusiste. Y ya no se ofrece subir un ajuste que el juego escribe por su cuenta.
