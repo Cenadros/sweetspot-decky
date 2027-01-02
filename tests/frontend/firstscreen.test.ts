@@ -116,6 +116,9 @@ test("a game that falls short while it's played: the average is told apart from 
     eq([why("es", x)[1], why("en", x)[1]], [`Al detectar que no llegaba, la media reciente era ligeramente inferior a ${n} FPS. El objetivo es ${target}.`,
       `When it was noticed falling short, the recent average was just under ${n} FPS. The target is ${target}.`]);
   }
+  const none = { avg: 20, target: 30, fps: null, near: null };
+  eq(why("es", none), ["Puedes dejarlo así, más abajo.", "Al detectar que no llegaba, la media reciente era de unos 20 FPS. El objetivo es 30."]);
+  eq(why("en", none)[1], "When it was noticed falling short, the recent average was about 20 FPS. The target is 30.");
   const exact = { avg: 45, target: 60, fps: 45, near: null };
   eq(why("es", exact), ["Elige más abajo: bajar a 45 FPS o dejarlo así.", "Al detectar que no llegaba, la media reciente era de unos 45 FPS. El objetivo es 60."]);
   eq(why("en", exact), ["Choose below: lower to 45 FPS or leave it.", "When it was noticed falling short, the recent average was about 45 FPS. The target is 60."]);

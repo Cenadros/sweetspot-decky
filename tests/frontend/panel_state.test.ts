@@ -194,9 +194,17 @@ await test("a game that falls short while it's played: its recent average is tol
   const under = { ...near, avg: 45 }, exact = { ...live, avg: 45, fps: 45 };
   eq(LANGS.map((l) => says(l, under)), [`Al detectarlo, la media de las últimas lecturas era ligeramente inferior a 45 FPS.${ends.es}`, `When this was noticed, the latest readings averaged just under 45 FPS.${ends.en}`]);
   eq(LANGS.map((l) => says(l, exact)), [`Al detectarlo, la media de las últimas lecturas era de unos 45 FPS.${ends.es.replace("40", "45")}`, `When this was noticed, the latest readings averaged about 45 FPS.${ends.en.replace("40", "45")}`]);
-  for (const l of LANGS) for (const x of [live, near, under, exact, { ...near, nolimit: true }, { ...under, nolimit: true }]) {
+  // 20 of 30, with no lower stop: the same average, and nothing on offer, in the text nor in a button
+  const none = { ...live, avg: 20, target: 30, fps: null }, alone = { es: "Al detectarlo, la media de las últimas lecturas era de unos 20 FPS.", en: "When this was noticed, the latest readings averaged about 20 FPS." };
+  eq(LANGS.map((l) => says(l, none)), [alone.es, alone.en]);
+  const whole = ts.transpileModule(`return (<>${piece(index, `              <span className="aa-sub">{t("v10.live.title"`, `            </div>\n          )}\n          {!live && optimizedNow && note && pendingCause`)}</>);`,
+    { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None, jsx: ts.JsxEmit.React, jsxFactory: "h", jsxFragmentFactory: "Fragment" } }).outputText;
+  const keys = (x: any) => { const used: string[] = []; new Function("h", "Fragment", "DialogButton", "t", "dec", "justUnder", "live", "working", whole)(() => null, "all", "button", (k: string) => used.push(k), String, justUnder, x, false); return used; };
+  eq(keys(none), ["v10.live.title", "v10.live.bodyNoLower", "v10.live.leave", "v10.live.leaveHint"]);
+  eq(keys(live).includes("v9.lower"), true, "with a lower one, there is");
+  for (const l of LANGS) for (const x of [none, { ...none, nolimit: true }, live, near, under, exact, { ...near, nolimit: true }, { ...under, nolimit: true }]) {
     const said = says(l, x);
-    eq(/estable|gasta|ahorr|consum|bater|rozando|steady|less power|battery|close to/i.test(said), false, said);
+    eq(/estable|gasta|ahorr|consum|bater|rozando|unos minutos|steady|less power|battery|close to|few minutes/i.test(said), false, said);
     eq(said.endsWith(dict[l]["v10.live.noPower"]), x.nolimit, said);
   }
 });

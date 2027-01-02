@@ -703,6 +703,17 @@ def what_the_live_warning_offers_goes_by_an_average():
 
 
 @test
+def with_no_stop_under_it_the_live_warning_offers_nothing():
+    """20 of 30, by six readings at 20, or four at 12 and two at 36: there's no lower target"""
+    main = import_main()
+    for readings in ((12, 12, 12, 12, 36, 36), (20,) * 6):
+        ses = {"target": 30}
+        for i, f in enumerate(readings):
+            main._live_warnings(ses, 600 + 30 * i, f, 70, {})
+        eq(ses["live_warn"], {"kind": "fps", "avg": 20.0, "target": 30, "fps": None, "near": None}, str(readings))
+
+
+@test
 def the_live_fps_warning_takes_six_readings_in_a_row():
     """What was read before the console slept, or before the player left the game, isn't how it's running now.
     Nor is what was read with another FPS target or limit."""

@@ -359,7 +359,7 @@ export const en: Record<keyof typeof es, string> = {
   "v10.live.body": "When this was noticed, the latest readings averaged about {avg} FPS. You can try a target of {lower} FPS. It isn't proven to hold it.",
   "v10.live.bodyNear": "When this was noticed, the latest readings averaged about {avg} FPS, a little under {near}. You can try a target of {lower} FPS. It isn't proven to hold it.",
   "v10.live.bodyUnder": "When this was noticed, the latest readings averaged just under {near} FPS. You can try a target of {lower} FPS. It isn't proven to hold it.",
-  "v10.live.bodyNoLower": "It's been running at about {avg} FPS for a few minutes.",
+  "v10.live.bodyNoLower": "When this was noticed, the latest readings averaged about {avg} FPS.",
   "v10.live.noPower": "I'm not offering more watts because it already runs at full power.",
   "v10.live.hint": "Applies right away, without closing the game, and turns Automatic FPS off (you can turn it back on in Goal).",
   "v10.live.leave": "Leave it",

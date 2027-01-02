@@ -357,7 +357,7 @@ export const es = {
   "v10.live.body": "Al detectarlo, la media de las últimas lecturas era de unos {avg} FPS. Puedes probar con un objetivo de {lower} FPS. No está comprobado que los mantenga.",
   "v10.live.bodyNear": "Al detectarlo, la media de las últimas lecturas era de unos {avg} FPS, algo por debajo de {near}. Puedes probar con un objetivo de {lower} FPS. No está comprobado que los mantenga.",
   "v10.live.bodyUnder": "Al detectarlo, la media de las últimas lecturas era ligeramente inferior a {near} FPS. Puedes probar con un objetivo de {lower} FPS. No está comprobado que los mantenga.",
-  "v10.live.bodyNoLower": "Lleva unos minutos a unos {avg} FPS.",
+  "v10.live.bodyNoLower": "Al detectarlo, la media de las últimas lecturas era de unos {avg} FPS.",
   "v10.live.noPower": "No te ofrezco más vatios porque ya va a la potencia máxima.",
   "v10.live.hint": "Se aplica al momento, sin cerrar el juego, y desactiva los FPS automáticos (puedes reactivarlos en Objetivo).",
   "v10.live.leave": "Dejarlo así",
