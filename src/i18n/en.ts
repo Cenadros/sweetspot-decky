@@ -364,7 +364,7 @@ export const en: Record<keyof typeof es, string> = {
   "v10.live.leave": "Leave it",
   "v10.live.leaveHint": "If you leave it, I'll note it when the session ends. If it happens again next time, I'll suggest a change to reach {fps}.",
   "v9.lower": "Lower to {fps} FPS",
-  "v9.lower.hint": "Turns Automatic FPS off and sets {fps}. It isn't proven to hold {fps} FPS. Fewer FPS also use less power.",
+  "v9.lower.hint": "Turns Automatic FPS off and sets {fps}. It isn't proven to hold {fps} FPS.",
   "v9.reach.body": "Everything is already at its lowest with the most power, and it missed the target in two measured sessions. In the latest of those it stayed at {avg} FPS. You can try a lower target. It isn't proven to hold {fps} FPS.",
   "v9.reach.bodyMin": "Everything is already at its lowest with the most power, and it missed the target in two measured sessions. In the latest of those it stayed at {avg} FPS.",
   "v8.goal.hint": "the table is recomputed when you change it",

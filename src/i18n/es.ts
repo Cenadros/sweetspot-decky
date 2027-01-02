@@ -362,7 +362,7 @@ export const es = {
   "v10.live.leave": "Dejarlo así",
   "v10.live.leaveHint": "Si lo dejas así, lo anoto al cerrar la partida. Si en la siguiente vuelve a pasar, te propondré un cambio para llegar a {fps}.",
   "v9.lower": "Bajar a {fps} FPS",
-  "v9.lower.hint": "Apaga los FPS automáticos y fija {fps}. No está comprobado que mantenga {fps} FPS. Con menos FPS también gasta menos.",
+  "v9.lower.hint": "Apaga los FPS automáticos y fija {fps}. No está comprobado que mantenga {fps} FPS.",
   "v9.reach.body": "Ya está todo al mínimo y con la potencia más alta, y no llegó al objetivo en dos partidas medidas. En la última de ellas se quedó en {avg} FPS. Puedes probar con un objetivo más bajo. No está comprobado que mantenga {fps} FPS.",
   "v9.reach.bodyMin": "Ya está todo al mínimo y con la potencia más alta, y no llegó al objetivo en dos partidas medidas. En la última de ellas se quedó en {avg} FPS.",
   "v8.goal.hint": "la tabla se recalcula al cambiarlo",

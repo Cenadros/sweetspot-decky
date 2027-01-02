@@ -217,12 +217,12 @@ function card(l: "es" | "en", note: any): string {
 }
 
 // The next target down is only the next stop of the slider: nobody has played at it. Below, as tests/test_game_writes.py gets them: 24 FPS of 60 in both, and 45 on offer
-await test("a lower FPS target on offer is never told to be held, reached nor steady: it hasn't been played", async () => {
+await test("a lower FPS target on offer is never told to be held, reached nor steady, nor to use less power: it hasn't been played", async () => {
   const notes = [{ kind: "cant_reach", avg: 24, target: 60, fps: 45 }, { kind: "cause_pending", via: "check", label: "Shadows", base: 24, after: 24, avg: 24, target: 60, fps: 45 }];
   for (const l of LANGS) for (const note of notes) {
     const said = card(l, note);
     eq(said.includes(dict[l]["v9.lower"].replace("{fps}", "45")), true, "it's still on offer");
-    eq(/irá estable|sí alcanza|run steady|does reach/.test(said), false, `${l}, ${note.kind}: ${said}`);
+    eq(/irá estable|sí alcanza|run steady|does reach|gasta|consum|bater|less power|battery/i.test(said), false, `${l}, ${note.kind}: ${said}`);
     eq(said.includes({ es: "No está comprobado que mantenga 45 FPS", en: "It isn't proven to hold 45 FPS" }[l]), true, `${l}, ${note.kind}: ${said}`);
   }
 });
