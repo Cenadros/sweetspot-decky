@@ -681,5 +681,50 @@ await test("the same game's notice pressed twice: the panel opens once, 400 ms a
   }
 });
 
+/** The list with games 1 and 2 on it, and a notice of each: list(1) presses its row, notice(1) its notice. A page takes that long to come */
+async function library(takes = 0) {
+  const { c, v } = await listed("en", [{ eval: evalOf("incomplete", "warn") }, { eval: evalOf("incomplete", "warn") }]);
+  c.made.onAllyEvent("notice", 1, JSON.stringify({ kind: "improve" })), c.made.onAllyEvent("crash", 2, "{}");
+  c.page.takes = takes;
+  const row = (a: number) => v.nodes((n) => n.props.className === "aa-game" && v.textOf(n.children[0].children[0]) === `Game ${a}`)[0].props;
+  return { c, list: (a: number, by: "onActivate" | "onClick" = "onActivate") => row(a)[by](), notice: (a: number) => c.toasts[a - 1].onClick(),
+    is: (went: unknown[], tab: string, what: string) => eq([c.went, c.made.tab()], [went, tab], what) };
+}
+
+await test("a game picked on the list, with none on screen or that one: to its page, and the panel there on the tab there was", async () => {
+  for (const by of ["onActivate", "onClick"] as const) for (const a of [1, 2]) for (const open of [[], [a]]) for (const takes of [0, 300]) {
+    const { c, list, is } = await library(takes), page = `/library/app/${a}`, what = `${by}, ${a}, ${open}, ${takes}`;
+    list(a, by), is([page], "medir", what), on(c, ...open);
+    await c.pass(takes), await c.pass(399 - takes), is([page], "medir", what);
+    await c.pass(1), is([page, "panel"], "medir", what), await c.pass(5000), eq([c.went.length, c.timers.size], [2, 0], what);
+  }
+});
+
+await test("a game picked on the list, and by the time the panel would open there's another on screen, another page or none that's known: it isn't opened", async () => {
+  for (const [what, then] of [["another game", (c) => on(c, 2)], ["another game over it", (c) => on(c, 2, 1)], ["another page", (c) => (c.page.pathname = OTHER_PAGE)], ["home", (c) => (c.page.pathname = "/library/home")],
+    ["no page", (c) => (c.page.pathname = undefined)], ["Steam fails", (c) => Object.defineProperty(c.steam, "MainRunningApp", { get: () => { throw new Error("made up"); } })]] as [string, (c: any) => unknown][])
+    for (const ms of [0, 399]) {
+      const { c, list, is } = await library();
+      list(1), await c.pass(ms), then(c), await c.pass(400 - ms), await c.pass(5000), is([PAGE], "medir", `${what}, after ${ms}`);
+    }
+  const { c, list, is } = await library(Infinity);
+  list(1), await c.pass(5000), is([PAGE], "medir", "its page never comes");
+});
+
+await test("two presses in a row, on the list, on notices or one on each: the panel opens once, on the last one, and only its notice changes the tab", async () => {
+  for (const [how1, how2] of [["list", "list"], ["list", "notice"], ["notice", "list"]] as const) for (const [a, b] of [[1, 2], [2, 1], [1, 1]]) for (const takes of [0, 200]) for (const ms of [1, 300, 399]) {
+    const m = await library(takes), what = `${how1} ${a}, ${how2} ${b}, ${takes}, ${ms}`, pages = [`/library/app/${a}`, `/library/app/${b}`];
+    m.c.page.pathname = pages[0];
+    m[how1](a), await m.c.pass(ms), m[how2](b);
+    await m.c.pass(200), await m.c.pass(199), m.is(pages, "medir", `${what}: not yet`);
+    await m.c.pass(1), m.is([...pages, "panel"], how2 === "list" ? "medir" : b === 1 ? "perfil" : "juego", what);
+    await m.c.pass(5000), eq([m.c.went.length, m.c.timers.size], [3, 0], what);
+  }
+  for (const [how1, how2] of [["list", "list"], ["list", "notice"], ["notice", "list"]] as const) { // (the second one's never comes)
+    const m = await library(Infinity);
+    m.c.page.pathname = PAGE, m[how1](1), await m.c.pass(300), m[how2](2), await m.c.pass(5000), m.is([PAGE, OTHER_PAGE], "medir", `${how1}, ${how2}`);
+  }
+});
+
 console.log(`\n${passed}/${passed + failed} passed`);
 if (failed) process.exit(1);
