@@ -17,6 +17,72 @@
   "state": "nothing",
   "tried": []
  },
+ "contradiction": {
+  "control": null,
+  "floor": false,
+  "highest_failed": null,
+  "lowest_measured": null,
+  "lowest_stable": null,
+  "state": "contradiction",
+  "tried": [
+   {
+    "limit": 15,
+    "met": 1,
+    "missed": 0,
+    "state": "held_once"
+   },
+   {
+    "limit": 17,
+    "met": 0,
+    "missed": 1,
+    "state": "failed_once"
+   }
+  ]
+ },
+ "doubt_over": {
+  "control": null,
+  "floor": false,
+  "highest_failed": 15,
+  "lowest_measured": null,
+  "lowest_stable": null,
+  "state": "short",
+  "tried": [
+   {
+    "limit": 15,
+    "met": 0,
+    "missed": 2,
+    "state": "fails"
+   },
+   {
+    "limit": 17,
+    "met": 3,
+    "missed": 2,
+    "state": "unclear"
+   }
+  ]
+ },
+ "doubt_under": {
+  "control": null,
+  "floor": false,
+  "highest_failed": 17,
+  "lowest_measured": null,
+  "lowest_stable": null,
+  "state": "short",
+  "tried": [
+   {
+    "limit": 15,
+    "met": 2,
+    "missed": 1,
+    "state": "mixed"
+   },
+   {
+    "limit": 17,
+    "met": 0,
+    "missed": 2,
+    "state": "fails"
+   }
+  ]
+ },
  "external": {
   "control": "external",
   "floor": false,
@@ -65,6 +131,34 @@
   "lowest_stable": null,
   "state": "generated",
   "tried": []
+ },
+ "held_under": {
+  "control": null,
+  "floor": false,
+  "highest_failed": 15,
+  "lowest_measured": 17,
+  "lowest_stable": null,
+  "state": "measured",
+  "tried": [
+   {
+    "limit": 13,
+    "met": 2,
+    "missed": 0,
+    "state": "holds"
+   },
+   {
+    "limit": 15,
+    "met": 0,
+    "missed": 2,
+    "state": "fails"
+   },
+   {
+    "limit": 17,
+    "met": 2,
+    "missed": 0,
+    "state": "holds"
+   }
+  ]
  },
  "manual": {
   "control": "manual",
