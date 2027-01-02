@@ -177,6 +177,26 @@ await test("the FPS told are of the sessions judged at this target, not of the p
   }
 });
 
+// While the game's open: what the backend notes as it sees it fall short (tests/test_device.py). 40 is the average of six readings at 40, and of four at 30 with two at 60; and
+// 44.7, of four at 37 with two at 60: none of them near 45
+await test("a game that falls short while it's played: its recent average is told as such, and the lower target as one to try, with no promise", async () => {
+  const live_ = ts.transpileModule(`return (<>${piece(index, `                {live.fps && live.near`, `              </div>`)}</>);`,
+    { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None, jsx: ts.JsxEmit.React, jsxFactory: "h", jsxFragmentFactory: "Fragment" } }).outputText;
+  const says = (l: "es" | "en", live: any) => {
+    const t = (k: string, vars: any = {}) => dict[l][k].replace(/\{(\w+)\}/g, (_, v) => String(vars[v])), dec = (n: number) => n.toLocaleString(l, { maximumFractionDigits: 1 });
+    return new Function("h", "Fragment", "t", "dec", "live", live_)((_: any, _p: any, ...kids: any[]) => kids.filter((k) => typeof k === "string").join("").trim(), "all", t, dec, live);
+  };
+  const live = { kind: "fps", avg: 40, target: 60, fps: 40, near: null, nolimit: false }, near = { ...live, avg: 44.7, near: 45 };
+  const ends = { es: " Puedes probar con un objetivo de 40 FPS. No está comprobado que los mantenga.", en: " You can try a target of 40 FPS. It isn't proven to hold it." };
+  eq(LANGS.map((l) => says(l, live)), [`Al detectarlo, la media de las últimas lecturas era de unos 40 FPS.${ends.es}`, `When this was noticed, the latest readings averaged about 40 FPS.${ends.en}`]);
+  eq(LANGS.map((l) => says(l, near)), [`Al detectarlo, la media de las últimas lecturas era de unos 44,7 FPS, algo por debajo de 45.${ends.es}`, `When this was noticed, the latest readings averaged about 44.7 FPS, a little under 45.${ends.en}`]);
+  for (const l of LANGS) for (const x of [live, near, { ...near, nolimit: true }]) {
+    const said = says(l, x);
+    eq(/estable|gasta|ahorr|consum|bater|rozando|steady|less power|battery|close to/i.test(said), false, said);
+    eq(said.endsWith(dict[l]["v10.live.noPower"]), x.nolimit, said);
+  }
+});
+
 await test("the power limit's row, by every way of having it: ticked if it's there or it's the player's, and never by what's still waiting", async () => {
   const PARTS = JSON.parse(readFileSync(new URL("./fixtures/same_proposal.json", import.meta.url), "utf8")).answers, seen: Record<string, number> = {};
   for (const l of LANGS) for (const [source, xs] of Object.entries<any[]>(PARTS)) for (const x of xs) {

@@ -1518,7 +1518,7 @@ function Content() {
               <span className="aa-sub">{t("v10.live.title", { fps: live.target })}</span>
               <div className="aa-note">
                 {live.fps && live.near
-                  ? t("v10.live.bodyNear", { near: live.near, lower: live.fps })
+                  ? t("v10.live.bodyNear", { avg: dec(live.avg), near: live.near, lower: live.fps })
                   : live.fps
                   ? t("v10.live.body", { avg: Math.round(live.avg), lower: live.fps })
                   : t("v10.live.bodyNoLower", { avg: Math.round(live.avg) })}
