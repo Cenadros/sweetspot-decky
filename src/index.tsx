@@ -62,7 +62,7 @@ import { order } from "./order";
 import { refusedText } from "./refused";
 import { improveCard } from "./improve";
 import { attempts } from "./attempts";
-import { firstScreen, liveAvg, ofThis, wattsFrom, type Said } from "./firstscreen";
+import { firstScreen, justUnder, ofThis, wattsFrom, type Said } from "./firstscreen";
 import { lowerTo } from "./lower";
 import { ordersOn, orElse, Refused, type Orders } from "./orders";
 import { steamGameId } from "./gameid";
@@ -1518,7 +1518,9 @@ function Content() {
               <span className="aa-sub">{t("v10.live.title", { fps: live.target })}</span>
               <div className="aa-note">
                 {live.fps && live.near
-                  ? t("v10.live.bodyNear", { avg: liveAvg(live, dec), near: live.near, lower: live.fps })
+                  ? justUnder(live)
+                    ? t("v10.live.bodyUnder", { near: live.near, lower: live.fps })
+                    : t("v10.live.bodyNear", { avg: dec(live.avg), near: live.near, lower: live.fps })
                   : live.fps
                   ? t("v10.live.body", { avg: Math.round(live.avg), lower: live.fps })
                   : t("v10.live.bodyNoLower", { avg: Math.round(live.avg) })}

@@ -5,7 +5,7 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fullCharge, hoursText } from "../../src/battery.ts";
-import { liveAvg, ofThis } from "../../src/firstscreen.ts";
+import { justUnder, ofThis } from "../../src/firstscreen.ts";
 import { en } from "../../src/i18n/en.ts";
 import { es } from "../../src/i18n/es.ts";
 import { improveCard } from "../../src/improve.ts";
@@ -184,15 +184,17 @@ await test("a game that falls short while it's played: its recent average is tol
     { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None, jsx: ts.JsxEmit.React, jsxFactory: "h", jsxFragmentFactory: "Fragment" } }).outputText;
   const says = (l: "es" | "en", live: any) => {
     const t = (k: string, vars: any = {}) => dict[l][k].replace(/\{(\w+)\}/g, (_, v) => String(vars[v])), dec = (n: number) => n.toLocaleString(l, { maximumFractionDigits: 1 });
-    return new Function("h", "Fragment", "t", "dec", "liveAvg", "live", live_)((_: any, _p: any, ...kids: any[]) => kids.filter((k) => typeof k === "string").join("").trim(), "all", t, dec, liveAvg, live);
+    return new Function("h", "Fragment", "t", "dec", "justUnder", "live", live_)((_: any, _p: any, ...kids: any[]) => kids.filter((k) => typeof k === "string").join("").trim(), "all", t, dec, justUnder, live);
   };
   const live = { kind: "fps", avg: 40, target: 60, fps: 40, near: null, nolimit: false }, near = { ...live, avg: 44.7, near: 45 };
   const ends = { es: " Puedes probar con un objetivo de 40 FPS. No está comprobado que los mantenga.", en: " You can try a target of 40 FPS. It isn't proven to hold it." };
   eq(LANGS.map((l) => says(l, live)), [`Al detectarlo, la media de las últimas lecturas era de unos 40 FPS.${ends.es}`, `When this was noticed, the latest readings averaged about 40 FPS.${ends.en}`]);
   eq(LANGS.map((l) => says(l, near)), [`Al detectarlo, la media de las últimas lecturas era de unos 44,7 FPS, algo por debajo de 45.${ends.es}`, `When this was noticed, the latest readings averaged about 44.7 FPS, a little under 45.${ends.en}`]);
-  // 44.97 is kept as 45: it isn't told as 45, a little under 45
-  eq(LANGS.map((l) => says(l, { ...near, avg: 45 }).split(". ")[0].match(/[\d.,]*\d/g)), [["44,9", "45"], ["44.9", "45"]]);
-  for (const l of LANGS) for (const x of [live, near, { ...near, nolimit: true }]) {
+  // 44.951 and 44.97 are kept as 45, near 45: no figure's made up for them. 45 on the dot is near none, and it's what's offered
+  const under = { ...near, avg: 45 }, exact = { ...live, avg: 45, fps: 45 };
+  eq(LANGS.map((l) => says(l, under)), [`Al detectarlo, la media de las últimas lecturas era ligeramente inferior a 45 FPS.${ends.es}`, `When this was noticed, the latest readings averaged just under 45 FPS.${ends.en}`]);
+  eq(LANGS.map((l) => says(l, exact)), [`Al detectarlo, la media de las últimas lecturas era de unos 45 FPS.${ends.es.replace("40", "45")}`, `When this was noticed, the latest readings averaged about 45 FPS.${ends.en.replace("40", "45")}`]);
+  for (const l of LANGS) for (const x of [live, near, under, exact, { ...near, nolimit: true }, { ...under, nolimit: true }]) {
     const said = says(l, x);
     eq(/estable|gasta|ahorr|consum|bater|rozando|steady|less power|battery|close to/i.test(said), false, said);
     eq(said.endsWith(dict[l]["v10.live.noPower"]), x.nolimit, said);

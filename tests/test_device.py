@@ -690,11 +690,12 @@ def what_the_live_warning_offers_goes_by_an_average():
     """Six readings at 40, or four at 30 and two at 60: the same offer. With "near" none of them may have been near that stop. And it's the average of when it was noticed: it stays,
     however the game goes on (how it's told: tests/frontend/panel_state.test.ts)"""
     main = import_main()
-    for readings, avg, near in (((30, 30, 30, 30, 60, 60), 40.0, None), ((40,) * 6, 40.0, None), ((37, 37, 37, 37, 60, 60), 44.7, 45), ((44.97,) * 6, 45.0, 45)):
+    for readings, avg, near, offer in (((30, 30, 30, 30, 60, 60), 40.0, None, 40), ((40,) * 6, 40.0, None, 40), ((37, 37, 37, 37, 60, 60), 44.7, 45, 40),
+                                       ((44.951,) * 6, 45.0, 45, 40), ((44.97,) * 6, 45.0, 45, 40), ((45,) * 6, 45.0, None, 45)):  # (kept as 45 and near it: just under)
         ses = {"target": 60}
         for i, f in enumerate(readings):
             main._live_warnings(ses, 600 + 30 * i, f, 70, {})
-        was = {"kind": "fps", "avg": avg, "target": 60, "fps": 40, "near": near}
+        was = {"kind": "fps", "avg": avg, "target": 60, "fps": offer, "near": near}
         eq(ses["live_warn"], was, str(readings))
         for i in range(6):
             main._live_warnings(ses, 780 + 30 * i, 60, 70, {})

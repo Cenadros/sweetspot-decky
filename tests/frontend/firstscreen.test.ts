@@ -110,11 +110,15 @@ test("a game that falls short while it's played: the average is told apart from 
   eq(why("en", live), ["Choose below: lower to 40 FPS or leave it.", "When it was noticed falling short, the recent average was about 44.7 FPS, a little under 45. The target is 60."]);
   eq(why("es", far)[1], "Al detectar que no llegaba, la media reciente era de unos 40 FPS. El objetivo es 60.");
   eq(why("en", far)[1], "When it was noticed falling short, the recent average was about 40 FPS. The target is 60.");
-  for (const [avg, near, es, en] of [[45, 45, "44,9", "44.9"], [60, 60, "59,9", "59.9"], [59.6, 60, "59,6", "59.6"], [44.9, 45, "44,9", "44.9"]] as [number, number, string, string][]) {
-    const x = { ...live, avg, near, target: 90 };
-    eq([F.liveAvg(x, dec.es), F.liveAvg(x, dec.en)], [es, en], `${avg}, under ${near}`);
-    eq([why("es", x)[1].includes(`unos ${es} FPS, algo por debajo de ${near}.`), why("en", x)[1].includes(`about ${en} FPS, a little under ${near}.`)], [true, true]);
+  // 44.951 and 44.97 are both kept as 45, near 45: no figure's made up for them. 45 on the dot is near none
+  for (const [n, target] of [[45, 60], [60, 90]]) {
+    const x = { avg: n, target, fps: 40, near: n };
+    eq([why("es", x)[1], why("en", x)[1]], [`Al detectar que no llegaba, la media reciente era ligeramente inferior a ${n} FPS. El objetivo es ${target}.`,
+      `When it was noticed falling short, the recent average was just under ${n} FPS. The target is ${target}.`]);
   }
+  const exact = { avg: 45, target: 60, fps: 45, near: null };
+  eq(why("es", exact), ["Elige más abajo: bajar a 45 FPS o dejarlo así.", "Al detectar que no llegaba, la media reciente era de unos 45 FPS. El objetivo es 60."]);
+  eq(why("en", exact), ["Choose below: lower to 45 FPS or leave it.", "When it was noticed falling short, the recent average was about 45 FPS. The target is 60."]);
 });
 
 console.log(`\n${passed}/${passed + failed} passed`);
