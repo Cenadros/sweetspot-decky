@@ -751,6 +751,43 @@ def the_live_fps_warning_takes_six_readings_in_a_row():
 
 
 @test
+def a_reader_that_failed_isnt_a_reading_without_fps():
+    """The reader's process is made up. One that ended badly, or said nothing, is an error, for the panel to go to the other reader; what it
+    says with nothing on screen, or too little, is an answer, and goes as it came."""
+    main = import_main()
+    import json
+    import subprocess
+    real, now = subprocess.run, {}
+
+    def run(cmd, **k):
+        assert cmd[2] == str(main.FPSPROBE), cmd
+        if isinstance(now["out"], Exception):
+            raise now["out"]
+        return subprocess.CompletedProcess(cmd, now["code"], now["out"], b"made up")
+
+    def said(out, code=0):
+        now.update(out=out, code=code)
+        return asyncio.run(main.Plugin().sample_fps(9, 4))
+
+    good = {"fps": 60.0, "low": 55.0, "frames": 240, "windows": [60.0] * 8}
+    subprocess.run = run
+    try:
+        for out in (b"", b"\n", json.dumps(good).encode(), b'{"windows": []}', b"{"):
+            for code in (1, 120, -9):
+                r = said(out, code)
+                assert r.get("error") and "windows" not in r, (out, code, r)
+        for out in (b"", b"\n", b"{", b"\xff", subprocess.TimeoutExpired("made up", 12), OSError("made up")):
+            r = said(out)
+            assert r.get("error") and "windows" not in r, (out, r)
+        for r in (good, {"fps": None, "low": None, "frames": 0, "windows": []}, {**good, "windows": [60.0] * 3}, {"error": "made up"}):
+            eq(said(json.dumps(r).encode()), r, "as it came")
+        said(b"", 1)
+        eq(said(json.dumps(good).encode()), good, "the next one's own")
+    finally:
+        subprocess.run = real
+
+
+@test
 def the_live_card_goes_with_the_target_it_was_about():
     """Warned at 60, played at 40 for a while and back to 60: what it offered then isn't offered again."""
     main = import_main()

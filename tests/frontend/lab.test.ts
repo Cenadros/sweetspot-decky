@@ -24,6 +24,23 @@ assert.equal(await readFps(1, 1), null, "it answered, with nothing on screen: no
 assert.ok(calls.every((c) => c === "SweetSpot:sample_fps"), String(calls));
 own = { error: "no protocol" };
 assert.equal((await readFps(1, 2))?.source, "panel");
+/** What the reader gives, and whose the reading is: null, nobody's, and the other reader wasn't asked */
+const reading = async (r: unknown) => {
+  own = r, calls.length = 0;
+  const f = await readFps(1, 2), asked = calls.some((c) => c.endsWith(":get_kiosk_live"));
+  assert.equal(asked, f?.source === "panel", JSON.stringify(r));
+  return f && [f.source, f.avg, f.n];
+};
+// It answered, though there's too little: no reading, and nobody else is asked
+for (const windows of [[], [60, 60, 60], [60, 60, 60, 0, null], ["60", "60", "60", "60"]]) assert.equal(await reading({ fps: null, windows }), null, JSON.stringify(windows));
+assert.deepEqual(await reading({ windows: [60, 60, 60, 60, null] }), ["gamescope", 60, 4]);
+// It failed, or what came isn't an answer: the other one's
+const realWait = globalThis.setTimeout;
+(globalThis as any).setTimeout = (f: () => void) => (queueMicrotask(f), 0);
+const NO_ANSWER: unknown[] = [null, undefined, {}, [], "60", 60, { fps: 60 }, { error: "" }, { error: "made up", windows: w }, { error: "", windows: w }, { error: "made up", windows: [] }, ...[null, "60,60,60,60", "", 60, {}, { length: 8 }, true].map((windows) => ({ windows }))];
+try {
+  for (const r of NO_ANSWER) assert.deepEqual(await reading(r), ["panel", 30, 4], JSON.stringify(r));
+} finally { globalThis.setTimeout = realWait; }
 
 const ts = createRequire(realpathSync(new URL("../../node_modules/@decky/rollup/package.json", import.meta.url)))("typescript");
 let passed = 0, failed = 0;
@@ -41,7 +58,7 @@ const settle = async () => { for (let k = 0; k < 40; k++) await Promise.resolve(
 const GAME = 1, OTHER = 2;
 
 /** A game open and on screen; read() says what a reading gives, in so many ms */
-function session(read: { ms: number; fps?: number } = { ms: 4000 }) {
+function session(read: { ms: number; fps?: number; by?: () => Promise<any> } = { ms: 4000 }) {
   let now = 0, id = 0;
   const timers = new Map<number, { at: number; f: () => void; every?: number }>();
   const steam: any = { RunningApps: [{ appid: GAME }], MainRunningApp: { appid: GAME } };
@@ -54,7 +71,7 @@ function session(read: { ms: number; fps?: number } = { ms: 4000 }) {
     setInterval: (f: () => void, ms: number) => (timers.set(++id, { at: now + ms, f, every: ms }), id),
     clearTimeout: (k: number) => void timers.delete(k), clearInterval: (k: number) => void timers.delete(k),
     orIf, whileOn: (on: () => boolean, f: () => Promise<any>) => whileOn(on, f, { set: env.setInterval as any, clear: env.clearInterval as any }),
-    readFps: () => (reads++, new Promise((ok) => timers.set(++id, { at: now + read.ms, f: () => ok({ avg: read.fps ?? 60, low: 1, n: 8, source: "gamescope" }) }))),
+    readFps: () => (reads++, read.by ? read.by() : new Promise((ok) => timers.set(++id, { at: now + read.ms, f: () => ok({ avg: read.fps ?? 60, low: 1, n: 8, source: "gamescope" }) }))),
     addFps: async (...a: number[]) => (sent.push(a), live.adds && (await new Promise<void>((ok) => timers.set(++id, { at: now + live.adds, f: ok }))), true),
     liveCheck: async (_: number, avg: unknown, back: unknown) => {
       checked.push(avg), unsaid.push(back);
@@ -68,7 +85,7 @@ function session(read: { ms: number; fps?: number } = { ms: 4000 }) {
   const made = new Function(...Object.keys(env), `${js}\nreturn { run: sampleSession, tab: () => lastTab };`)(...Object.values(env));
   const run = made.run, done = run(GAME) as Promise<void>;
   return {
-    steam, sent, checked, unsaid, toasts, went, live, tab: made.tab as () => string, timers, done, reads: () => reads, again: () => void run(GAME),
+    wait: env.setTimeout as typeof setTimeout, steam, sent, checked, unsaid, toasts, went, live, tab: made.tab as () => string, timers, done, reads: () => reads, again: () => void run(GAME),
     pass: async (ms: number) => {
       const end = now + ms;
       await settle();
@@ -224,6 +241,27 @@ await test("away as it begins or as it ends: nothing's read, or it doesn't count
 });
 
 const shut = (s: any, to: number | null = null) => { s.steam.RunningApps = to ? [{ appid: to }] : []; away(s, to); };
+
+await test("a reading that fails or comes malformed doesn't end the session's: it's the other reader's, or nobody's if that one can't either, and the next one is its own", async () => {
+  const win = (globalThis as any).window, was = win.DeckyBackend;
+  for (const r of ["throws", ...NO_ANSWER]) for (const other of [30, null, "throws"]) {
+    let given: unknown = r;
+    win.DeckyBackend = { call: async (_r: string, who: string) => {
+      const x = who === "SweetSpot" ? given : other;
+      if (x === "throws") throw new Error("made up");
+      return who === "SweetSpot" ? x : { fps: x };
+    } };
+    const s = session({ ms: 0, by: () => readFps(GAME, 4) }), what = `${JSON.stringify(r)}, ${other}`;
+    globalThis.setTimeout = s.wait;
+    try {
+      await s.pass(64000), eq(s.sent, other === 30 ? [[GAME, 30, 30, 8, "panel"]] : [], what), eq(s.checked, [other === 30 ? 30 : null], what);
+      given = { windows: [60, 60, 60, 50] }, await s.pass(30000);
+      eq([s.sent.at(-1), s.checked.at(-1), s.reads()], [[GAME, 57.5, 50, 4, "gamescope"], 57.5, 2], `${what}: the next one`);
+      shut(s), await s.pass(30000), await s.done, eq(s.timers.size, 0, what);
+    } finally { globalThis.setTimeout = realWait, (win.DeckyBackend = was); }
+  }
+});
+
 const over = (s: any) => { s.steam.RunningApps = [{ appid: OTHER }, { appid: GAME }]; away(s, OTHER); };
 const KINDS = ["fps", "temp", "bat"];
 /** Left that way while the backend's look was on its way */

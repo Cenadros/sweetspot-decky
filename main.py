@@ -333,7 +333,9 @@ def _probe_fps(appid: int, seconds: float) -> dict:
         r = subprocess.run([py, "-I", str(FPSPROBE), str(int(appid)), str(float(seconds))],
                            capture_output=True, timeout=seconds + 8,
                            env={"PATH": "/usr/bin:/bin", "XDG_RUNTIME_DIR": f"/run/user/{os.getuid()}"})
-        return json.loads(r.stdout.decode() or "{}")
+        if r.returncode:
+            return {"error": f"the reader ended with {r.returncode}"}  # (whatever it printed first)
+        return json.loads(r.stdout.decode())  # (nothing said isn't a reading without FPS: it fails, as anything that isn't JSON)
     except Exception as e:
         return {"error": f"{type(e).__name__}: {e}"}
 
