@@ -32,6 +32,7 @@ const CODE = [
   piece(index, "function Chip({", "function Row({"),
   piece(index, "function LibraryButton({", "function patchLibraryApp("),
   piece(index, "function steamAppId()", "function appName("),
+  piece(index, "const sampling = new Set<number>();", "let opening: "),
   piece(index, "let opening: ", "\n// ------------------------------------------------------------- custom icon"),
 ].join("\n").replace(/^export /gm, "");
 const ms = (text: string, name: string) => Number(piece(text, `const ${name} = `, ";").split("= ")[1]);
@@ -72,11 +73,11 @@ function console_(lang: "es" | "en") {
     dict: lang === "es" ? es : en, es, useState, useRef, useEffect, h: (type: any, props: any, ...children: any[]): Node => ({ type, props: props ?? {}, children }), Fragment: "fragment",
     listGames: ask(lists), gameStatus: ask(status), pdcTdp: ask(watts), PRESET_LABEL: PRESET[lang], appName: (a: number) => `Game ${a}`, openAllyTab: () => went.push("panel"),
     Navigation: { Navigate: (x: string) => { went.push(x), page.takes ? page.takes < Infinity && timers.set(++id, [now + page.takes, () => (page.pathname = x)]) : (page.pathname = x); } }, toaster: { toast: (x: any) => toasts.push(x) }, CSS: "", RS_CSS: "", WAIT_MS: ms(src("loads.ts"), "WAIT_MS"), LIST_LONG_MS: ms(index, "LIST_LONG_MS"), LISTS_MAX: ms(index, "LISTS_MAX"), Focusable: "Focusable", DialogButton: "DialogButton", Spinner: "Spinner", AllyIcon: "icon",
-    UpdateCard: none, AdvancedSettings: none, DiagnosisRow: none, UpdateFooter: none, UpdateToggle: none, lastTab: "medir", Router: steam, orIf, tx: String, researchEvent: none, researchListeners: new Set(), steamPerfWant: none, steamPerfTrial: none, trialEvent: none,
+    UpdateCard: none, AdvancedSettings: none, DiagnosisRow: none, UpdateFooter: none, UpdateToggle: none, lastTab: "medir", Router: steam, orIf, tx: String, researchEvent: none, researchListeners: new Set(), readFps: async () => null, whileOn: (_: unknown, f: () => unknown) => f(), addFps: none, liveCheck: async () => ["temp", "bat"].map((kind) => ({ kind, title: kind, body: "" })), steamPerfWant: none, steamPerfTrial: none, trialEvent: none,
     window: { appStore: { GetAppOverviewByAppID: () => ({ installed: true }) }, addEventListener: (n: string, f: any) => void (events.get(n) ?? events.set(n, new Set()).get(n)!).add(f), removeEventListener: (n: string, f: any) => void events.get(n)?.delete(f) },
     setTimeout: (f: () => void, ms: number) => (timers.set(++id, [now + ms, f]), id), clearTimeout: (k: number) => void timers.delete(k),
   };
-  const made = new Function(...Object.keys(env), `${js}\nreturn { GameList, LibraryButton, onAllyEvent, PANEL_SAVED, tab: () => lastTab };`)(...Object.values(env));
+  const made = new Function(...Object.keys(env), `${js}\nreturn { GameList, LibraryButton, onAllyEvent, sampleSession, PANEL_SAVED, tab: () => lastTab };`)(...Object.values(env));
   /** One of them on screen, drawn again as its state changes */
   const show = (C: (p: any) => Node, first: any = {}) => {
     const mine: any[] = [];
@@ -723,6 +724,56 @@ await test("two presses in a row, on the list, on notices or one on each: the pa
   for (const [how1, how2] of [["list", "list"], ["list", "notice"], ["notice", "list"]] as const) { // (the second one's never comes)
     const m = await library(Infinity);
     m.c.page.pathname = PAGE, m[how1](1), await m.c.pass(300), m[how2](2), await m.c.pass(5000), m.is([PAGE, OTHER_PAGE], "medir", `${how1}, ${how2}`);
+  }
+});
+
+/** Game 1 on screen with its in-game warnings there to be pressed (heat and battery), a notice of its page for each tab, and its row on the list */
+async function playing() {
+  const { c, v } = await listed("en", [{ eval: evalOf("incomplete", "warn") }]);
+  on(c, 1), void c.made.sampleSession(1), await c.pass(60000), eq(c.toasts.length, 2);
+  for (const [kind, detail] of [["crash", "{}"], ["notice", JSON.stringify({ kind: "improve" })], ["status", JSON.stringify({ by: "ok", kept: 3, total: 3 })]]) c.made.onAllyEvent(kind, 1, detail);
+  const wait = c.timers.size; // (until the next reading)
+  const row = v.nodes((n) => n.props.className === "aa-game")[0].props;
+  const press = { heat: c.toasts[0].onClick, battery: c.toasts[1].onClick, crash: c.toasts[2].onClick, improve: c.toasts[3].onClick, status: c.toasts[4].onClick, list: row.onActivate } as Record<string, () => void>;
+  return { c, press, is: (went: unknown[], tab: string, what: string) => eq([c.went, c.made.tab()], [went, tab], what), idle: (what: string) => eq(c.timers.size, wait, what) };
+}
+const LIVE = ["heat", "battery"], TO_PAGE: [string, string][] = [["crash", "juego"], ["improve", "perfil"], ["status", "medir"], ["list", "medir"]];
+
+await test("in-game warnings pressed one right after the other, the same one or not: the panel opens once, 300 ms after the last, and no page is opened", async () => {
+  for (const a of LIVE) for (const b of LIVE) for (const ms of [0, 1, 150, 299]) {
+    const { c, press, is, idle } = await playing(), what = `${a}, ${b} after ${ms}`;
+    press[a](), await c.pass(ms), press[b](), await c.pass(299), is([], "medir", `${what}: not yet`);
+    await c.pass(1), is(["panel"], "perfil", what), await c.pass(5000), is(["panel"], "perfil", `${what}: once`), idle(what);
+    press[a](), await c.pass(300), is(["panel", "panel"], "perfil", `${what}: a later one`);
+  }
+});
+
+await test("an in-game warning and a notice of that game's page or its row on the list, pressed in a row in either order: the panel opens once, at the last one's time and on its tab", async () => {
+  for (const live of LIVE) for (const [other, tab] of TO_PAGE) for (const ms of [0, 1, 99, 100, 101, 299, 300, 399]) {
+    if (ms < 300) {
+      const { c, press, is, idle } = await playing(), what = `${live}, ${other} after ${ms}`;
+      press[live](), await c.pass(ms), press[other](), await c.pass(300 - ms), is([PAGE], "medir", `${what}: the first one's time`);
+      await c.pass(99 + ms), is([PAGE], "medir", `${what}: not yet`), await c.pass(1), is([PAGE, "panel"], tab, what);
+      await c.pass(5000), is([PAGE, "panel"], tab, `${what}: once`), idle(what);
+    }
+    const { c, press, is, idle } = await playing(), what = `${other}, ${live} after ${ms}`;
+    press[other](), await c.pass(ms), press[live](), await c.pass(299), is([PAGE], "medir", `${what}: not yet`);
+    await c.pass(1), is([PAGE, "panel"], "perfil", what), await c.pass(5000), is([PAGE, "panel"], "perfil", `${what}: once`), idle(what);
+  }
+});
+
+await test("an in-game warning pressed with its game not on screen does nothing: what was pressed before it still opens, at its time", async () => {
+  for (const live of LIVE) for (const [other, tab] of TO_PAGE) {
+    const { c, press, is, idle } = await playing();
+    press[other](), await c.pass(100), on(c), press[live](), await c.pass(299), is([PAGE], "medir", other);
+    await c.pass(1), is([PAGE, "panel"], tab, other), await c.pass(5000), is([PAGE, "panel"], tab, other), idle(other);
+  }
+});
+
+await test("pressed in a row, and another game's on screen by the time the panel would open: it isn't opened, and the tab stays", async () => {
+  for (const live of LIVE) for (const [other] of [...TO_PAGE, ["heat"], ["battery"]]) for (const [a, b] of [[live, other], [other, live]]) {
+    const { c, press, is, idle } = await playing(), pages = LIVE.includes(other) ? [] : [PAGE];
+    press[a](), await c.pass(100), press[b](), await c.pass(100), on(c, 2, 1), await c.pass(5000), is(pages, "medir", `${a}, ${b}`), idle(`${a}, ${b}`);
   }
 });
 
