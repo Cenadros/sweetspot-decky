@@ -788,6 +788,26 @@ def a_reader_that_failed_isnt_a_reading_without_fps():
 
 
 @test
+def the_live_fps_notice_tells_an_average():
+    """Its title and body, as they're generated: what the latest readings averaged, though the last of them was above the target, and nothing of there being something to change"""
+    main = import_main()
+    from advisor import i18n
+    says = {"es": ("Media reciente: unos {} FPS (objetivo {})", "La media está por debajo del objetivo. Abre SweetSpot en el menú ··· para ver el detalle."),
+            "en": ("Recent average: about {} FPS (target {})", "The average is below the target. Open SweetSpot in the ··· menu for the details.")}
+    try:
+        for lang, (title, body) in says.items():
+            i18n.set_lang(lang)
+            for target, readings, avg, offer in ((30, (12, 12, 12, 12, 36, 36), 20, None), (60, (30, 30, 30, 30, 60, 60), 40, 40), (60, (40,) * 6, 40, 40)):
+                ses, out = {"target": target}, []
+                for i, f in enumerate(readings):
+                    out += main._live_warnings(ses, 600 + 30 * i, f, 70, {})
+                eq(out, [{"kind": "fps", "title": title.format(avg, target), "body": body}], f"{lang}, {readings}")
+                eq(ses["live_warn"]["fps"], offer, "with a lower target to offer, or none, it's told the same")
+    finally:
+        i18n.set_lang("es")
+
+
+@test
 def the_live_card_goes_with_the_target_it_was_about():
     """Warned at 60, played at 40 for a while and back to 60: what it offered then isn't offered again."""
     main = import_main()

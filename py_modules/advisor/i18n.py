@@ -10,8 +10,8 @@ _lang = "es"
 
 ES = {
     # Live warnings during a game
-    "warn.fps.title": "Va a {fps} FPS (objetivo {target})",
-    "warn.fps.body": "Lleva unos minutos por debajo. Abre SweetSpot en el menú ··· para ver qué cambiar.",
+    "warn.fps.title": "Media reciente: unos {fps} FPS (objetivo {target})",
+    "warn.fps.body": "La media está por debajo del objetivo. Abre SweetSpot en el menú ··· para ver el detalle.",
     "warn.temp.title": "Procesador a {temp} °C",
     "warn.temp.body": "Lleva un rato muy caliente y puede empezar a frenarse. Bajar el TDP unos W o los gráficos lo alivia; revisa que las rejillas no estén tapadas.",
     "warn.bat.title": "Batería al {pct} %",
@@ -99,8 +99,8 @@ ES = {
 }
 
 EN = {
-    "warn.fps.title": "Running at {fps} FPS (target {target})",
-    "warn.fps.body": "It's been below target for a few minutes. Open SweetSpot in the ··· menu to see what to change.",
+    "warn.fps.title": "Recent average: about {fps} FPS (target {target})",
+    "warn.fps.body": "The average is below the target. Open SweetSpot in the ··· menu for the details.",
     "warn.temp.title": "CPU at {temp} °C",
     "warn.temp.body": "It's been running very hot for a while and may start throttling. Lowering the TDP a few W or the graphics helps; make sure the vents aren't blocked.",
     "warn.bat.title": "Battery at {pct}%",
