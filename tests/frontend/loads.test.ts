@@ -180,7 +180,7 @@ function rest(whose?: string) {
   const asked: { id: number; say: string; other: boolean; at: string | null; go: () => void }[] = [];
   let next = { say: "", other: false, at: null as string | null }; // what the reads of the next load answer, and which of them waits
   const env: Record<string, unknown> = { shownWhose, Another, readsOf, useRef: (current: unknown) => ({ current }), currentAppId: () => on, steamAppId: () => on, strayed: { met: (...a: unknown[]) => told.push(a) }, tries: { game: () => { games++; } } };
-  env.readAnew = { current: false }, env.homes = { current: 0 };
+  env.readAnew = { current: false }, env.homes = { current: 0 }, env.visit = { current: {} };
   let games = 0;
   for (const m of REST.matchAll(/\bset[A-Z]\w*/g)) env[m[0]] = (v: any) => { const k = m[0].slice(3); seen[k] = typeof v === "function" ? v(seen[k]) : v; };
   let mine: any;
@@ -1638,6 +1638,70 @@ await test("with no notice, the poll reads another trial, or the same one elsewh
   const kept = asks("cancel")(m);
   m.close(), m.acted.length = 0, await kept(), eq([m.acted, m.told], [["trial_cancel"], []]);
   eq(unheard, []);
+});
+
+// What a research would send, asked for from the game's card and shown in a dialog once it comes: the card and what opens it are src/researchui.tsx's, and how the panel puts it
+// on screen and leaves a game, src/index.tsx's. The answers are made up, and let go by hand
+const UI = readFileSync(new URL("../../src/researchui.tsx", import.meta.url), "utf8");
+const cut = (text: string, from: string, to: string) => {
+  const i = text.indexOf(from), j = text.indexOf(to, i);
+  if (i < 0 || j < 0 || text.indexOf(from, i + 1) >= 0) throw new Error(`not found, or twice: ${from}`);
+  return text.slice(i, j);
+};
+const CARD = ts.transpileModule([
+  cut(UI, "async function openPreview(", "// ----- Advanced settings").replace("export function", "function"), "function Panel(info, appid) {", cut(INDEX, "  const currentAppId = ", "\n"),
+  cut(INDEX, "  useEffect(dropFpsDraft, [appid]);", "  // Only the newest read shows"), "forget = forgetGame;",
+  "return (", cut(INDEX, "        <ResearchCard key=", "      )}\n\n      {tab === \"perfil\" && info.can_capture"), ");}",
+].join("\n"), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None, jsx: ts.JsxEmit.React, jsxFactory: "h" } }).outputText;
+
+function research() {
+  const at = { steam: 1 as number | null, whose: "A" }, drawn = { current: 1 as number | null }, shownWhose = { current: "A" as string | undefined };
+  const opened: unknown[] = [], loaded: number[] = [], asked: { ok: (r: unknown) => void; no: () => void }[] = [], cells: any[] = [];
+  let n = 0;
+  const env: Record<string, unknown> = {
+    forget: null, steamAppId: () => at.steam, appidRef: drawn, shownWhose, tries: { game: () => {} }, pdcSeq: { current: 0 }, reload: (id: number) => loaded.push(id),
+    useRef: (v: unknown) => (cells[n++] ??= { current: v }), useState: (v: unknown) => [v, () => {}], useEffect: () => {}, dropFpsDraft: null, useResearchChanges: () => {}, useNow: () => 0, RS: { gameCard: () => ({}), ticks: () => false }, outcomes: new Map(),
+    Another, readsOf, look: (id: number, whose: string, name: string) => new Promise((ok, no) => asked.push({ ok: (r) => ok(r ?? { done: true, out: { ok: true, of: [id, whose, name] } }), no: () => no(new Error("made up")) })),
+    CardView: "card", PreviewModal: "preview", showModal: (x: any) => opened.push(x.props.appid), appName: (a: number) => `Game ${a}`, deviceName: () => "made up",
+    h: (type: any, props: any): any => (typeof type === "function" ? type(props) : { type, props }),
+  };
+  for (const m of CARD.matchAll(/\bset[A-Z]\w*/g)) env[m[0]] ??= () => {};
+  const made = new Function(...Object.keys(env), `${CARD}\nreturn { draw: (i, a) => Panel(i, a), forget: () => forget() };`)(...Object.values(env));
+  let card: any;
+  const draw = () => { n = 0; card = made.draw({ whose: shownWhose.current }, drawn.current); };
+  draw();
+  return {
+    at, drawn, opened, loaded, asked,
+    press: () => { void card.props.on("preview"); },
+    /** The panel goes to that game, as it does: its data come, and it's drawn */
+    to: (id: number, whose: string) => { at.steam = drawn.current = id, made.forget(), (shownWhose.current = whose), draw(); },
+  };
+}
+type Research = ReturnType<typeof research>;
+const ENDS: [string, (r: Research) => void][] = [["it comes", (r) => r.asked[0].ok(undefined)], ["it can't be put together", (r) => r.asked[0].ok({ done: true, out: { ok: false } })], ["it fails", (r) => r.asked[0].no()]];
+
+await test("what a research would send is shown once it comes, with its game still there", async () => {
+  for (const [how, end] of ENDS) for (const [what, then] of [["still there", () => {}], ["closed, and the panel still on it", (r) => (r.at.steam = null)]] as [string, (r: Research) => void][]) {
+    const r = research();
+    r.press(), then(r), await settle(), eq(r.opened, []), end(r), await settle(), eq(r.opened, [1], `${how}, ${what}`);
+  }
+});
+
+await test("what a research would send that comes late isn't shown over another game, nor over the list, nor on another visit", async () => {
+  for (const [how, end] of ENDS) for (const [what, then] of [
+    ["another game on the panel", (r) => r.to(2, "B")], ["another one that the panel hasn't noticed yet", (r) => (r.at.steam = 2)], ["another one under the same id", (r) => r.to(1, "B")],
+    ["another one, and back", (r) => (r.to(2, "B"), r.to(1, "A"))], ["the list", (r) => (r.at.steam = r.drawn.current = null)],
+  ] as [string, (r: Research) => void][]) {
+    const r = research();
+    r.press(), await settle(), then(r), end(r), await settle(), eq(r.opened, [], `${how}, ${what}`);
+  }
+  const r = research(); // and the one it's on now has its own
+  r.press(), r.to(2, "B"), r.press(), r.asked[1].ok(undefined), await settle(), r.asked[0].ok(undefined), await settle(), eq(r.opened, [2]);
+});
+
+await test("what a research would send turns out to be another game's: nothing's shown, and it's loaded again", async () => {
+  const r = research();
+  r.press(), r.asked[0].ok({ done: false }), await settle(), eq([r.opened, r.loaded], [[], [1]]);
 });
 
 console.log(`\n${passed}/${passed + failed} passed`);

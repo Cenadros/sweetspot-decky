@@ -598,17 +598,20 @@ export function PreviewModal({ appid, whose, game, device, p, closeModal, onStar
   );
 }
 
-async function openPreview(appid: number, whose: string | undefined, game: string, device: string, reload: () => void) {
+async function openPreview(appid: number, whose: string | undefined, game: string, device: string, reload: () => void, here: () => boolean) {
   const p = await readsOf(look, whose)<RS.Preview>("research_preview")(appid, game)
     .catch((e) => (e instanceof Another ? null : ({ ok: false, error: String(e) }) as RS.Preview));
   if (!p) return reload(); // what it would send is another game's by now
+  if (!here()) return; // it took a while: it would open over another game
   showModal(<PreviewModal appid={appid} whose={whose} game={game} device={device} p={p} onStarted={reload} />);
 }
 
 // ----- the game's card on Optimize
-export function ResearchCard({ appid, whose, game, device, research, applied, busyName, reload }: {
+export function ResearchCard({ appid, whose, game, device, research, applied, busyName, reload, here }: {
   appid: number; whose?: string; game: string; device: string; research: RS.GameResearch | null | undefined; applied: boolean;
   busyName: string; reload: () => void;
+  /** The panel is still on that game, and hasn't left it since this was drawn */
+  here: () => boolean;
 }) {
   // Redraws on research changes; the game's data is reloaded once per event by the panel (index.tsx), not here
   useResearchChanges(() => {}, [appid]);
@@ -617,7 +620,7 @@ export function ResearchCard({ appid, whose, game, device, research, applied, bu
   const c = RS.gameCard(research ?? null, outcomes.get(appid) ?? null, now, applied, busyName);
   if (!c) return null;
   const on = async (id: string) => {
-    if (id === "preview") return openPreview(appid, whose, game, device, reload);
+    if (id === "preview") return openPreview(appid, whose, game, device, reload, here);
     if (id === "table") return document.getElementById("aa-gfx-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
     if (id === "cancel") {
       setBusy(true);
