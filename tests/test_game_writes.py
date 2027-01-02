@@ -112,6 +112,19 @@ def the_lower_target_on_offer_is_only_the_next_stop():
         eq([note[k] for k in ("kind", "avg", "target", "fps")], ["cant_reach", 24, 60, 45], source)
 
 
+@test
+def the_fps_it_notes_are_the_later_sessions():
+    """24 and 36 FPS, either way round: not both's average; and one played after them, that decides nothing by itself, doesn't change it"""
+    for kind, gpu, watts in (("cant_reach", 97, 35), ("cause_pending", 75, None)):
+        for one, two in ((0.4, 0.6), (0.6, 0.4)):
+            a = its("0", "0", watts=watts)
+            go(a, (one, gpu, 10.0), (two, gpu, 10.0))
+            was = entries(a)[HERE]["note"]
+            eq([was["kind"], was["avg"]], [kind, round(60 * two)])
+            go(a, (0.5, gpu, 10.0))
+            eq(entries(a)[HERE]["note"], was)
+
+
 def options(*entries, group="/graphics"):
     return {"group_name": group, "options": [{"name": n, "value": v} for n, v in entries]}
 
